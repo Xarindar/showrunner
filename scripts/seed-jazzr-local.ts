@@ -46,6 +46,15 @@ async function main() {
     }
   }
   await prisma.hourlyRate.upsert({ where: { id: 'jazzr-local-hourly' }, update: {}, create: { id: 'jazzr-local-hourly', siteId, name: 'Local creative hour', amountCents: 15000 } });
+  const extras = [
+    { id: 'extra-photos', name: 'Keep five more favorites', description: 'Five additional edited photos from your session.', priceCents: 3500, mediaAssetId: 'jazzr-local-photo-0-1', deliverables: { finalPhotos: 5 } },
+    { id: 'extra-outfit', name: 'A second look', description: 'One extra outfit change for a little more variety.', priceCents: 2500, mediaAssetId: 'jazzr-local-photo-2-5', deliverables: { outfitChanges: 1 } },
+    { id: 'priority-edit', name: 'Your photos, sooner', description: 'Move your gallery into the priority editing queue.', priceCents: 5000, mediaAssetId: null, deliverables: {} },
+  ];
+  for (const extra of extras) {
+    const { id, ...values } = extra;
+    await prisma.serviceLibraryItem.upsert({ where: { id: `jazzr-local-${id}` }, update: {}, create: { id: `jazzr-local-${id}`, siteId, ...values, nameKey: extra.name.toLowerCase(), imageFraming: { imagePositionX: 50, imagePositionY: 50, imageZoom: 1 } } });
+  }
   const categories = ['Portraits', 'Family', 'Creative', 'Local testing'];
   for (const [index, name] of categories.entries()) await prisma.serviceCategory.upsert({ where: { id: `jazzr-local-category-${index}` }, update: {}, create: { id: `jazzr-local-category-${index}`, siteId, slug: name.toLowerCase().replaceAll(' ', '-'), name, imageUrl: covers[index % 3], sortOrder: index } });
   const services = [
@@ -57,8 +66,9 @@ async function main() {
   ];
   for (const [index, service] of services.entries()) {
     const id = `jazzr-local-service-${index}`;
-    const offering = index < 3 ? sessionOfferingSchema.parse({ coverageItems: [], tiers: [{ id: 'essential', name: 'Essential', durationMinutes: 60, priceCents: service.priceCents, pricingType: 'FLAT_RATE', coverageIds: [], deliverables: { finalPhotos: 10, locations: 1, outfitChanges: 1 } }, { id: 'extended', name: 'Extended', durationMinutes: 90, priceCents: service.priceCents + 10000, pricingType: 'FLAT_RATE', coverageIds: [], deliverables: { finalPhotos: 25, locations: 2, outfitChanges: 2 } }], addOns: [{ id: 'extra-photos', name: 'Five extra photos', priceCents: 3500 }] }) : undefined;
-    await prisma.service.upsert({ where: { id }, update: {}, create: { id, siteId, ...service, description: 'Local test data only. No real appointment or payment.', imageUrl: covers[index % 3], minimumNoticeHours: 0, maxAdvanceDays: 90, slotIntervalMinutes: 30, policyText: 'Local test only. I understand this does not reserve a real photography session.', requirePolicy: true, requestOnly: index === 4, intakePrompt: 'Tell us what you would like to photograph.', ...(offering ? { sessionOffering: offering } : {}) } });
+    const offering = index < 3 ? sessionOfferingSchema.parse({ coverageItems: [], tiers: [{ id: 'essential', name: 'Essential', durationMinutes: 60, priceCents: service.priceCents, pricingType: 'FLAT_RATE', coverageIds: [], deliverables: { finalPhotos: 10, locations: 1, outfitChanges: 1 } }, { id: 'extended', name: 'Extended', durationMinutes: 90, priceCents: service.priceCents + 10000, pricingType: 'FLAT_RATE', coverageIds: [], deliverables: { finalPhotos: 25, locations: 2, outfitChanges: 2 } }], addOns: extras.map(extra => ({ id: extra.id, libraryItemId: `jazzr-local-${extra.id}`, name: extra.name, description: extra.description, mediaAssetId: extra.mediaAssetId, imageUrl: extra.mediaAssetId ? `/api/media/assets/${extra.mediaAssetId}?variant=FULL` : "", imageFraming: { imagePositionX: 50, imagePositionY: 50, imageZoom: 1 }, deliverables: extra.deliverables, priceCents: extra.priceCents })) }) : undefined;
+    const saved = await prisma.service.upsert({ where: { id }, update: {}, create: { id, siteId, ...service, description: 'Local test data only. No real appointment or payment.', imageUrl: covers[index % 3], minimumNoticeHours: 0, maxAdvanceDays: 90, slotIntervalMinutes: 30, policyText: 'Local test only. I understand this does not reserve a real photography session.', requirePolicy: true, requestOnly: index === 4, intakePrompt: 'Tell us what you would like to photograph.', ...(offering ? { sessionOffering: offering } : {}) } });
+    if (offering && !(saved.sessionOffering as { addOns?: { imageUrl?: string }[] } | null)?.addOns?.some(extra => extra.imageUrl)) await prisma.service.update({ where: { id }, data: { sessionOffering: offering } });
     await prisma.serviceStaff.upsert({ where: { serviceId_staffId: { serviceId: id, staffId: 'jazzr-local-photographer' } }, update: {}, create: { serviceId: id, staffId: 'jazzr-local-photographer', siteId } });
   }
   for (let weekday = 0; weekday < 7; weekday++) for (const staffId of [null, 'jazzr-local-photographer']) {

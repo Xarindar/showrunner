@@ -145,6 +145,9 @@ model Service {
 }
 
 model ServiceLibraryItem {
+  mediaAssetId String?
+  mediaAsset MediaAsset? @relation("ServiceLibraryMediaAsset", fields: [mediaAssetId], references: [id], onDelete: SetNull)
+  imageFraming Json?
   deliverables Json @default("{}")
   proofGalleries PortfolioGallery[]
   commerceProductId String? @unique

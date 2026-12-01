@@ -46,7 +46,8 @@ function packageDropTarget(event: PointerEvent<HTMLTableRowElement>) {
   return row?.dataset.packageId;
 }
 
-export function SessionPackagesEditor({ packageFields = [...packageFieldNames], initialOffering = null, durationMinutes = 60, priceCents = null, isNew = false, initialRates = [], initialPricingType = "FLAT_RATE", initialHourlyRateId = "", initialScheduling }: {
+export function SessionPackagesEditor({ canUpload = false, packageFields = [...packageFieldNames], initialOffering = null, durationMinutes = 60, priceCents = null, isNew = false, initialRates = [], initialPricingType = "FLAT_RATE", initialHourlyRateId = "", initialScheduling }: {
+  canUpload?: boolean;
   packageFields?: PackageField[];
   initialOffering?: SessionOffering | null; durationMinutes?: number; priceCents?: number | null; isNew?: boolean;
   initialRates?: HourlyRate[]; initialPricingType?: PricingType; initialHourlyRateId?: string;
@@ -154,9 +155,9 @@ export function SessionPackagesEditor({ packageFields = [...packageFieldNames], 
 
   function chooseLibraryItems(items: ServiceLibraryItem[], candidate = libraryPicker?.editingItem?.id || null) {
     if (libraryPicker?.optional) {
-      setDraft(current => ({ ...current, addOns: [...current.addOns, ...items.filter(item => !current.addOns.some(row => row.libraryItemId === item.id || row.name.toLowerCase() === item.name.toLowerCase())).map(item => ({ id: crypto.randomUUID(), libraryItemId: item.id, deliverables: item.deliverables, name: item.name, price: ((item.priceCents ?? 0) / 100).toFixed(2), pricingType: item.pricingType, hourlyRateId: item.hourlyRateId }))].slice(0, 50) }));
+      setDraft(current => ({ ...current, addOns: [...current.addOns.filter(row => row.id !== candidate), ...items.filter(item => !current.addOns.some(row => row.id !== candidate && (row.libraryItemId === item.id || row.name.toLowerCase() === item.name.toLowerCase()))).map(item => ({ id: candidate || crypto.randomUUID(), libraryItemId: item.id, mediaAssetId: item.mediaAssetId, imageUrl: item.imageUrl, imageFraming: item.imageFraming, description: item.description, deliverables: item.deliverables, name: item.name, price: ((item.priceCents ?? 0) / 100).toFixed(2), pricingType: item.pricingType, hourlyRateId: item.hourlyRateId }))].slice(0, 50) }));
       closeLibrary();
-      notify("Suggested add-ons added to this draft.");
+      notify(candidate ? "Add-on updated in this draft." : "Suggested add-ons added to this draft.");
       return;
     }
     const editingId = draft.coverageItems.some(item => item.id === candidate) ? candidate : undefined;
@@ -171,7 +172,7 @@ export function SessionPackagesEditor({ packageFields = [...packageFieldNames], 
     notify(editingId ? "Service updated in this draft." : "Services added to this draft.");
   }
 
-  const packagePicker = libraryTier && <ServiceLibraryPicker packageFields={packageFields} embedded rates={rates} onRateSaved={onRateSaved} selectedItems={draft.coverageItems}
+  const packagePicker = libraryTier && <ServiceLibraryPicker canUpload={canUpload} packageFields={packageFields} embedded rates={rates} onRateSaved={onRateSaved} selectedItems={draft.coverageItems}
       editingItem={libraryPicker?.editingItem} packageServices={libraryPicker?.editingItem ? undefined : libraryTier} onClose={closeLibrary}
       onChoose={(items, details) => {
         if (libraryPicker?.editingItem) { chooseLibraryItems(items, libraryPicker.editingItem.id); return; }
@@ -408,13 +409,13 @@ export function SessionPackagesEditor({ packageFields = [...packageFieldNames], 
           {draft.addOns.map((item, index) => <tr key={item.id}>
             <td>{item.name || `Add-on ${index + 1}`}</td>
             <td>{item.pricingType === "HOURLY" ? `${((rates.find(rate => rate.id === item.hourlyRateId)?.amountCents ?? 0) / 100).toLocaleString("en-US", { style: "currency", currency: "USD" })} / hour` : Number(item.price).toLocaleString("en-US", { style: "currency", currency: "USD" })}{item.pricingType === "PER_UNIT" ? " / unit" : ""}</td>
-            <td><Button type="button" variant="ghost" size="sm" aria-label={`Remove add-on ${item.name || index + 1}`} onClick={() => setRemoval({ kind: "extra", id: item.id, name: item.name || `Add-on ${index + 1}` })}><X aria-hidden="true" size={16} /></Button></td>
+            <td><Button type="button" variant="secondary" size="sm" aria-label={`Edit add-on ${item.name}`} onClick={() => setLibraryPicker({ optional: true, editingItem: item })}><Pencil aria-hidden="true" size={16} /></Button><Button type="button" variant="ghost" size="sm" aria-label={`Remove add-on ${item.name || index + 1}`} onClick={() => setRemoval({ kind: "extra", id: item.id, name: item.name || `Add-on ${index + 1}` })}><X aria-hidden="true" size={16} /></Button></td>
           </tr>)}
         </tbody></table>
         {!draft.addOns.length && <p className={styles.servicesEmpty}>No suggested add-ons</p>}
       </ResponsiveTableFrame>
     </section>
-    {libraryPicker && !libraryPicker.tierId && <ServiceLibraryPicker packageFields={packageFields} optional={libraryPicker.optional} rates={rates} onRateSaved={onRateSaved} selectedItems={libraryPicker.optional ? draft.addOns : draft.coverageItems} editingItem={libraryPicker.editingItem} onChoose={items => chooseLibraryItems(items)} onClose={closeLibrary} />}
+    {libraryPicker && !libraryPicker.tierId && <ServiceLibraryPicker canUpload={canUpload} packageFields={packageFields} optional={libraryPicker.optional} rates={rates} onRateSaved={onRateSaved} selectedItems={libraryPicker.optional ? draft.addOns : draft.coverageItems} editingItem={libraryPicker.editingItem} onChoose={items => chooseLibraryItems(items)} onClose={closeLibrary} />}
     {removal && <Modal open title={`Remove "${removal.name}"?`} onClose={() => setRemoval(null)}>
       <p>{removal.kind === "package" ? "This removes the package and its selections. Your included services stay in this session and the library." : "This removes the optional extra from this session."}</p>
       <div className="module-modal-actions"><Button type="button" variant="secondary" autoFocus onClick={() => setRemoval(null)}>Cancel</Button><Button type="button" variant="danger" onClick={() => {

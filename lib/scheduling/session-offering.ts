@@ -4,6 +4,10 @@ import { sessionPrice, addOnQuantitiesSchema } from "./session-input";
 import { serviceTimeFrameSchema, timeFrameMinutes, maxSessionMinutes } from "./service-time-frame";
 import { hourlyPriceCents, packagePricingTypeSchema, addOnPricingTypeSchema, type HourlyRate, type PricingType } from "./pricing";
 
+import { imageFramingSchema } from "../../modules/content/studio/image-framing";
+
+const photoFields = { mediaAssetId: nullableRecordId, imageUrl: z.string().max(3000).optional(), imageFraming: imageFramingSchema.nullish() };
+
 const itemId = z.string().min(1, "Choose a saved service or package, then try again.").max(100);
 const itemName = z.string().trim().min(1, "Give each included item, package, and extra a name.").max(120);
 export const sessionDeliverablesSchema = z.object({
@@ -12,6 +16,7 @@ export const sessionDeliverablesSchema = z.object({
   finalPhotos: z.number().int().min(0).max(10000).optional()
 });
 const coverageItem = z.object({
+  ...photoFields,
   deliverables: sessionDeliverablesSchema.optional(),
   id: itemId, name: itemName,
   libraryItemId: optionalRecordId,
@@ -43,7 +48,7 @@ const tierSchema = z.object({
   coverageIds: z.array(itemId).max(100)
 });
 const hourlyRateSnapshot = z.object({ id: itemId, name: itemName, amountCents: z.number().int().min(0).max(999999999) });
-const addOn = z.object({ deliverables: sessionDeliverablesSchema.optional(), id: itemId, name: itemName, libraryItemId: optionalRecordId, priceCents: z.number().int().min(0).max(999999999), pricingType: addOnPricingTypeSchema.optional(), hourlyRateId: nullableRecordId, hourlyRate: hourlyRateSnapshot.optional() });
+const addOn = z.object({ ...photoFields, description: z.string().trim().max(2000).optional(), deliverables: sessionDeliverablesSchema.optional(), id: itemId, name: itemName, libraryItemId: optionalRecordId, priceCents: z.number().int().min(0).max(999999999), pricingType: addOnPricingTypeSchema.optional(), hourlyRateId: nullableRecordId, hourlyRate: hourlyRateSnapshot.optional() });
 const packageOrder = z.array(itemId).min(1).max(10).optional();
 
 export const sessionOfferingSchema = z.object({

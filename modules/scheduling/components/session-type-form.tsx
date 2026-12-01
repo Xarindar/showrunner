@@ -61,7 +61,7 @@ export function SessionTypeForm({ packageFields, canUpload, rates, tags, booking
             <ServiceTagsField tags={tags} initialTags={nonEmptyStringArrayFromUnknown(initialService?.tags)} />
           </div>
         </section>
-        <SessionPackagesEditor packageFields={packageFields} initialRates={rates} isNew={!initialService} initialOffering={initialOffering} durationMinutes={initialService?.durationMinutes} priceCents={initialService?.priceCents} initialPricingType={pricingTypeSchema.parse(initialService?.pricingType ?? "FLAT_RATE")} initialHourlyRateId={initialService?.hourlyRateId ?? ""} initialScheduling={initialService} />
+        <SessionPackagesEditor canUpload={canUpload} packageFields={packageFields} initialRates={rates} isNew={!initialService} initialOffering={initialOffering} durationMinutes={initialService?.durationMinutes} priceCents={initialService?.priceCents} initialPricingType={pricingTypeSchema.parse(initialService?.pricingType ?? "FLAT_RATE")} initialHourlyRateId={initialService?.hourlyRateId ?? ""} initialScheduling={initialService} />
         <ServiceBookingRulesTable documents={bookingDocuments} initialSelection={initialService?.bookingDocumentSelection} idPrefix={initialService ? "service" : "new-session"} availableRules={availableRules} intakeOptions={intakeOptions} policyOptions={policyOptions}
           defaultRules={initialService?.bookingRules} defaultIntakePrompt={initialService?.intakePrompt} defaultPolicyText={initialService?.policyText} defaultRequirePolicy={initialService?.requirePolicy} defaultRequestOnly={initialService?.requestOnly} defaultWaitlistEnabled={initialService?.waitlistEnabled} />
       </main>
