@@ -62,6 +62,7 @@ model MediaAsset {
   productMedia      ProductMedia[]
   serviceCategories ServiceCategory[] @relation("ServiceCategoryMediaAsset")
   services          Service[]         @relation("ServiceMediaAsset")
+  libraryServices   ServiceLibraryItem[] @relation("ServiceLibraryMediaAsset")
   rectangularServices Service[]       @relation("ServiceRectangularMediaAsset")
   galleryServices   Service[]         @relation("ServiceGalleryAssets")
   variants          MediaAssetVariant[]

@@ -1,5 +1,111 @@
 [
   {
+    "id": "home-about",
+    "type": "strip",
+    "label": "About Jazzmine",
+    "pageIds": [
+      "home"
+    ],
+    "editableFields": [
+      "images",
+      "texts"
+    ],
+    "fixedRows": true,
+    "defaults": {
+      "images": [
+        {
+          "id": "portrait",
+          "url": "https://jazzrphotography.com/images/about/jazz-waist-cutout.png",
+          "alt": "Jazzmine holding her camera",
+          "caption": ""
+        }
+      ],
+      "texts": [
+        {
+          "id": "introduction",
+          "text": "Hi, I’m"
+        },
+        {
+          "id": "name",
+          "text": "Jazzmine."
+        },
+        {
+          "id": "body",
+          "text": "I’m a documentary candid lifestyle photographer based in Lowell, Arkansas. For the past ten years I’ve been capturing families and couples in their most real, unguarded moments."
+        },
+        {
+          "id": "additional",
+          "text": "My style is relaxed and natural, yet quietly sophisticated. Every photo feels less like a photoshoot and more like a window into the special moments you actually lived."
+        }
+      ],
+      "links": []
+    },
+    "presentation": {
+      "selector": ".home-about",
+      "assetBaseUrl": "https://jazzrphotography.com/",
+      "bindings": [
+        {
+          "path": "images.0.url",
+          "selector": ".home-about__portrait img",
+          "attribute": "src"
+        },
+        {
+          "path": "images.0.alt",
+          "selector": ".home-about__portrait img",
+          "attribute": "alt"
+        },
+        {
+          "path": "texts.0.text",
+          "selector": "#home-about-title > span"
+        },
+        {
+          "path": "texts.1.text",
+          "selector": "#home-about-title > em"
+        },
+        {
+          "path": "texts.2.text",
+          "selector": ".home-about__body"
+        },
+        {
+          "path": "texts.3.text",
+          "selector": ".home-about__additional"
+        }
+      ]
+    },
+    "editorGroups": [
+      {
+        "label": "Photo",
+        "fields": [
+          {
+            "path": "images.0",
+            "label": "Portrait"
+          }
+        ]
+      },
+      {
+        "label": "About Jazzmine",
+        "fields": [
+          {
+            "path": "texts.0.text",
+            "label": "Headline"
+          },
+          {
+            "path": "texts.1.text",
+            "label": "Name"
+          },
+          {
+            "path": "texts.2.text",
+            "label": "Body text"
+          },
+          {
+            "path": "texts.3.text",
+            "label": "Additional text (desktop)"
+          }
+        ]
+      }
+    ]
+  },
+  {
     "id": "home-reviews",
     "type": "strip",
     "label": "Client reviews",
@@ -605,7 +711,7 @@
       "texts": [
         {
           "id": "text-1",
-          "text": "Behind\nthe lens."
+          "text": "Explore my work"
         },
         {
           "id": "text-2",

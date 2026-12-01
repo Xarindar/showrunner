@@ -4,6 +4,8 @@ import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getSiteSettings } from "@/lib/site";
 
+import { libraryItemForDisplay } from "@/lib/scheduling/service-library-store";
+
 export async function GET(request: NextRequest) {
   await requireAdmin("scheduling:manage");
   const { siteId } = await getSiteSettings();
@@ -27,9 +29,9 @@ export async function GET(request: NextRequest) {
     ] } : {})
   };
   const [items, total, categories] = await Promise.all([
-    prisma.serviceLibraryItem.findMany({ where, select: { id: true, name: true, description: true, category: true, tags: true, pricingType: true, priceCents: true, hourlyRateId: true, deliverables: true }, orderBy: { nameKey: "asc" }, skip: (page - 1) * 20, take: 20 }),
+    prisma.serviceLibraryItem.findMany({ where, include: { mediaAsset: true }, orderBy: { nameKey: "asc" }, skip: (page - 1) * 20, take: 20 }),
     prisma.serviceLibraryItem.count({ where }),
     prisma.serviceLibraryItem.findMany({ where: { siteId, category: { not: "" } }, distinct: ["category"], select: { category: true }, orderBy: { category: "asc" } })
   ]);
-  return NextResponse.json({ items, total, categories: categories.map(row => row.category), tags: tags.map(row => row.tag), page, pageCount: Math.max(1, Math.ceil(total / 20)) }, { headers: { "Cache-Control": "private, no-store" } });
+  return NextResponse.json({ items: items.map(libraryItemForDisplay), total, categories: categories.map(row => row.category), tags: tags.map(row => row.tag), page, pageCount: Math.max(1, Math.ceil(total / 20)) }, { headers: { "Cache-Control": "private, no-store" } });
 }

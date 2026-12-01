@@ -18,7 +18,11 @@ import { useNotify } from "@/components/ui/notifications";
 type IncludedItem = SessionOffering["coverageItems"][number];
 type PackageServices = Pick<SessionOffering["tiers"][number], "coverageIds"> & { name?: string };
 
-export function ServiceLibraryPicker({ packageFields = [...packageFieldNames], selectedItems, editingItem, onChoose, onClose, embedded = false, rates, onRateSaved, optional = false, packageServices }: {
+import { ServiceLibraryPhoto } from "./service-library-photo";
+import { centeredFraming } from "@/modules/content/studio/image-framing";
+
+export function ServiceLibraryPicker({ canUpload = false, packageFields = [...packageFieldNames], selectedItems, editingItem, onChoose, onClose, embedded = false, rates, onRateSaved, optional = false, packageServices }: {
+  canUpload?: boolean;
   packageFields?: PackageField[];
   rates: HourlyRate[]; onRateSaved: (rate: HourlyRate) => void;
   embedded?: boolean;
@@ -32,7 +36,7 @@ export function ServiceLibraryPicker({ packageFields = [...packageFieldNames], s
   const id = useId();
   const notify = useNotify();
   const [view, setView] = useState<"library" | "edit">(editingItem ? "edit" : "library");
-  const [form, setForm] = useState({ id: editingItem?.libraryItemId, name: editingItem?.name || "", description: editingItem?.description || "", category: editingItem?.category || "", tags: editingItem?.tags?.join(", ") || "", pricingType: (editingItem?.pricingType ?? "FLAT_RATE") as AddOnPricingType, hourlyRateId: editingItem?.hourlyRateId ?? "", price: editingItem?.priceCents == null ? "" : (editingItem.priceCents / 100).toFixed(2) });
+  const [form, setForm] = useState({ id: editingItem?.libraryItemId, mediaAssetId: editingItem?.mediaAssetId || null, imageUrl: editingItem?.imageUrl || "", imageFraming: editingItem?.imageFraming || centeredFraming, name: editingItem?.name || "", description: editingItem?.description || "", category: editingItem?.category || "", tags: editingItem?.tags?.join(", ") || "", pricingType: (editingItem?.pricingType ?? "FLAT_RATE") as AddOnPricingType, hourlyRateId: editingItem?.hourlyRateId ?? "", price: editingItem?.priceCents == null ? "" : (editingItem.priceCents / 100).toFixed(2) });
   const [deliverableChanges, setDeliverableChanges] = useState(editingItem?.deliverables || {});
   const [availableAsAddOn, setAvailableAsAddOn] = useState(isServiceAddOn(editingItem ?? {}));
   const [q, setQ] = useState("");
@@ -113,7 +117,7 @@ export function ServiceLibraryPicker({ packageFields = [...packageFieldNames], s
     {view === "library" ? <>
       <div className={styles.toolbar}>
         <Field label="Search services"><Input id={`${id}-search`} type="search" value={q} maxLength={120} placeholder="Name, description or tag" onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} onChange={event => changeFilter(setQ, event.target.value)} /></Field>
-        <Button type="button" variant="secondary" disabled={picked.length >= remaining} onClick={() => { setForm({ id: undefined, name: q.trim(), description: "", category: "", tags: "", pricingType: "FLAT_RATE", hourlyRateId: "", price: "" }); setAvailableAsAddOn(optional); setError(""); setView("edit"); }}><Plus size={16} />New service</Button>
+        <Button type="button" variant="secondary" disabled={picked.length >= remaining} onClick={() => { setForm({ id: undefined, mediaAssetId: null, imageUrl: "", imageFraming: centeredFraming, name: q.trim(), description: "", category: "", tags: "", pricingType: "FLAT_RATE", hourlyRateId: "", price: "" }); setAvailableAsAddOn(optional); setError(""); setView("edit"); }}><Plus size={16} />New service</Button>
       </div>
       <div className={styles.filters}>
         <Field label="Category"><Select value={category} onChange={event => changeFilter(setCategory, event.target.value)}><option value="">All categories</option>{results.categories.map(value => <option key={value}>{value}</option>)}</Select></Field>
@@ -168,6 +172,7 @@ export function ServiceLibraryPicker({ packageFields = [...packageFieldNames], s
       <div className={`ui-dialog-scroll ${styles.editBody}`} onKeyDown={event => { if (event.key === "Enter" && event.target instanceof HTMLInputElement) { event.preventDefault(); if (!saving) void save(); } }}>
         {!editingItem && <Button type="button" variant="ghost" className={styles.back} disabled={saving} onClick={() => { setError(""); setView("library"); }}><ArrowLeft size={16} />Service library</Button>}
         <p className={styles.hint}>Save a reusable service. Its description can be used in client-facing session and package details.</p>
+        <ServiceLibraryPhoto canUpload={canUpload} value={form} onChange={photo => setForm(current => ({ ...current, ...photo }))} />
         <Field label="Service name"><Input id={`${id}-name`} value={form.name} required maxLength={120} disabled={saving} onChange={event => setForm({ ...form, name: event.target.value })} /></Field>
         <Field label="Description" hint="Describe what the client receives. Avoid private or internal notes."><Textarea id={`${id}-description`} value={form.description} maxLength={2000} rows={4} disabled={saving} onChange={event => setForm({ ...form, description: event.target.value })} /></Field>
         <Switch label="Available as an add-on" description="Charge only when added separately. Including this service in a package doesn't change its price." variant="inline" checked={availableAsAddOn} disabled={saving} onChange={event => setAvailableAsAddOn(event.target.checked)} />

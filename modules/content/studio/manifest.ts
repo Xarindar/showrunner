@@ -6,6 +6,7 @@ export type ContentBlockConfig = {
   presentation?: { assetBaseUrl?: string; variant?: string; selector?: string; bindings?: { path: string; selector: string; attribute?: "src" | "alt" | "href" | "background" }[] }; source?: "services" | "categories";
   cardVariants?: { value: string; label: string }[];
   fixedRows?: boolean;
+  allowRandomPhotos?: boolean;
   editorGroups?: { label: string; fields: { path: string; label: string }[] }[];
   sourceCategory?: string;
   formId?: string;

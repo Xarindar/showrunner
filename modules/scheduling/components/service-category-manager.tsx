@@ -75,7 +75,7 @@ export function ServiceCategoryManager({ canUpload, categories, mediaAssets }: S
                 attachFormId={attachFormId}
                 canUpload={canUpload}
                 defaultAlt={imageAlt}
-                emptyLibraryMessage="No reusable category images yet."
+
                 title={`${category.name} image`}
                 triggerClassName={category.imageUrl ? "service-category-image-trigger has-image" : "service-category-image-trigger"}
                 triggerHint={category.imageUrl ? "Replace image" : ""}

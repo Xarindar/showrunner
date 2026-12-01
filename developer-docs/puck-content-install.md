@@ -34,6 +34,12 @@ Configure optional `booking.profileLabels` alongside `profilesByCategory` to giv
 
 Service Media preserves `imageUrl`, `mediaAssetId` and `imageFraming` as the square booking photo. The additive `20261021120000_service_media` migration adds a rectangular asset and framing plus gallery asset references. `/api/public/v1/services` retains its existing image fields and adds `media.square` and `media.rectangular`, each with a URL, aspect ratio and framing. Gallery assets are stored for later use and are not automatically published. Apply migrations before starting the upgraded server.
 
+## Optional random portfolio photos
+
+Client adapters may opt image sections into `allowRandomPhotos`. Their image rows store `photoMode` as `selected` or `random`; absent/empty values retain the chosen or inherited image. The inspector offers Photo selection beside the existing media picker and framing control. Switching to random keeps the chosen URL and crop for switching back. Sites resolve random photos from their existing public portfolio API, never private/client galleries. Public renderers must honor selected photos and framing at every viewport and only sample when `photoMode` is `random`.
+
+Jazzr enables this on its two session spreads, booking-callout photo, and a fixed photo block per published public collection. Collection blocks use stable gallery IDs and inherit the gallery cover until customized. There are no new gallery/database fields; selection, crops, mobile overrides, revisions, and publication use the existing Content storage.
+
 ## Mobile overrides
 
 Studio payloads may include `mobileOverrides`, a sparse list of `{ path, value }` changes. List paths use stable row IDs rather than indices. Photo changes retain source and crop together. Desktop updates retain overrides; removing an override restores inheritance. Structural list edits override that list, subject to the same fixed-row, ordering, and size constraints. Save validation checks both resolved variants, including catalog/service ownership and revision conflicts. No database migration is required.

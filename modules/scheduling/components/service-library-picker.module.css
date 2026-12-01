@@ -94,3 +94,7 @@
 }
 
 .addOnPricing { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sd-space-12); }
+
+.photoField { display: flex; flex-wrap: wrap; align-items: start; gap: var(--sd-space-16); }
+.photoPicker { position: relative; display: grid; place-content: center; justify-items: center; gap: var(--sd-space-8); width: 14rem; aspect-ratio: 3 / 2; overflow: hidden; border: 1px solid var(--color-border); border-radius: var(--sd-radius-input); background: var(--color-surface-sunken); color: var(--color-muted); cursor: pointer; }
+.photoTools { display: grid; justify-items: start; gap: var(--sd-space-8); flex: 1; min-width: 10rem; }

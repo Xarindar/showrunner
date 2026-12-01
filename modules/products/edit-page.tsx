@@ -252,7 +252,7 @@ export default async function ProductEditPage({ productId, searchParams }: Produ
                       attachFormId={detailsAttachFormId}
                       canUpload={canUpload}
                       defaultAlt={product.name}
-                      emptyLibraryMessage="No reusable product assets yet."
+
                       title="Add product image"
                       triggerClassName={selectedMediaUrl ? "product-image-stage product-image-stage-trigger has-image" : "product-image-stage product-image-stage-trigger"}
                       triggerHint=""
@@ -627,7 +627,7 @@ export default async function ProductEditPage({ productId, searchParams }: Produ
           attachFormId={galleryAttachFormId}
           canUpload={canUpload}
           defaultAlt={product.name}
-          emptyLibraryMessage="No reusable product assets yet."
+
           title="Add product media"
           triggerClassName="ui-button ui-button-secondary ui-button-sm product-media-add"
           triggerHint=""

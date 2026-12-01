@@ -23,6 +23,7 @@ test("rates and included services validate permissions and business scope before
     serviceLibraryItem: { create: async ({ data }: { data: object }) => { writes.push({ data }); return { id: "item", ...data }; } }
   };
   const mocks: Record<string, unknown> = {
+    "@/lib/scheduling/service-library-store": { libraryItemForDisplay: (item: object) => serviceLibraryItemSchema.parse({ ...item, imageFraming: undefined }) },
     "@/lib/auth": { requireAdmin: async (permission: string) => { assert.equal(permission, "scheduling:manage"); if (!allowed) throw new Error("Forbidden"); } },
     "@/lib/site": { getSiteSettings: async () => ({ siteId: "site-a" }) },
     "@/lib/prisma": { prisma: db },

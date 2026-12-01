@@ -43,7 +43,6 @@ type AssetPickerCommonProps = {
   uploadAction?: AssetUploadAction;
   children: ReactNode;
   confirmLabel?: string;
-  emptyLibraryMessage?: string;
   loadFromServer?: boolean;
   onOpenChange?: (open: boolean) => void;
   onUploadedAssets?: (assets: AssetPickerAsset[]) => void;
@@ -115,7 +114,6 @@ export function AssetPicker({
   children,
   confirmLabel = "Use image",
   defaultAlt = "",
-  emptyLibraryMessage = "No reusable assets yet.",
   loadFromServer = true,
   onOpenChange,
   onUploadedAssets,
@@ -451,7 +449,7 @@ export function AssetPicker({
                           ? `No images are tagged ${selectedTag}`
                           : libraryFilter === "recent"
                             ? "No images added recently"
-                            : emptyLibraryMessage}
+                            : folder ? "No images in this folder yet." : "No images in Media Home yet."}
                     </strong>
                     <p>
                       {query
@@ -460,7 +458,11 @@ export function AssetPicker({
                           ? "Choose another tag or add this tag to an image in Media."
                           : libraryFilter === "recent"
                             ? "Switch to All to browse the full library."
-                            : canUpload
+                            : childFolders.length
+                              ? "Open a folder above to browse its images."
+                              : folder
+                                ? "Choose another folder or return to Media Home to browse more images."
+                                : canUpload
                               ? "Upload an image now and it will be available everywhere you choose assets."
                               : uploadUnavailableMessage}
                     </p>

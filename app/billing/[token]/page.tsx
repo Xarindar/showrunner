@@ -5,6 +5,8 @@ import { findBookingPayment, startBookingCheckout } from "@/lib/bookings/payment
 import { publicBillingPath } from "@/lib/billing/documents";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { icsCalendarAdapter } from "@/lib/scheduling/calendar";
+import { localBookingTestEnabled } from "@/lib/bookings/local-test-mode";
+import { completeLocalTestCheckout } from "@/lib/bookings/local-test";
 
 export const metadata: Metadata = {
   title: "Booking payment",
@@ -19,8 +21,10 @@ export default async function BookingPaymentPage({ params, searchParams }: {
   const [{ token }, { checkout }] = await Promise.all([params, searchParams]);
   const document = await findBookingPayment(token);
   if (!document?.booking) notFound();
+  const siteId = document.siteId;
 
   const paid = document.status === "PAID";
+  const localTest = localBookingTestEnabled(document.siteId);
   const confirmed = paid && document.booking.status === "CONFIRMED";
   const bookingTarget = { bookingId: document.booking.id, siteId: document.siteId };
   const closed = document.status === "VOID" || document.booking.status !== "PENDING" || document.booking.startsAt <= new Date() ||
@@ -31,6 +35,10 @@ export default async function BookingPaymentPage({ params, searchParams }: {
 
   async function pay() {
     "use server";
+    if (localBookingTestEnabled(siteId)) {
+      await completeLocalTestCheckout(token);
+      redirect(path);
+    }
     redirect(await startBookingCheckout(token));
   }
 
@@ -38,7 +46,8 @@ export default async function BookingPaymentPage({ params, searchParams }: {
     <h1>{paid ? (document.booking.status === "CANCELED" ? "Booking canceled" : "Booking confirmed") : closed ? "Payment unavailable" : "Booking payment"}</h1>
     <p>{document.site.name} · {document.booking.sessionName || "Appointment"}<br />
       {formatDateTime(document.booking.startsAt, timeZone)} ({timeZone})</p>
-    {paid && <p>Payment received. Check your email for the booking details.</p>}
+    {localTest && <p>Local test checkout. No real charge or email will be sent.</p>}
+    {paid && <p>{localTest ? "Test payment recorded. Your local booking is confirmed." : "Payment received. Check your email for the booking details."}</p>}
     {confirmed && <ul>
       <li><a href={icsCalendarAdapter.bookingPath(bookingTarget)}>Add to calendar</a></li>
     </ul>}
@@ -51,7 +60,7 @@ export default async function BookingPaymentPage({ params, searchParams }: {
         {checkout === "cancel" && <p>Checkout was canceled. You can resume payment below.</p>}
         {checkout === "unavailable" && <p>Online payment is temporarily unavailable. Contact us for help.</p>}
         {checkout === "error" && <p>Checkout could not open. Try again shortly or contact us for help.</p>}
-        <form action={pay}><button type="submit">Pay {total}</button></form>
+        <form action={pay}><button type="submit">{localTest ? "Simulate payment & confirm booking" : `Pay ${total}`}</button></form>
       </>
     )}
   </main>;

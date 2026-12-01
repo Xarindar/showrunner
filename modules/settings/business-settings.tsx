@@ -84,7 +84,7 @@ function LogoField({ title, logo, alt, assets, canUpload, attachFormId, uploadFo
           attachFormId={attachFormId}
           canUpload={canUpload}
           defaultAlt={logoAlt}
-          emptyLibraryMessage="No reusable logo assets yet."
+
           title={title}
           triggerClassName={logo ? "ui-logo-picker-trigger has-logo" : "ui-logo-picker-trigger"}
           triggerHint={logo ? `Replace ${title}` : ""}

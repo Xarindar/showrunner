@@ -7,7 +7,8 @@ const url = (label: string): Field => ({ label, kind: "url", max: 2048 });
 const list = (label: string, fields: Record<string, Field>, max = 12): Field => ({ label, kind: "list", fields, max });
 const link = { label: text("Label"), href: url("Destination") };
 const framing = { imagePositionX: { label: "Horizontal position", kind: "number", min: 0, max: 100, default: 50 } as Field, imagePositionY: { label: "Vertical position", kind: "number", min: 0, max: 100, default: 50 } as Field, imageZoom: { label: "Zoom", kind: "number", min: 1, max: 3, default: 1 } as Field };
-const image = { ...framing, url: url("Image URL"), alt: text("Alternative text"), caption: text("Caption", 500) };
+const photoMode: Field = { label: "Photo selection", kind: "text", options: [{ label: "Choose a photo", value: "selected" }, { label: "Random portfolio photo", value: "random" }] };
+const image = { ...framing, photoMode, url: url("Image URL"), alt: text("Alternative text"), caption: text("Caption", 500) };
 const section = { heading: text("Heading"), copy: copy("Copy") };
 const cta = { ctaLabel: text("Button label"), ctaHref: url("Button destination") };
 const address = { line1: text("Street address"), line2: text("Address line 2"), city: text("City"), region: text("State / region"), postalCode: text("Postal code"), country: text("Country") };
@@ -25,7 +26,7 @@ export const blockRegistry = {
   mailingList: { label: "Mailing-list popup", fields: { ...section, ...framing, imageUrl: url("Image URL"), submitLabel: text("Submit label"), successCopy: copy("Success message") } },
   coupon: { label: "Coupon / promo popup", fields: { ...section, code: text("Display code"), ...framing, imageUrl: url("Image URL"), ...cta } },
   cta: { label: "CTA section", fields: { ...section, ...cta } },
-  featured: { label: "Featured items", fields: { ...section, ...framing, imageUrl: url("Feature image URL"), imageAlt: text("Feature image alternative text"), items: list("Selected items", { referenceId: text("Service"), imageUrl: { ...url("Image"), optional: true }, ...framing, title: text("Heading (blank uses service name)"), description: copy("Description (blank uses service description)"), layout: { label: "Layout", kind: "text", options: [{ label: "Full photo spread", value: "full" }, { label: "Split editorial", value: "split" }] } }) } },
+  featured: { label: "Featured items", fields: { ...section, ...framing, imageUrl: url("Feature image URL"), imageAlt: text("Feature image alternative text"), items: list("Selected items", { referenceId: text("Service"), photoMode, imageUrl: { ...url("Image"), optional: true }, ...framing, title: text("Heading (blank uses service name)"), description: copy("Description (blank uses service description)"), layout: { label: "Layout", kind: "text", options: [{ label: "Full photo spread", value: "full" }, { label: "Split editorial", value: "split" }] } }) } },
   gallery: { label: "Image gallery / slideshow", fields: { heading: text("Heading"), images: list("Images", image, 30) } },
   directory: { label: "Directory / partners", fields: { ...section, items: list("Directory entries", {
     name: text("Name"), category: text("Category"), offer: copy("Featured offer"), description: copy("Description"),

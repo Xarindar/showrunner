@@ -25,6 +25,7 @@ export function validateBlockUpdate(block: ContentBlockConfig, current: StoredBl
   if ((current?.revision || 0) !== input.revision) throw new Error("This content changed in another session. Reload before saving; keep a copy of your edits.");
   for (const key of Object.keys(input.payload)) if (!block.editableFields.includes(key) && key !== "mobileOverrides") throw new Error(`Field ${key} is locked`);
   const payload = payloadSchema(block.type).parse({ ...emptyPayload(block.type), ...current?.payload, ...input.payload }) as Record<string, unknown>;
+  if (!block.allowRandomPhotos && Object.values(payload).some(value => Array.isArray(value) && value.some(row => row?.photoMode === "random"))) throw new Error("Random photos are not enabled for this section");
   if (block.type === "showcase") {
     const rows = payload.items as { catalogKey: string; variant: string }[];
     if (new Set(rows.map(row => row.catalogKey)).size !== rows.length) throw new Error("Select each item only once");

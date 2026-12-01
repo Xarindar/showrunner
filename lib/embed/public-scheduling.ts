@@ -1,3 +1,4 @@
+import { libraryItemForDisplay } from "@/lib/scheduling/service-library-store";
 import "server-only";
 import { createHash } from "node:crypto";
 import { bookingPaymentProvider, onlineBookingUnavailable, releaseUnpaidBookingHolds, startBookingCheckout } from "@/lib/bookings/payment";
@@ -151,7 +152,7 @@ export function serializePublicService(service: PublicService, categoryRecord?: 
     const snapshot = selectSessionPackage(offering, tier.id)!;
     return { id: tier.id, name: tier.name, durationMinutes: tier.durationMinutes, unlimitedDuration: tier.unlimitedDuration, priceCents: snapshot.priceCents, pricingType: tier.pricingType, hourlyRateCents: tier.hourlyRate?.amountCents,
       deliverables: snapshot.deliverables, coverage: snapshot.coverage,
-      addOns: suggestedSessionAddOns(offering, tier.id).map(item => ({ id: item.id, name: item.name,
+      addOns: suggestedSessionAddOns(offering, tier.id).map(item => ({ id: item.id, name: item.name, description: item.description, imageUrl: publicAssetUrl(item.imageUrl || ""), imageFraming: item.imageFraming,
         priceCents: sessionAddOnPriceCents(item, tier.durationMinutes), pricingType: item.pricingType, hourlyRateCents: item.hourlyRate?.amountCents, deliverables: item.deliverables })) };
   }) : [];
   const category = cleanOptionalString(service.category);
@@ -240,9 +241,18 @@ export async function listPublicSchedulingCatalog(siteId: string) {
     prisma.hourlyRate.findMany({ where: { siteId }, select: { id: true, name: true, amountCents: true } }),
     bookingPaymentProvider(siteId)
   ]);
+  const libraryIds = [...new Set(services.flatMap(service => readSessionOffering(service.sessionOffering)?.addOns.flatMap(extra => extra.libraryItemId ? [extra.libraryItemId] : []) || []))];
+  const libraryItems = libraryIds.length ? await prisma.serviceLibraryItem.findMany({ where: { siteId, id: { in: libraryIds } }, include: { mediaAsset: true } }) : [];
+  const presentation = new Map(libraryItems.map(item => { const display = libraryItemForDisplay(item); return [item.id, display] as const; }));
   const categoriesByName = new Map(serviceCategories.map((category) => [categoryKey(category.name), category]));
   const serializedServices = services.map(service=>{
-    const offering = readSessionOffering(service.sessionOffering);
+    const storedOffering = readSessionOffering(service.sessionOffering);
+    // Library presentation follows current photos; the session's agreed pricing stays unchanged.
+    const offering = storedOffering && { ...storedOffering, addOns: storedOffering.addOns.map(extra => {
+      if (!extra.libraryItemId) return extra;
+      const saved = presentation.get(extra.libraryItemId);
+      return { ...extra, imageUrl: saved?.imageUrl || "", imageFraming: saved?.imageFraming, description: saved?.description ?? extra.description };
+    }) };
     if (offering) service = { ...service, sessionOffering: priceSessionOffering(offering, hourlyRates, { pricingType: service.pricingType === "HOURLY" ? "HOURLY" : "FLAT_RATE", hourlyRateId: service.hourlyRateId ?? "" }) };
     const requirements=resolveBookingRequirements(service,documents);
     return {...serializePublicService(service,categoriesByName.get(categoryKey(service.category))),bookingRules:requirements.bookingRules,policyText:requirements.policyText || null,requirePolicy:requirements.requirePolicy,bookingRequirementsRevision:requirements.revision,

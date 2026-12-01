@@ -71,6 +71,7 @@ test("optional-only offerings hydrate library references within the current site
   let queries = 0;
   runInNewContext(ts.transpileModule(readFileSync("lib/scheduling/service-library-store.ts", "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, { exports, require: (id: string) => {
     if (id === "server-only") return {};
+    if (id === "@/lib/media") return { mediaAssetDisplayUrl: (asset: { id: string }) => `/api/media/assets/${asset.id}?variant=FULL` };
     if (id === "./service-library") return { resolveIncludedServices, serviceLibraryItemSchema };
     if (id === "@/lib/prisma") return { prisma: { serviceLibraryItem: { findMany: async ({ where }: { where: { siteId: string; OR: Array<{ id?: { in: string[] } }> } }) => {
       queries++;

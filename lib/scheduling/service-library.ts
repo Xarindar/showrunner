@@ -4,7 +4,12 @@ import { sessionOfferingSchema, sessionDeliverablesSchema, type SessionOffering 
 import { addOnPricingTypeSchema } from "./pricing";
 import { sessionPrice } from "./session-input";
 
+import { imageFramingSchema } from "../../modules/content/studio/image-framing";
+
 export const serviceLibraryItemSchema = z.object({
+  mediaAssetId: nullableRecordId,
+  imageFraming: imageFramingSchema.nullish(),
+  imageUrl: z.string().max(3000).optional(),
   deliverables: sessionDeliverablesSchema.optional(),
   id: z.string().min(1).max(100),
   name: z.string().trim().min(1, "Enter a service name.").max(120),
@@ -21,7 +26,7 @@ export type ServiceLibraryItem = z.infer<typeof serviceLibraryItemSchema>;
 export const serviceLibraryInputSchema = z.preprocess(input => {
   if (typeof input === "object" && input !== null && "availableAsAddOn" in input && input.availableAsAddOn === false) return { ...input, pricingType: "FLAT_RATE", price: "", hourlyRateId: "" };
   return input;
-}, serviceLibraryItemSchema.omit({ id: true, tags: true, priceCents: true, hourlyRateId: true }).extend({
+}, serviceLibraryItemSchema.omit({ id: true, tags: true, priceCents: true, hourlyRateId: true, imageUrl: true }).extend({
   id: optionalRecordId,
   availableAsAddOn: z.boolean().optional(),
   tags: z.string().max(1500).transform(value => [...new Set(value.split(",").map(tag => tag.trim().toLowerCase()).filter(Boolean))])
@@ -61,7 +66,7 @@ export function resolveIncludedServices(offering: SessionOffering, library: Serv
     const saved = library.find(row => row.id === item.libraryItemId);
     if (!saved) throw new Error("An optional service is no longer available. Remove it and choose another.");
     if (!isServiceAddOn(saved)) throw new Error(`"${saved.name}" is no longer available as an add-on. Remove it from Suggested Add-Ons.`);
-    const next = { ...item, name: saved.name, priceCents: saved.priceCents ?? 0, pricingType: saved.pricingType, hourlyRateId: saved.hourlyRateId };
+    const next = { ...item, name: saved.name, description: saved.description, ...(saved.mediaAssetId === undefined ? {} : { mediaAssetId: saved.mediaAssetId }), imageUrl: saved.imageUrl || "", ...(saved.imageFraming === undefined ? {} : { imageFraming: saved.imageFraming }), priceCents: saved.priceCents ?? 0, pricingType: saved.pricingType, hourlyRateId: saved.hourlyRateId };
     if (saved.deliverables) next.deliverables = saved.deliverables;
     else delete next.deliverables;
     return next;

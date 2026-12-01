@@ -105,3 +105,7 @@ the next clean draft. See `session-builder-research.md` for research and test ev
 ## Admin styling
 
 Session editors, dialogs and pickers follow the [admin token developer guide](admin-design-system.md). Shared controls own appearance; scheduling styles own task layout, including `modules/scheduling/booking-rules.css`. Tenant presets do not style these screens.
+
+## Add-on photos
+
+Edit a Suggested Add-On to open its reusable library service. Choose or upload an optional photo, apply the 3:2 framing, and save the library service. The public catalog resolves the current library photo and description without repricing saved session packages. Private, deleted and cross-site photos are excluded. This requires migration `20261130190000_service_library_photos`.
