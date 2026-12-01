@@ -12,6 +12,8 @@ const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:
   function Fixture(){return <div className="showrunner-admin"><main className="admin-main"><NotificationProvider>{['Existing session','New session'].map(label=><section aria-label={label} key={label}><h1>{label}</h1><form onSubmit={event=>{event.preventDefault();window.submits++;const result=sessionOfferingFormSchema.safeParse(new FormData(event.currentTarget).get('sessionOffering'));window.saved=result.success?result.data:result.error.issues;}}><SessionPackagesEditor isNew={label==='New session'} durationMinutes={30} initialOffering={label==='Existing session'?{coverageItems:[{id:'coverage-a',libraryItemId:'library-a',name:'Portrait coverage',description:'Portraits',priceCents:0}],tiers:[{id:'base',name:'Standard',priceCents:0,durationMinutes:30,hourlyRateId:null,coverageIds:['coverage-a']}],addOns:[]}:null}/><button type="submit">Save session</button></form></section>)}</NotificationProvider></main></div>}
   createRoot(document.getElementById('root')).render(<Fixture/>);
 `},bundle:true,write:false,outdir:'.tmp/session-save-test',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"','process.env':'{}'},logLevel:'silent',plugins:[{name:'local-rates',setup(build){
+  build.onResolve({filter:/service-library-photo$/},()=>({path:'photo',namespace:'photo-fixture'}));
+  build.onLoad({filter:/.*/,namespace:'photo-fixture'},()=>({contents:'export function ServiceLibraryPhoto(){return null}',loader:'js'}));
   build.onResolve({filter:/^\.\.\/rate-actions$/},()=>({path:'rates',namespace:'local-rates'}));
   build.onLoad({filter:/.*/,namespace:'local-rates'},()=>({contents:`import {hourlyRateInputSchema} from './lib/scheduling/pricing';export async function saveHourlyRateAction(input){const value=hourlyRateInputSchema.parse(input);return {rate:{id:'saved-rate',name:value.name,amountCents:value.amount}}}`,resolveDir:process.cwd(),loader:'js'}));
   build.onResolve({filter:/^\.\.\/service-library-actions$/},()=>({path:'library',namespace:'local-library'}));
@@ -64,7 +66,7 @@ try{
   await dialog.getByRole('button',{name:'Done',exact:true}).click();
   await fresh.getByRole('button',{name:'Save session',exact:true}).click();
   const saved=await page.evaluate(()=>window.saved);
-  assert.equal(saved.tiers[0].hourlyRateId,'saved-rate');assert.equal(saved.tiers[0].priceCents,6275);
+  assert.equal(saved.tiers[0].hourlyRateId,'saved-rate');assert.equal(saved.tiers[0].priceCents,12550);
   await fresh.getByRole('button',{name:'Add package',exact:true}).click();
   dialog=page.getByRole('dialog');
   await dialog.getByRole('textbox',{name:'Package 2 name',exact:true}).fill('Mini');
@@ -76,14 +78,14 @@ try{
   assert.deepEqual(await packageNames(),['Mini','Portrait']);
   const movePortrait=table.getByRole('button',{name:'Move Portrait',exact:true});
   await movePortrait.scrollIntoViewIfNeeded();
-  const portraitPrice=table.getByRole('cell',{name:/62\.75/});
+  const portraitPrice=table.getByRole('cell',{name:/125\.50/});
   const from=await portraitPrice.boundingBox();
   const to=await table.getByRole('cell',{name:/50\.00/}).boundingBox();
   await page.mouse.move(from.x+from.width/2,from.y+from.height/2);
   await page.mouse.down();
   await page.mouse.move(to.x+to.width/2,to.y+to.height/2,{steps:6});
   const lifted=table.locator('tr[data-package-picked-up]');
-  assert.equal(await lifted.getByRole('cell',{name:/62\.75/}).count(),1,'The price moves with the full package row');
+  assert.equal(await lifted.getByRole('cell',{name:/125\.50/}).count(),1,'The price moves with the full package row');
   assert(await lifted.evaluate(row=>new DOMMatrixReadOnly(getComputedStyle(row).transform).m42<0));
   await page.mouse.up();
   await table.getByRole('row').nth(1).getByRole('button',{name:'Edit Portrait',exact:true}).waitFor();

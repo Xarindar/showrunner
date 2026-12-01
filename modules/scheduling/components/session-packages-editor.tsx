@@ -1,5 +1,7 @@
 "use client";
 
+import { PackageDeliverablesFields } from "./package-deliverables-fields";
+
 import { packageFieldNames, type PackageField } from "@/lib/scheduling/package-fields";
 import { TimeInput } from "@/components/ui/time-input";
 import { formatTimeValue } from "@/lib/format";
@@ -23,12 +25,6 @@ import { useNotify } from "@/components/ui/notifications";
 const maxDurationHours = 24;
 const durationHours = Array.from({ length: maxDurationHours + 1 }, (_, index) => index);
 const durationMinutesOfHour = Array.from({ length: 60 }, (_, index) => index);
-
-const deliverableFields = [
-  ["locations", "Locations"],
-  ["outfitChanges", "Outfit changes"],
-  ["finalPhotos", "Final photos"]
-] as const;
 
 function packageDurationLabel(value: string) {
   const total = Number(value), hours = Math.floor(total / 60), minutes = total % 60;
@@ -321,26 +317,7 @@ export function SessionPackagesEditor({ canUpload = false, packageFields = [...p
                 </Select>
               </div>
             </div><Switch label="Unlimited" aria-label="Unlimited duration" variant="inline" checked={Boolean(tier.unlimitedDuration)} onChange={event => updateTier(tier.id, { unlimitedDuration: event.target.checked, ...(event.target.checked ? { pricingType: "FLAT_RATE", hourlyRateId: null, timeFrame: undefined, durationMinutes: tier.durationMinutes === "0" ? "60" : tier.durationMinutes } : {}) })} /></div>}
-            {deliverableFields.filter(([key]) => packageFields.includes(key)).map(([key, label]) => (
-              <div className={styles.allowance} key={key}>
-              <Field label={label}>
-                <Input type="number" inputMode="numeric" min="0" max={10000} step="1" disabled={tier.deliverables?.[key] === null}
-                  value={tier.deliverables?.[key] ?? ""}
-                  onChange={event => {
-                    const counts = { ...tier.deliverables };
-                    if (event.currentTarget.value === "") delete counts[key];
-                    else counts[key] = event.currentTarget.valueAsNumber;
-                    updateTier(tier.id, { deliverables: Object.keys(counts).length ? counts : undefined });
-                  }} />
-              </Field>
-              <Switch label="Unlimited" aria-label={`Unlimited ${label.toLowerCase()}`} variant="inline" checked={tier.deliverables?.[key] === null} onChange={event => {
-                const counts = { ...tier.deliverables };
-                if (event.target.checked) counts[key] = null;
-                else delete counts[key];
-                updateTier(tier.id, { deliverables: Object.keys(counts).length ? counts : undefined });
-              }} />
-              </div>
-            ))}
+            <PackageDeliverablesFields fields={packageFields} value={tier.deliverables} onChange={deliverables => updateTier(tier.id, { deliverables })} />
           </div>
           {tier.unlimitedDuration && <p className="muted-text">Reserves the rest of the day from the appointment start time.</p>}
           </section>

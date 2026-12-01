@@ -1,3 +1,4 @@
+import { packageDeliverablesSchema } from "./package-fields";
 import { z } from "zod";
 
 export const sessionPrice = z.string().trim().regex(/^\d{1,7}(\.\d{1,2})?$/, "Enter a price with up to two decimal places.").transform(value => Math.round(Number(value) * 100));
@@ -20,6 +21,10 @@ export const manualSessionSchema = z.object({
   tierId: z.string().max(100).optional(),
   addOnIds: z.array(z.string().min(1).max(100)).max(50).default([]),
   addOnQuantities: addOnQuantitiesInput,
+  deliverables: z.preprocess(value => {
+    if (typeof value !== "string") return value;
+    try { return JSON.parse(value); } catch { return null; }
+  }, packageDeliverablesSchema.optional()),
   name: z.string().trim().min(1, "Add a session name."),
   customerName: z.string().trim().min(1, "Add the client's name."),
   customerEmail: z.email("Enter a valid client email.").transform(value => value.toLowerCase()),
