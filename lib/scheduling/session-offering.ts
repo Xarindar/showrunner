@@ -1,3 +1,4 @@
+import { packageDeliverablesSchema } from "./package-fields";
 import { z } from "zod";
 import { nullableRecordId, optionalRecordId } from "../record-id";
 import { sessionPrice, addOnQuantitiesSchema } from "./session-input";
@@ -28,11 +29,7 @@ const coverageItem = z.object({
   tags: z.array(z.string().trim().min(1).max(60)).max(20).optional()
 });
 // null is explicitly unlimited; omitted counts retain their existing unspecified meaning.
-const deliverables = z.object({
-  locations: sessionDeliverablesSchema.shape.locations.unwrap().nullable().optional(),
-  outfitChanges: sessionDeliverablesSchema.shape.outfitChanges.unwrap().nullable().optional(),
-  finalPhotos: sessionDeliverablesSchema.shape.finalPhotos.unwrap().nullable().optional()
-}).optional();
+const deliverables = packageDeliverablesSchema.optional();
 
 const tierSchema = z.object({
   id: itemId,

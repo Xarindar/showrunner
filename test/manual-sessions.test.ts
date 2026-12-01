@@ -1,3 +1,4 @@
+import { packageDeliverablesSchema } from "../lib/scheduling/package-fields";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
@@ -29,6 +30,7 @@ function harness(options: { conflict?: boolean; missingService?: boolean; busy?:
   };
   const conflicts = load("lib/bookings/conflicts.ts", {});
   const api = load("lib/bookings/manual.ts", {
+    "@/lib/scheduling/package-fields": { packageDeliverablesSchema },
     "@/lib/prisma": { prisma: { ...db, $transaction: (fn: (tx: typeof db) => unknown) => fn(db) } },
     "@/lib/clients/public-client": { upsertPublicClient: async () => { writes.push({ kind: "client" }); return "client"; } },
     "@/lib/bookings/conflicts": conflicts,
@@ -188,4 +190,16 @@ test("manual sessions snapshot per-unit add-on quantities and unit prices", asyn
   assert.equal(booking.packageSnapshot.extras[0].quantity, 10);
   assert.equal(booking.packageSnapshot.extras[0].unitPriceCents, 300);
   await assert.rejects(harness({ offering }).api.createManualSession({ ...input, serviceId: "type", tierId: "standard", addOnIds: ["photos"], addOnQuantities: { photos: 0 } }));
+});
+
+test("one-off allowances persist in the booking snapshot and existing packages cannot be overridden", async () => {
+  const deliverables = { finalPhotos: 25, locations: 2, outfitChanges: null };
+  const booking = await harness().api.createManualSession({ ...input, deliverables });
+  assert.deepEqual({ ...booking.packageSnapshot.deliverables }, deliverables);
+  const serviceBooking = await harness().api.createManualSession({ ...input, serviceId: "type", deliverables });
+  assert.equal(serviceBooking.packageSnapshot, undefined);
+  await assert.rejects(harness().api.createManualSession({ ...input, deliverables: { finalPhotos: -1 } }));
+  const parsed = manualSessionSchema.parse({ ...input, startsAt: "2099-01-01T10:00", price: "10", deliverables: JSON.stringify(deliverables) });
+  assert.deepEqual(parsed.deliverables, deliverables);
+  for (const deliverables of ['{', '{"locations":1.5}', '{"finalPhotos":10001}']) assert.equal(manualSessionSchema.safeParse({ ...input, startsAt: "2099-01-01T10:00", price: "10", deliverables }).success, false);
 });

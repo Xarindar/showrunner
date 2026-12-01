@@ -1,3 +1,4 @@
+import { packageDeliverablesSchema, type PackageDeliverables } from "@/lib/scheduling/package-fields";
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { BookingStatus, Prisma } from "@prisma/client";
@@ -42,8 +43,10 @@ export async function createManualSession(input: {
   durationMinutes: number; priceCents: number; location: string; staffId?: string;
   customerName: string; customerEmail: string; customerPhone?: string; notes: string;
   status: "PENDING" | "CONFIRMED";
+  deliverables?: PackageDeliverables;
   tierId?: string; addOnIds?: string[]; addOnQuantities?: Record<string, number>;
 }) {
+  const deliverables = !input.serviceId ? packageDeliverablesSchema.parse(input.deliverables || {}) : undefined;
   if (!Number.isFinite(input.startsAt.getTime()) || input.startsAt <= new Date()) throw new Error("Choose a future date and time.");
   const selectedService = input.serviceId ? await prisma.service.findFirst({ where: { id: input.serviceId, siteId: input.siteId, isActive: true, isOneOff: false } }) : null;
   if (input.serviceId && !selectedService) throw new Error("Choose an available session type.");
@@ -59,6 +62,9 @@ export async function createManualSession(input: {
     let offering = readSessionOffering(service?.sessionOffering);
     if (offering?.addOns.some(item => item.pricingType === "HOURLY")) offering = priceSessionOffering(offering, await tx.hourlyRate.findMany({ where: { siteId: input.siteId } }), { pricingType: pricingTypeSchema.parse(service?.pricingType ?? "FLAT_RATE"), hourlyRateId: service?.hourlyRateId ?? "" });
     let packageSnapshot = selectSessionPackage(offering, input.tierId, input.addOnIds, input.durationMinutes, input.addOnQuantities);
+    if (!service && deliverables && Object.keys(deliverables).length) packageSnapshot = {
+      tierId: "one-off", name: input.name, durationMinutes: input.durationMinutes, priceCents: input.priceCents, coverage: [], extras: [], deliverables
+    };
     const tier = readSessionOffering(service?.sessionOffering)?.tiers.find(tier => tier.id === input.tierId);
     if (Boolean(tier?.unlimitedDuration) !== Boolean(unlimitedDuration)) throw new Error("The package duration changed. Reload and try again.");
     const hourly = (tier?.pricingType ?? service?.pricingType) === "HOURLY";

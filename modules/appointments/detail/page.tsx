@@ -1,3 +1,4 @@
+import { packageFieldNames } from "@/lib/scheduling/package-fields";
 import { BackLink } from "@/components/ui/back-link";
 import { DateTimeInput } from "@/components/ui/time-input";
 import { Notification } from "@/components/ui/notifications";
@@ -145,8 +146,9 @@ export default async function AppointmentDetailPage({ params, searchParams }: Ap
             {packageSnapshot.success && <>
               <tr><th scope="row" data-mobile-column>Package</th><td data-mobile-column>{packageSnapshot.data.name}</td></tr>
               {packageSnapshot.data.hourlyRate && <tr><th scope="row" data-mobile-column>Hourly rate</th><td data-mobile-column>{packageSnapshot.data.hourlyRate.name} · ${(packageSnapshot.data.hourlyRate.amountCents / 100).toFixed(2)} / hour</td></tr>}
-              <tr><th scope="row" data-mobile-column>Included coverage</th><td data-mobile-column>{packageSnapshot.data.coverage.join(" · ") || "No coverage items specified"}</td></tr>
-              {packageSnapshot.data.extras.length > 0 && <tr><th scope="row" data-mobile-column>Extras</th><td data-mobile-column>{packageSnapshot.data.extras.map(item => item.name).join(" · ")}</td></tr>}
+              {packageSnapshot.data.coverage.map((item, index) => <tr key={`coverage-${index}`}><th scope="row" data-mobile-column>Included service</th><td data-mobile-column>{item}</td></tr>)}
+              {packageFieldNames.filter(key => Object.hasOwn(packageSnapshot.data.deliverables || {}, key)).map(key => <tr key={key}><th scope="row" data-mobile-column>{{ locations: "Locations", outfitChanges: "Outfit changes", finalPhotos: "Final photos" }[key]}</th><td data-mobile-column>{packageSnapshot.data.deliverables?.[key] === null ? "Unlimited" : packageSnapshot.data.deliverables?.[key]}</td></tr>)}
+              {packageSnapshot.data.extras.map((item, index) => <tr key={`extra-${index}`}><th scope="row" data-mobile-column>Extra</th><td data-mobile-column>{item.name}</td></tr>)}
             </>}
             <tr><th scope="row" data-mobile-column>Staff</th><td data-mobile-column>{booking.staff?.name || "Any staff"}</td></tr>
             <tr><th scope="row" data-mobile-column>Resources</th><td data-mobile-column>{booking.resources.length ? booking.resources.map((assignment) => assignment.resource.name).join(", ") : "None"}</td></tr>

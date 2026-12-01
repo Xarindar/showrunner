@@ -13,6 +13,7 @@ test("new session prefills only a client available in the scoped client list", a
   runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText, { exports: exported, require: (id: string) => {
     if (id === "next/navigation") return { notFound: () => { throw new Error("NOT_FOUND"); } };
     if (id === "@/lib/auth") return { requireAdmin: async (permission: string) => { assert.equal(permission, "appointments:manage"); return {}; }, resolveDataScopeMode: async () => "ALL", getAccessibleClientWhere: async () => ({ siteId: "site-a", id: { in: ["client-a"] } }) };
+    if (id === "@/lib/scheduling/package-fields-store") return { getPackageFields: async (siteId: string) => { assert.equal(siteId, "site-a"); return ["finalPhotos", "locations", "outfitChanges"]; } };
     if (id === "@/lib/site") return { getSiteSettings: async () => ({ siteId: "site-a", timezone: "America/Chicago" }) };
     if (id === "@/lib/prisma") return { prisma: {
       service: { findMany: async () => [] }, staffMember: { findMany: async () => [] }, hourlyRate: { findMany: async () => [] },
