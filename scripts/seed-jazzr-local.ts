@@ -76,7 +76,7 @@ async function main() {
   } } } } });
   await writeFile(path.join(website, '.env.development.local'), `VITE_SHOWRUNNER_URL=${appUrl}\nVITE_SHOWRUNNER_PUBLIC_KEY=${key.publicKey}\n`);
   console.log('Ready: 3 albums / 72 photos, 4 categories, 5 sessions, packages, extra photos, terms and daily 09:00–18:00 availability.');
-  console.log('Booking remains gated until a local checkout fixture or provider sandbox is configured; no payment credentials are seeded.');
+  console.log('Set LOCAL_BOOKING_TEST_MODE=true in the isolated development server to test checkout without real charges.');
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; }).finally(() => prisma.$disconnect());
 

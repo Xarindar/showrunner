@@ -1,4 +1,5 @@
 import "server-only";
+import { localBookingTestEnabled } from "./local-test-mode";
 
 import type { PaymentProvider } from "@prisma/client";
 
@@ -12,6 +13,7 @@ import { prisma } from "@/lib/prisma";
 export const onlineBookingUnavailable = "Online booking is unavailable. Contact us to schedule.";
 
 export async function bookingPaymentProvider(siteId: string, provider?: PaymentProvider) {
+  if (localBookingTestEnabled(siteId)) return "STRIPE" as const;
   try {
     return await resolvePaymentProviderForSite(siteId, provider, true);
   } catch (error) {
@@ -31,6 +33,7 @@ export async function startBookingCheckout(token: string) {
     if (!document?.booking || document.status !== "SENT" || document.booking.status !== "PENDING" || document.booking.startsAt <= new Date()) {
       return returnUrl;
     }
+    if (localBookingTestEnabled(document.siteId)) return `${returnUrl}?checkout=local-test`;
     const attempt = document.payments[0];
     if (document.dueAt && document.dueAt <= new Date() && (!attempt?.externalCheckoutSession || attempt.checkoutOperation)) return returnUrl;
     const provider = attempt?.externalCheckoutSession ? attempt.provider : await bookingPaymentProvider(document.siteId, attempt?.provider);
