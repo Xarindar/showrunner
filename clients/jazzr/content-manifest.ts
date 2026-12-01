@@ -20,7 +20,7 @@ export const jazzrContentManifest = validateManifest({
       defaults: { ...emptyPayload("featured"), items: [{ ...emptyFields(blockRegistry.featured.fields.items.fields!), id: `session-${number}`, photoMode: "selected", layout: "full" }] },
       presentation: { selector: `#featured-session-${number}` },
     })),
-    ...(strips as ContentBlockConfig[]).map(block => block.id === "home-inquiry-photo" ? { ...block, allowRandomPhotos: true, presentation: { ...block.presentation, selector: ".home-inquiry" } } : block),
+    ...(strips as ContentBlockConfig[]).map(block => block.id === "home-inquiry-photo" ? { ...block, allowRandomPhotos: true } : block),
     configuredBlock("booking-intro", "strip", ["booking"], {
       label: "Booking introduction", editableFields: ["texts"], fixedRows: true,
       defaults: { texts: [{ id: "heading", text: "Book Jazzr Photography" }], images: [], links: [] },

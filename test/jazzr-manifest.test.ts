@@ -45,7 +45,7 @@ test("Jazzr spreads and booking photo opt into selected or random photos without
     if (key === "items") {
       assert.equal(photo.layout, "full");
       assert.equal(resolveFeatured(photo, { id: "service", name: "Portraits" }).photoMode, "random");
-    } else assert.equal(block.presentation?.selector, ".home-inquiry");
+    } else assert.equal(block.presentation?.selector, ".home-inquiry__photo");
   }
 });
 
@@ -105,4 +105,13 @@ test("legacy Jazzr headers and grouped sessions retain photos, copy, links and m
   assert.equal(resolveStudioPayload(header, saved), saved.payload);
   const baseline = { ...saved, payload: header.defaults! };
   assert.doesNotThrow(() => validateBlockUpdate(header, baseline, { id: header.id, revision: 4, pageIds: ["home"], payload: { slides: [slide] } }));
+});
+
+test("homepage About has editable portrait, headline and body bindings", () => {
+  const block = jazzrContentManifest.blocks.find(block => block.id === "home-about")!;
+  assert.deepEqual(block.editableFields, ["images", "texts"]);
+  assert.equal(block.presentation?.selector, ".home-about");
+  assert.equal(block.presentation?.bindings?.filter(binding => binding.path.startsWith("texts.")).length, 4);
+  const payload = { images: [{ id: "portrait", url: "/replacement.png", alt: "Portrait", caption: "" }], texts: [{ id: "introduction", text: "Meet" }, { id: "name", text: "Jazzmine" }, { id: "body", text: "Updated biography" }, { id: "additional", text: "More about me" }] };
+  assert.doesNotThrow(() => validateBlockUpdate(block, undefined, { id: block.id, revision: 0, pageIds: ["home"], payload }));
 });
