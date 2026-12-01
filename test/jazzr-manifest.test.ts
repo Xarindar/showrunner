@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { jazzrContentManifest, jazzrEditorManifest } from "../clients/jazzr/content-manifest";
@@ -114,4 +115,12 @@ test("homepage About has editable portrait, headline and body bindings", () => {
   assert.equal(block.presentation?.bindings?.filter(binding => binding.path.startsWith("texts.")).length, 4);
   const payload = { images: [{ id: "portrait", url: "/replacement.png", alt: "Portrait", caption: "" }], texts: [{ id: "introduction", text: "Meet" }, { id: "name", text: "Jazzmine" }, { id: "body", text: "Updated biography" }, { id: "additional", text: "More about me" }] };
   assert.doesNotThrow(() => validateBlockUpdate(block, undefined, { id: block.id, revision: 0, pageIds: ["home"], payload }));
+});
+
+test("Jazzr content source is valid UTF-8 and spells Jasmine correctly", () => {
+  const bytes = readFileSync(new URL("../clients/jazzr/page-strips.json", import.meta.url));
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  assert.equal(text.includes("\uFFFD"), false);
+  const about = JSON.parse(text).find((block: { id: string }) => block.id === "home-about");
+  assert.equal(about.defaults.texts[1].text, "Jasmine.");
 });
