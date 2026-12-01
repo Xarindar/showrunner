@@ -2,7 +2,7 @@
   {
     "id": "home-about",
     "type": "strip",
-    "label": "About Jazzmine",
+    "label": "About Jasmine",
     "pageIds": [
       "home"
     ],
@@ -16,22 +16,22 @@
         {
           "id": "portrait",
           "url": "https://jazzrphotography.com/images/about/jazz-waist-cutout.png",
-          "alt": "Jazzmine holding her camera",
+          "alt": "Jasmine holding her camera",
           "caption": ""
         }
       ],
       "texts": [
         {
           "id": "introduction",
-          "text": "Hi, I�m"
+          "text": "Hi, I’m"
         },
         {
           "id": "name",
-          "text": "Jazzmine."
+          "text": "Jasmine."
         },
         {
           "id": "body",
-          "text": "I�m a documentary candid lifestyle photographer based in Lowell, Arkansas. For the past ten years I�ve been capturing families and couples in their most real, unguarded moments."
+          "text": "I’m a documentary candid lifestyle photographer based in Lowell, Arkansas. For the past ten years I’ve been capturing families and couples in their most real, unguarded moments."
         },
         {
           "id": "additional",
@@ -83,7 +83,7 @@
         ]
       },
       {
-        "label": "About Jazzmine",
+        "label": "About Jasmine",
         "fields": [
           {
             "path": "texts.0.text",
@@ -722,7 +722,7 @@
       "links": [
         {
           "id": "link-1",
-          "label": "Let’s create yours",
+          "label": "Letâ€™s create yours",
           "href": "/booking.html"
         }
       ]
@@ -764,7 +764,7 @@
           },
           {
             "path": "links.0",
-            "label": "Let’s create yours"
+            "label": "Letâ€™s create yours"
           }
         ]
       }
