@@ -4,7 +4,6 @@ import { blockRegistry, emptyFields, emptyPayload } from "@/modules/content/stud
 import { readStudio } from "@/modules/content/studio/state";
 import { mobileOverrides, resolveMobilePayload } from "@/modules/content/studio/mobile-overrides";
 
-const layouts = [{ value: "full", label: "Full photo spread" }, { value: "split", label: "Split editorial" }];
 const header = { id: "slide-1", ...emptyFields(blockRegistry.slideshow.fields.slides.fields!) };
 
 export const jazzrContentManifest = validateManifest({
@@ -17,11 +16,11 @@ export const jazzrContentManifest = validateManifest({
     }),
     ...[1, 2].map(number => configuredBlock(`home-session-${number}`, "featured", ["home"], {
       label: `Featured session ${number}`, source: "services", editableFields: ["items"], fixedRows: true,
-      limits: { items: 1 }, minimums: { items: 1 }, cardVariants: layouts,
-      defaults: { ...emptyPayload("featured"), items: [{ ...emptyFields(blockRegistry.featured.fields.items.fields!), id: `session-${number}`, layout: number === 1 ? "split" : "full" }] },
+      limits: { items: 1 }, minimums: { items: 1 }, allowRandomPhotos: true,
+      defaults: { ...emptyPayload("featured"), items: [{ ...emptyFields(blockRegistry.featured.fields.items.fields!), id: `session-${number}`, photoMode: "selected", layout: "full" }] },
       presentation: { selector: `#featured-session-${number}` },
     })),
-    ...(strips as ContentBlockConfig[]),
+    ...(strips as ContentBlockConfig[]).map(block => block.id === "home-inquiry-photo" ? { ...block, allowRandomPhotos: true, presentation: { ...block.presentation, selector: ".home-inquiry" } } : block),
     configuredBlock("booking-intro", "strip", ["booking"], {
       label: "Booking introduction", editableFields: ["texts"], fixedRows: true,
       defaults: { texts: [{ id: "heading", text: "Book Jazzr Photography" }], images: [], links: [] },

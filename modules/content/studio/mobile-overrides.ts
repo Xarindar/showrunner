@@ -31,7 +31,7 @@ export function mobileOverrides(base: Record<string, unknown>, next: Record<stri
       const previous = before as Record<string, unknown>;
       const current = after as Record<string, unknown>;
       const imageKey = "imageUrl" in current ? "imageUrl" : "url" in current && "alt" in current ? "url" : null;
-      const photoKeys = imageKey ? [imageKey, "imagePositionX", "imagePositionY", "imageZoom", "imageSource", "useServiceFraming"].filter(key => key in current) : [];
+      const photoKeys = imageKey ? [imageKey, "imagePositionX", "imagePositionY", "imageZoom", "imageSource", "useServiceFraming", "photoMode"].filter(key => key in current) : [];
       const photoChanged = photoKeys.some(key => JSON.stringify(previous[key]) !== JSON.stringify(current[key]));
       for (const [key, value] of Object.entries(current)) {
         if (key === "mobileOverrides") continue;

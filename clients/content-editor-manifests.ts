@@ -2,6 +2,8 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { listPublicSchedulingCatalog } from "@/lib/embed/public-scheduling";
 import { jazzrEditorManifest } from "./jazzr/content-manifest";
+import { jazzrPortfolioPhotoBlocks } from "./jazzr/portfolio-blocks";
+import { listPublicGalleries } from "@/lib/embed/public-galleries";
 import { cottageTeamBlock } from "./cottage616/team-blocks";
 import { resolveContentManifest } from "@/clients/content-manifests";
 import { getPublicContentProfilePayload } from "@/clients/cottage616/content-profiles";
@@ -14,9 +16,12 @@ export async function getEditorManifest(settings: SiteSettingsWithModules) {
   const manifest = resolveContentManifest(settings.siteId, settings.publicContentConfig);
   // Installation IDs such as "site" are shared; only a registered Jazzr domain enables this adapter.
   if (manifest.id === "default" && await prisma.siteDomain.findFirst({ where: { siteId: settings.siteId, hostname: "admin.jazzrphotography.com" }, select: { id: true } })) {
-    const { categories } = settings.enabledModuleIds.includes("scheduling") ? await listPublicSchedulingCatalog(settings.siteId) : { categories: [] };
+    const [{ categories }, galleries] = await Promise.all([
+      settings.enabledModuleIds.includes("scheduling") ? listPublicSchedulingCatalog(settings.siteId) : Promise.resolve({ categories: [] }),
+      settings.enabledModuleIds.includes("portfolio") ? listPublicGalleries(settings.siteId) : Promise.resolve([]),
+    ]);
     const jazzr = jazzrEditorManifest(settings.publicContentConfig);
-    return { ...jazzr, blocks: jazzr.blocks.map(block => block.source === "categories" ? ({ ...block, defaults: { ...block.defaults, items: categories.map(category => ({ id: category.id, categoryId: category.id })) } }) : block) };
+    return { ...jazzr, blocks: [...jazzr.blocks.map(block => block.source === "categories" ? ({ ...block, defaults: { ...block.defaults, items: categories.map(category => ({ id: category.id, categoryId: category.id })) } }) : block), ...jazzrPortfolioPhotoBlocks(galleries)] };
   }
   if (manifest.id !== "cottage616") return manifest;
   const profiles = await Promise.all(["cottage616", "the-hive"].map(key => getPublicContentProfilePayload(settings.siteId, key)));
