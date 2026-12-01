@@ -16,7 +16,7 @@ export function PackageDeliverablesFields({ value = {}, onChange, fields = [...p
     };
     return <div className={styles.allowance} key={key}>
       <Field label={label}><Input type="number" inputMode="numeric" min="0" max="10000" step="1" disabled={value[key] === null} readOnly={readOnly}
-        value={value[key] ?? ""} placeholder={readOnly ? "Not specified" : ""} onChange={event => update(event.currentTarget.value === "" ? undefined : event.currentTarget.valueAsNumber)} /></Field>
+        value={value[key] ?? ""} placeholder={value[key] === null ? "Unlimited" : readOnly ? "Not specified" : ""} onChange={event => update(event.currentTarget.value === "" ? undefined : event.currentTarget.valueAsNumber)} /></Field>
       <Switch label="Unlimited" aria-label={`Unlimited ${label.toLowerCase()}`} variant="inline" disabled={readOnly} checked={value[key] === null} onChange={event => update(event.target.checked ? null : undefined)} />
     </div>;
   })}</>;
