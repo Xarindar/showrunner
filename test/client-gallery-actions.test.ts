@@ -15,7 +15,7 @@ const createInput = {
 // Mock database inputs intentionally cover several Prisma delegates with different shapes.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Query = Record<string, any>;
-function harness(overrides: { client?: boolean; package?: boolean; gallery?: boolean; assets?: Query[]; existing?: Query[]; allowed?: boolean; upload?: boolean; proof?: boolean; uploadError?: boolean } = {}) {
+function harness(overrides: { client?: boolean; package?: boolean; printPackage?: boolean; gallery?: boolean; assets?: Query[]; existing?: Query[]; allowed?: boolean; upload?: boolean; proof?: boolean; uploadError?: boolean } = {}) {
   const calls: Array<{ name: string; query: Query }> = [];
   const record = (name: string, value: unknown) => async (query: Query) => { calls.push({ name, query }); return value; };
   const assets = overrides.assets || [{ id: "asset-a", filename: "portrait.jpg", alt: "Portrait", folder: "Shoots/Autumn", url: "/api/media/assets/asset-a", isPrivate: true }];
@@ -23,7 +23,7 @@ function harness(overrides: { client?: boolean; package?: boolean; gallery?: boo
     mediaFolder: { findMany: record("savedFolders", []), upsert: record("rootFolder", {}), findUnique: async () => null, create: async ({ data }: Query) => { calls.push({ name: "createFolder", query: { data } }); return { id: data.name, ...data }; } },
     booking: { findFirst: record("booking", { id: "booking-a", service: { category: "Portraits" } }), findMany: record("bookings", []) },
     client: { update: record("lockClient", { id: "client-a", name: "Example client", mediaFolder: null }), findFirst: record("client", overrides.client === false ? null : { id: "client-a", name: "Example client", email: "client@example.test" }) },
-    orderItem: { findFirst: record("package", overrides.package === false ? null : { id: "purchased-item" }) },
+    orderItem: { findFirst: record("package", overrides.package === false ? null : { id: "purchased-item", ...(overrides.printPackage ? { product: { name: "Portraits with prints", attributes: { printOptions: [{ id: "small", size: "5×7", finish: "Lustre", priceCents: 1500 }], printAllowances: [{ optionId: "small", quantity: 2 }] } } } : {}) }) },
     portfolioGallery: {
       findFirst: record("gallery", overrides.gallery === false ? null : { id: "gallery-a", title: "Family shoot", slug: "family-shoot", proofingEnabled: true, selectionAllowance: 2, extraPhotoPriceCents: 1000, selectionCurrency: "USD", extraPhotoAddOnId: "addon-a", bookingId: "booking-a", processingUploads: 0, processingStartedAt: null, processingError: "", _count: { items: 7 }, mediaFolder: { id: "folder-a", name: "Clients/Example client/Family shoot 11-11-2026" } }),
       update: record("saveGallery", {}),
@@ -84,6 +84,16 @@ test("shoot terms are explicit, normalized, integer-safe, and never silently def
   for (const patch of [{ selectionAllowance: "" }, { selectionAllowance: "1.5" }, { extraPhotoPrice: "" }, { extraPhotoPrice: "-1" }, { extraPhotoPrice: "0.001" }, { selectionCurrency: "" }, { packageProductId: "" }, { purchasedOrderId: "" }]) {
     assert.equal(validation.clientGalleryCreateSchema.safeParse({ ...createInput, ...patch }).success, false);
   }
+});
+
+test("gallery creation snapshots included prints and extra prices from the purchased studio package", async () => {
+  const { actions, calls } = harness({ gallery: false, printPackage: true });
+  assert.equal((await actions.createClientGalleryAction(createInput)).ok, true);
+  const plan = calls.find(call => call.name === "createGallery")!.query.data.printPlan.create;
+  assert.equal(plan.siteId, "site-a");
+  assert.equal(plan.packageLabel, "Portraits with prints");
+  assert.equal(plan.options[0].priceCents, 1500);
+  assert.equal(plan.allowances[0].quantity, 2);
 });
 
 test("creation requires client access and a paid client-owned SERVICE_PACKAGE order", async () => {

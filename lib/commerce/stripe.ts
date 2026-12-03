@@ -297,7 +297,7 @@ export async function createStripeCheckoutSessionForOrder(orderId: string, siteI
     },
     success_url: publicOrderUrl(order.orderNumber, "success", Boolean(order.gallerySelectionPurchase)),
     cancel_url: publicOrderUrl(order.orderNumber, "cancel", Boolean(order.gallerySelectionPurchase))
-  }, order.gallerySelectionPurchase ? `gallery_${order.id}_${payment.id}` : undefined);
+  }, order.gallerySelectionPurchase ? `gallery_${order.id}_${payment.id}` : order.printLabName === "WHCC" ? `whcc_${order.id}_${payment.id}` : undefined);
 
   if (!session.url) throw new Error("Stripe did not return a hosted Checkout URL.");
 

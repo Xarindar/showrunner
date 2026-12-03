@@ -1,0 +1,27 @@
+{
+  "publisher": "White House Custom Colour",
+  "collection": "https://www.whcc.com/resources/mockups/",
+  "license": "https://www.whcc.com/mockup-license/",
+  "files": {
+    "paper": {
+      "photo": "https://www.whcc.com/uploaded-assets/product-mockups/WHCC_Magnetic_Print_Hanger_Neutral_Solo-on-wall_0022_overlay.png",
+      "aperture": "https://www.whcc.com/uploaded-assets/product-mockups/WHCC_Magnetic_Print_Hanger_Neutral_Solo-on-wall_0022_boxes.svg"
+    },
+    "black-frame": {
+      "photo": "https://www.whcc.com/uploaded-assets/product-mockups/CC_WHCC_2025_Hudson-Black-and-Gold-8x10-Frame_neutral_overlay.png",
+      "aperture": "https://www.whcc.com/uploaded-assets/product-mockups/CC_WHCC_2025_Hudson-Black-and-Gold-8x10-Frame_neutral_boxes.svg"
+    },
+    "walnut-frame": {
+      "photo": "https://www.whcc.com/uploaded-assets/product-mockups/WHCC_Historic_Charm_Walnut-Frame-Easel-Back-Print-in-cubby_overlay.png",
+      "aperture": "https://www.whcc.com/uploaded-assets/product-mockups/WHCC_Historic_Charm_Walnut-Frame-Easel-Back-Print-in-cubby_boxes.svg"
+    },
+    "fine-art": {
+      "photo": "https://www.whcc.com/uploaded-assets/product-mockups/WHCC_2025_CSP_Frames_House_Shoot_24x36-Satin-Metal-Brass-Float-Frame_styled-in-a-room_overlay.png",
+      "aperture": "https://www.whcc.com/uploaded-assets/product-mockups/WHCC_2025_CSP_Frames_House_Shoot_24x36-Satin-Metal-Brass-Float-Frame_styled-in-a-room_boxes.svg"
+    },
+    "metal": {
+      "photo": "https://www.whcc.com/uploaded-assets/product-mockups/WHCC_July25_Rose_Gold_Metal_Float_Frame_Metal_Print_in-scene-with-candle_overlay.png",
+      "aperture": "https://www.whcc.com/uploaded-assets/product-mockups/WHCC_July25_Rose_Gold_Metal_Float_Frame_Metal_Print_in-scene-with-candle_boxes.svg"
+    }
+  }
+}

@@ -15,6 +15,7 @@ test("unconfigured client links use the branded preparation page instead of lega
     "@/lib/site": { getSiteSettings: async () => ({ enabledModuleIds: ["portfolio"], siteId: "site-a", businessName: "Photo Studio", logoImageUrl: "" }) },
     "@/lib/portfolio/access": { findActiveGalleryAccess: async () => ({}) },
     "@/lib/portfolio/purchases": { getProofSelection: async () => null, getClientSessionDelivery: async () => ({ title: "Family session", photos: [{ id: "photo", name: "private.jpg", download: "/private-original" }] }) },
+    "@/lib/prints/store": { galleryPrintView: async () => { assert.fail("Unconfigured galleries must skip print lookup"); } },
     "@/modules/portfolio/proof-client": { ProofClient: "proof-client" },
     "@/modules/portfolio/api/proof-request": { proofTokenSchema: { safeParse: () => ({ success: true }) } },
     "@/modules/portfolio/proof-client.module.css": { default: { page: "gallery", header: "header", brand: "brand", downloads: "photos", summary: "footer" } }

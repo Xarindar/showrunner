@@ -31,6 +31,7 @@ model MediaFolder {
 }
 
 model MediaAsset {
+  printArtworks PrintArtwork[]
   id                String              @id @default(cuid())
   siteId            String
   site              Site                @relation(fields: [siteId], references: [id], onDelete: Cascade)

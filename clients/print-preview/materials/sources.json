@@ -1,0 +1,93 @@
+{
+  "lustre": {
+    "page": "https://www.whcc.com/products/prints/",
+    "image": "https://whcc-com-prod-images0.imgix.net/images/whcc_photographic-prints-lustre_detail.jpeg?auto=format,compress&cs=srgb&fit=max&w=1000&q=75"
+  },
+  "matte": {
+    "page": "https://www.whcc.com/products/prints/",
+    "image": "https://whcc-com-prod-images0.imgix.net/images/whcc_photographic-prints-deep-matte_detail.jpeg?auto=format,compress&cs=srgb&fit=max&w=1000&q=75"
+  },
+  "canvas": {
+    "page": "https://www.whcc.com/products/gallery-wraps/",
+    "image": "https://whcc-com-prod-images0.imgix.net/images/whcc_gallery-wrap-photo-edge_detail_corner.jpg?auto=format,compress&cs=srgb&fit=max&w=1000&q=75"
+  },
+  "metal": {
+    "page": "https://www.whcc.com/products/metal-prints/",
+    "image": "https://whcc-com-prod-images0.imgix.net/images/whcc_metal-print_detail-corner.jpg?auto=format,compress&cs=srgb&fit=max&w=1000&q=75"
+  },
+  "wood": {
+    "page": "https://www.whcc.com/products/wood-prints/",
+    "image": "https://whcc-com-prod-images0.imgix.net/images/whcc_wide-border-wood-print.jpg?auto=format,compress&cs=srgb&fit=max&w=1000&q=75"
+  },
+  "fine-art": {
+    "page": "https://www.whcc.com/products/fine-art-prints/",
+    "image": "https://whcc-com-prod-images0.imgix.net/images/whcc_fine-art-paper-surface-detail_Smooth-Matte.jpg?auto=format,compress&cs=srgb&fit=max&w=1000&q=75"
+  },
+  "photo-product": {
+    "page": "https://www.whcc.com/products/photographic-prints/",
+    "image": "https://whcc-com-prod-images0.imgix.net/images/whcc_multiple-photographic-prints_01.jpeg?auto=format,compress&cs=srgb&fit=max&w=1000&q=75"
+  },
+  "framed-product": {
+    "page": "https://www.whcc.com/products/framed-prints/",
+    "image": "https://whcc-com-prod-images0.imgix.net/images/WHCC_New_Frames_Annoucement_Scene2_0004.jpg?auto=format,compress&cs=srgb&fit=max&w=1000&q=75"
+  },
+  "maple-grain": {
+    "page": "https://www.whcc.com/products/wood-prints/",
+    "image": "https://whcc-com-prod-images0.imgix.net/images/whcc_wide-border-wood-print.jpg?auto=format,compress&cs=srgb&fit=max&w=1000&q=75",
+    "detail": "Unprinted material sampled from the product photograph"
+  },
+  "matte-paper": {
+    "page": "https://www.whcc.com/products/fine-art-prints/",
+    "image": "https://whcc-com-prod-images0.imgix.net/images/whcc_fine-art-paper-surface-detail_Smooth-Matte.jpg?auto=format,compress&cs=srgb&fit=max&w=1000&q=75",
+    "detail": "Unprinted material sampled from the product photograph"
+  },
+  "aluminum-edge": {
+    "image": "https://whcc-com-prod-images0.imgix.net/images/whcc_metal-print_detail-corner.jpg?auto=format,compress&cs=srgb&fit=max&w=1000&q=75",
+    "page": "https://www.whcc.com/products/metal-prints/",
+    "detail": "Exposed aluminum edge from the product corner"
+  },
+  "pearl": {
+    "page": "https://www.whcc.com/products/prints/#surfaces",
+    "image": "https://whcc-com-prod-images0.imgix.net/images/whcc_photographic-prints-glossy_detail.jpeg?cs=srgb&fit=max&w=700&q=80"
+  },
+  "smooth-matte": {
+    "page": "https://www.whcc.com/products/prints/#surfaces",
+    "image": "https://whcc-com-prod-images0.imgix.net/images/whcc_fine-art-paper-surface-detail_Smooth-Matte.jpg?cs=srgb&fit=max&w=700&q=80"
+  },
+  "photo-rag-matte": {
+    "page": "https://www.whcc.com/products/prints/#surfaces",
+    "image": "https://whcc-com-prod-images0.imgix.net/images/whcc_fine-art-paper-surface-detail_photo-rag-matte.jpg?cs=srgb&fit=max&w=700&q=80"
+  },
+  "aquarelle-rag": {
+    "page": "https://www.whcc.com/products/prints/#surfaces",
+    "image": "https://whcc-com-prod-images0.imgix.net/images/whcc_fine-art-paper-surface-detail_Aquarelle.jpg?cs=srgb&fit=max&w=700&q=80"
+  },
+  "torchon": {
+    "page": "https://www.whcc.com/products/prints/#surfaces",
+    "image": "https://whcc-com-prod-images0.imgix.net/images/whcc_fine-art-paper-surface-detail_Torchon.jpg?cs=srgb&fit=max&w=700&q=80"
+  },
+  "photo-rag-baryta": {
+    "page": "https://www.whcc.com/products/prints/#surfaces",
+    "image": "https://whcc-com-prod-images0.imgix.net/images/whcc_fine-art-paper-surface-detail_Photo-Rag-Baryta.jpg?cs=srgb&fit=max&w=700&q=80"
+  },
+  "photo-rag-matte-baryta": {
+    "page": "https://www.whcc.com/products/prints/#surfaces",
+    "image": "https://whcc-com-prod-images0.imgix.net/images/whcc_fine-art-paper-surface-detail_photo-rag-matte-baryta.jpg?cs=srgb&fit=max&w=700&q=80"
+  },
+  "photo-rag-metallic": {
+    "page": "https://www.whcc.com/products/prints/#surfaces",
+    "image": "https://whcc-com-prod-images0.imgix.net/images/whcc_fine-art-paper-surface-detail_Photo-Rag-Metallic.jpg?cs=srgb&fit=max&w=700&q=80"
+  },
+  "linen": {
+    "page": "https://www.whcc.com/products/photographic-prints/#print-surfaces",
+    "image": "https://whcc-com-prod-images0.imgix.net/images/whcc_lustre-paper-linen-texture_detail.jpeg?cs=srgb&fit=max&w=700&q=80"
+  },
+  "pebble": {
+    "page": "https://www.whcc.com/products/photographic-prints/#print-surfaces",
+    "image": "https://whcc-com-prod-images0.imgix.net/images/whcc_lustre-paper-pebble-texture_detail.jpeg?cs=srgb&fit=max&w=700&q=80"
+  },
+  "embassy": {
+    "page": "https://www.whcc.com/products/photographic-prints/#print-surfaces",
+    "image": "https://whcc-com-prod-images0.imgix.net/images/whcc_lustre-paper-embassy-texture_detail.jpeg?cs=srgb&fit=max&w=700&q=80"
+  }
+}

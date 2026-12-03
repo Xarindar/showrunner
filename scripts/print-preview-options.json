@@ -1,0 +1,152 @@
+[
+  {
+    "id": "5x7-lustre",
+    "size": "5×7",
+    "finish": "Lustre",
+    "priceCents": 1500
+  },
+  {
+    "id": "8x10-matte",
+    "size": "8×10",
+    "finish": "Matte",
+    "priceCents": 2500
+  },
+  {
+    "id": "preview-frame-8x10",
+    "product": "framed-print",
+    "size": "8×10",
+    "finish": "Black frame",
+    "priceCents": 7500
+  },
+  {
+    "id": "preview-canvas-16x20",
+    "product": "canvas-wrap",
+    "size": "16×20",
+    "finish": "Canvas",
+    "priceCents": 9000
+  },
+  {
+    "id": "preview-metal-8x10",
+    "product": "metal-print",
+    "size": "8×10",
+    "finish": "White base",
+    "priceCents": 5500
+  },
+  {
+    "id": "preview-fine-art-8x10",
+    "product": "fine-art-print",
+    "size": "8×10",
+    "finish": "Matte",
+    "priceCents": 3500
+  },
+  {
+    "id": "preview-wood-8x10",
+    "product": "wood-print",
+    "size": "8×10",
+    "finish": "Maple",
+    "priceCents": 6000
+  },
+  {
+    "id": "preview-photo-11x14",
+    "product": "photo-print",
+    "size": "11×14",
+    "finish": "Lustre",
+    "priceCents": 3800
+  },
+  {
+    "id": "preview-photo-16x20",
+    "product": "photo-print",
+    "size": "16×20",
+    "finish": "Lustre",
+    "priceCents": 6000
+  },
+  {
+    "id": "preview-frame-5x7",
+    "product": "framed-print",
+    "size": "5×7",
+    "finish": "Black frame",
+    "priceCents": 4500
+  },
+  {
+    "id": "preview-frame-11x14",
+    "product": "framed-print",
+    "size": "11×14",
+    "finish": "Black frame",
+    "priceCents": 9500
+  },
+  {
+    "id": "preview-frame-16x20",
+    "product": "framed-print",
+    "size": "16×20",
+    "finish": "Black frame",
+    "priceCents": 15000
+  },
+  {
+    "id": "preview-canvas-8x10",
+    "product": "canvas-wrap",
+    "size": "8×10",
+    "finish": "Canvas",
+    "priceCents": 4500
+  },
+  {
+    "id": "preview-metal-16x20",
+    "product": "metal-print",
+    "size": "16×20",
+    "finish": "White base",
+    "priceCents": 11000
+  },
+  {
+    "id": "preview-fine-art-16x20",
+    "product": "fine-art-print",
+    "size": "16×20",
+    "finish": "Matte",
+    "priceCents": 6500
+  },
+  {
+    "id": "preview-wood-16x20",
+    "product": "wood-print",
+    "size": "16×20",
+    "finish": "Maple",
+    "priceCents": 12000
+  },
+  {
+    "id": "preview-walnut-8x10",
+    "product": "framed-print",
+    "size": "8×10",
+    "finish": "Walnut frame",
+    "priceCents": 8500
+  },
+  {
+    "id": "preview-walnut-16x20",
+    "product": "framed-print",
+    "size": "16×20",
+    "finish": "Walnut frame",
+    "priceCents": 16000
+  },
+  {
+    "id": "5x7-matte",
+    "size": "5×7",
+    "finish": "Matte",
+    "priceCents": 1500
+  },
+  {
+    "id": "8x10-lustre",
+    "size": "8×10",
+    "finish": "Lustre",
+    "priceCents": 2500
+  },
+  {
+    "id": "11x14-matte",
+    "product": "photo-print",
+    "size": "11×14",
+    "finish": "Matte",
+    "priceCents": 3800
+  },
+  {
+    "id": "16x20-matte",
+    "product": "photo-print",
+    "size": "16×20",
+    "finish": "Matte",
+    "priceCents": 6000
+  }
+]

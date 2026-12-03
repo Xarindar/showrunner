@@ -412,5 +412,9 @@ export async function updateOrderStatus(input: {
     });
   }
 
+  if (input.providerConfirmed && input.status === OrderStatus.PAID && result.order.printLabName === "WHCC" && result.order.orderNumber.startsWith("PR-")) {
+    const { fulfillPaidPrint } = await import("@/lib/prints/checkout");
+    await fulfillPaidPrint(siteId, result.order.id);
+  }
   return result.order;
 }

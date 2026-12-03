@@ -38,6 +38,11 @@ model Tenant {
 }
 
 model Site {
+  printArtworks            PrintArtwork[]
+  printPricing              PrintPricing?
+  whccLiveConnection       WhccLiveConnection?
+  whccConnection           WhccConnection?
+  galleryPrintPlans        GalleryPrintPlan[]
   id                       String                       @id @default(cuid())
   tenantId                 String
   tenant                   Tenant                       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
