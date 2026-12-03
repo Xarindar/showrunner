@@ -30,7 +30,7 @@ test("a public print uses the server price, charges shipping, and retries one pa
   const loader = Module, original = loader._load;
   const substitutes = {
     "server-only": {}, "@/lib/prisma": { prisma: db }, "@/lib/site": { getSiteSettings: async () => ({siteId:"studio", commerceTaxEnabled:true, commerceTaxAppliesToShipping:true, commerceTaxRateBps: 1000}) },
-    "./store": { artworkSourceWhere: () => ({}) }, "./source": { labImageUrl: () => "https://example.test/art.jpg" },
+    "./store": { publishedPrintArtworkWhere: () => ({}) }, "./source": { labImageUrl: () => "https://example.test/art.jpg", localPrintImageUrl: () => undefined },
     "./provider": { livePrintsEnabled: () => true, whccRequest: provider }, "@/lib/payments/registry": {}, "@/lib/payments/checkout": {},
   };
   loader._load = function(id, ...args) { return Object.hasOwn(substitutes, id) ? substitutes[id] : original.call(this, id, ...args); };

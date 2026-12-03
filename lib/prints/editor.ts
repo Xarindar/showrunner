@@ -6,7 +6,7 @@ import { assignedOffer, configureProduct } from "./configure";
 import { retailCents } from "./pricing";
 import { livePrintsEnabled, whccRequest } from "./provider";
 import { labImageUrl, localPrintImageUrl } from "./source";
-import { localPrintFixturesEnabled } from "./whcc";
+import { hostedPrintSandboxEnabled, localPrintFixturesEnabled } from "./whcc";
 import { MAX_PRINT_CART_ITEMS, printFinishLabel } from "@/clients/print-preview/catalog";
 
 const uuid = z.string().uuid();
@@ -26,7 +26,7 @@ export function editorCallbackOrigin() {
 export async function printEditorEnvironment(siteId: string) {
   if (!editorCallbackOrigin()) return null;
   if (await livePrintsEnabled(siteId)) return "live";
-  if (localPrintFixturesEnabled() && await prisma.whccConnection.count({ where: { siteId, mocked: false } })) return "test";
+  if ((localPrintFixturesEnabled() || hostedPrintSandboxEnabled(siteId)) && await prisma.whccConnection.count({ where: { siteId, mocked: false } })) return "test";
   return null;
 }
 

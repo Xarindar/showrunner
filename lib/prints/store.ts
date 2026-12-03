@@ -5,6 +5,7 @@ import { getProofSelection, ProofSelectionError } from "@/lib/portfolio/purchase
 import { getSiteSettings } from "@/lib/site";
 import { resolvePaymentProviderForSite } from "@/lib/payments/registry";
 import { livePrintsEnabled } from "./provider";
+import { hostedPrintSandboxEnabled } from "./whcc";
 import { publishedOption, studioOffers } from "./pricing";
 import { printOptionsSchema, quotePrints } from "./validation";
 
@@ -25,9 +26,17 @@ export async function storePrintOptions(siteId: string) {
   }
   return options;
 }
+
+export function publishedPrintArtworkWhere(siteId: string): Prisma.PrintArtworkWhereInput {
+  return {
+    siteId, published: true, mediaAsset: artworkSourceWhere(siteId),
+    ...(hostedPrintSandboxEnabled(siteId) ? {} : { NOT: { id: { startsWith: "print-sandbox-" } } }),
+  };
+}
+
 export async function publicPrintCollection(siteId: string) {
   const catalog = await storePrintOptions(siteId);
-  const rows = await prisma.printArtwork.findMany({ where: { siteId, published: true, mediaAsset: artworkSourceWhere(siteId) }, orderBy: [{ sortOrder: "asc" }, { title: "asc" }, { id: "asc" }] });
+  const rows = await prisma.printArtwork.findMany({ where: publishedPrintArtworkWhere(siteId), orderBy: [{ sortOrder: "asc" }, { title: "asc" }, { id: "asc" }] });
   const checkoutEnabled = (await livePrintsEnabled(siteId)) && Boolean(await resolvePaymentProviderForSite(siteId, undefined, true).catch(() => null));
   return { checkoutEnabled, currency: "USD", artworks: rows.flatMap(row => {
     const options = printOptionsSchema.safeParse(row.options);
