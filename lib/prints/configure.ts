@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { artworkSourceWhere } from "./store";
+import { publishedPrintArtworkWhere } from "./store";
 import { printOptionsSchema } from "./validation";
 import { retailCents, studioOffers, type StudioOffer } from "./pricing";
 import { productDetail, exploreOptions } from "./catalog";
@@ -11,7 +11,7 @@ export const selectionsSchema = z.record(z.string().regex(/^[\w-]{1,80}$/), z.st
 
 export async function assignedOffer(siteId: string, artworkId: string, id: string) {
   const [art, pricing] = await Promise.all([
-    prisma.printArtwork.findFirst({ where: { id: artworkId, siteId, published: true, mediaAsset: artworkSourceWhere(siteId) }, include: { mediaAsset: { select: { updatedAt: true } } } }),
+    prisma.printArtwork.findFirst({ where: { ...publishedPrintArtworkWhere(siteId), id: artworkId }, include: { mediaAsset: { select: { updatedAt: true } } } }),
     prisma.printPricing.findUnique({ where: { siteId } }),
   ]);
   if (!art || !pricing || !printOptionsSchema.parse(art.options).some(o => o.id === id)) return null;

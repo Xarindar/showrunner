@@ -46,3 +46,7 @@ export function localPrintFixturesEnabled() {
     return ["127.0.0.1", "localhost"].includes(url.hostname) && url.pathname === "/jazz_showrunner_local";
   } catch { return false; }
 }
+
+export function hostedPrintSandboxEnabled(siteId: string) {
+  return process.env.NODE_ENV === "production" && Boolean(siteId) && process.env.WHCC_TEST_PREVIEW_SITE_ID === siteId;
+}

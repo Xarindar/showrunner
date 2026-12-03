@@ -3,7 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { quotePrints, printOptionsSchema, packagePrintTerms } from "../lib/prints/validation";
-import { encryptWhccKey, decryptWhccKey, validateWhccTestKey, localPrintFixturesEnabled, WHCC_TEST_URL } from "../lib/prints/whcc";
+import { encryptWhccKey, decryptWhccKey, validateWhccTestKey, hostedPrintSandboxEnabled, localPrintFixturesEnabled, WHCC_TEST_URL } from "../lib/prints/whcc";
 import { hasAdminPermission } from "../lib/admin-permissions";
 
 const options = [{ id: "small", size: "5×7", finish: "Lustre", priceCents: 1500 }, { id: "large", size: "8×10", finish: "Matte", priceCents: 2500 }];
@@ -74,4 +74,17 @@ test("print migration preserves existing records and defaults offers to unpublis
     assert.deepEqual((await db.query('SELECT published FROM "PrintArtwork"')).rows, [{ published: false }]);
     assert.deepEqual((await db.query('SELECT id FROM "MediaAsset"')).rows, [{ id: "art" }]);
   } finally { await db.close(); }
+});
+
+test("the hosted WHCC test preview is opt-in and scoped to one production studio", t => {
+  const previous = process.env;
+  t.after(() => { process.env = previous; });
+  process.env = { ...previous, NODE_ENV: "production", WHCC_TEST_PREVIEW_SITE_ID: "" };
+  assert.equal(hostedPrintSandboxEnabled("site"), false);
+  process.env = { ...process.env, WHCC_TEST_PREVIEW_SITE_ID: "site" };
+  assert.equal(hostedPrintSandboxEnabled("site"), true);
+  assert.equal(hostedPrintSandboxEnabled("another-site"), false);
+  assert.equal(localPrintFixturesEnabled(), false);
+  process.env = { ...process.env, NODE_ENV: "development" };
+  assert.equal(hostedPrintSandboxEnabled("site"), false);
 });

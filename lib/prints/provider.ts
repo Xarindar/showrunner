@@ -1,9 +1,9 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
-import { decryptWhccKey, WHCC_API_VERSION } from "./whcc";
+import { decryptWhccKey, hostedPrintSandboxEnabled, WHCC_API_VERSION } from "./whcc";
 
 export async function livePrintsEnabled(siteId: string) {
-  if (process.env.NODE_ENV !== "production" || !process.env.NEXT_PUBLIC_APP_URL?.startsWith("https://")) return false;
+  if (process.env.NODE_ENV !== "production" || hostedPrintSandboxEnabled(siteId) || !process.env.NEXT_PUBLIC_APP_URL?.startsWith("https://")) return false;
   return Boolean(await prisma.whccLiveConnection.count({ where: { siteId } }));
 }
 export async function whccRequest(siteId: string, path: string, body?: unknown, idempotencyKey?: string) {

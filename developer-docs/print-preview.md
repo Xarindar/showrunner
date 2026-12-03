@@ -60,4 +60,6 @@ The callback defaults to the HTTPS origin of `NEXT_PUBLIC_APP_URL`. For local st
 
 Saved designs are added to the cart once per editor session. The cart persists in the browser tab through another editor visit or a reload. Showrunner revalidates every design for the studio, quotes the entire basket together, and records each print as its own checkout line.
 
+For a hosted test shop with the website preview gate enabled, set the server-only `WHCC_TEST_PREVIEW_SITE_ID` to the studio's ID and connect its WHCC Test key. This routes that studio to WHCC staging and disables live payments and submissions. Artwork IDs prefixed `print-sandbox-` are available only while the hosted test shop is enabled.
+
 Run `node test/whcc-editor-browser.mjs` with the local Showrunner/Jazzr instances and the existing `PLAYWRIGHT_MODULE` and `CHROMIUM_PATH` options. The flow covers two saved prints, cart persistence, callback authorization and replay, one test shipping quote, cancellation, and removal.
