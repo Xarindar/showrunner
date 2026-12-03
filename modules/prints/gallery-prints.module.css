@@ -1,0 +1,1 @@
+.studio { --print-ink: var(--proof-text); --print-bg: var(--proof-bg); --print-panel: var(--proof-surface); --print-muted: var(--proof-muted); --print-line: var(--proof-border); --print-radius: var(--radius-control, 8px); --print-edge: var(--proof-gutter, 24px); min-width: 0; }

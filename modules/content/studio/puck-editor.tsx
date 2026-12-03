@@ -6,7 +6,7 @@ import { resolveFeatured } from "./featured";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Puck, usePuck, type Config, type Data } from "@puckeditor/core";
 import { Monitor, Smartphone, Undo2, Redo2, X, ExternalLink, ArrowLeft, PanelsTopLeft, ChevronRight, ChevronUp, ChevronDown, MoreHorizontal } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { useNotify } from "@/components/ui/notifications";
 import { contentFieldId, focusContentFieldWhenReady } from "./field-selection";
 import { type Choice } from "./editor";
@@ -224,7 +224,7 @@ function Workspace({ manifest, entries, linkChoices, onFrameRatios, mobile, setM
   }
   const previewDevices = <div className={styles.devices} role="group" aria-label="Preview size"><Button variant="ghost" title="Desktop preview" aria-label="Desktop preview" aria-pressed={!mobile} onClick={() => setMobile(false)}><Monitor size={18} /></Button><Button variant="ghost" title="Mobile preview" aria-label="Mobile preview" aria-pressed={mobile} onClick={() => setMobile(true)}><Smartphone size={18} /></Button></div>;
   if (!editing) return <div className={styles.overview}>
-    <header className="page-header"><h1>Content</h1><div className="button-row ui-cluster ui-gap-2">{previewDevices}<Button ref={editorEntry} onClick={enterEditor}>Edit website</Button></div></header>
+    <header className="page-header"><h1>Content</h1><div className="button-row ui-cluster ui-gap-2">{previewDevices}<ButtonLink variant="secondary" href="/admin/modules/content/prints">Prints</ButtonLink><Button ref={editorEntry} onClick={enterEditor}>Edit website</Button></div></header>
     {dirty && <p className={styles.saveState} role="status">Your unpublished edits are kept in this visit. The preview below shows the published website.</p>}
     {siteUrl ? <iframe src={siteUrl} title="Your website preview" className={`${styles.websitePreview} ${mobile ? styles.mobileFrame : ""}`} /> : <p>Your website preview has not been connected. Your site administrator can connect it in the content manifest.</p>}
   </div>;

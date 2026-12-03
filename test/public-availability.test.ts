@@ -17,6 +17,7 @@ function load<T>(path: string, mocks: Record<string, unknown>): T {
 
 test("both rate limits preserve CORS only for an authorized key and origin", async () => {
   for (const global of [true, false]) {
+    const checkedBuckets: string[] = [];
     const gateway = load<typeof import("../lib/embed/gateway")>("lib/embed/gateway.ts", {
       "@/lib/embed/keys": {
         normalizeOrigin: (value: string) => value,
@@ -25,7 +26,13 @@ test("both rate limits preserve CORS only for an authorized key and origin", asy
         resolveActiveSiteApiKey: async (value: string) => value === "pk_valid" ? { id: "key", siteId: "site", allowedOrigins: ["https://jazzrphotography.com"], scopes: [] } : null
       },
       "@/lib/embed/scopes": { normalizeScopes: () => [] },
-      "@/lib/public-rate-limit": { publicGlobalRateLimitMessage: async () => global ? "Try again shortly." : "", publicRateLimitForSite: async () => "Try again shortly." }
+      "@/lib/public-rate-limit": {
+        publicGlobalRateLimitMessage: async () => global ? "Try again shortly." : "",
+        publicRateLimitForSite: async (_siteId: string, scope: string) => {
+          checkedBuckets.push(scope);
+          return "Try again shortly.";
+        }
+      }
     });
     for (const [key, origin, allowed] of [["pk_valid", "https://jazzrphotography.com", true], ["pk_valid", "https://other.example", false], ["pk_invalid", "https://jazzrphotography.com", false]] as const) {
       const request = { headers: new Headers({ origin, "x-showrunner-key": key }), nextUrl: new URL("https://admin.example/api/public/v1/availability") };
@@ -35,6 +42,14 @@ test("both rate limits preserve CORS only for an authorized key and origin", asy
       const response = gateway.embedError(error, { origin: null });
       assert.equal(response.headers.get("Access-Control-Allow-Origin"), allowed ? origin : null);
       if (allowed) assert.equal(response.status, 429);
+    }
+    if (!global) {
+      const request = {
+        headers: new Headers({ origin: "https://jazzrphotography.com", "x-showrunner-key": "pk_valid" }),
+        nextUrl: new URL("https://admin.example/api/public/v1/content/prints/preview"),
+      } as Parameters<typeof gateway.authorizeEmbedRequest>[0];
+      await assert.rejects(gateway.authorizeEmbedRequest(request, { rateLimit: { bucket: "prints:preview" } }));
+      assert.deepEqual(checkedBuckets, ["embed:request:key", "embed:prints:preview:key"]);
     }
   }
 });

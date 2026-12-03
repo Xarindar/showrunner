@@ -37,7 +37,7 @@ export type EmbedContext = {
 type AuthorizeOptions = {
   scope?: EmbedScope;
   requireModuleId?: string;
-  rateLimit?: { limit?: number; windowMinutes?: number };
+  rateLimit?: { bucket?: string; limit?: number; windowMinutes?: number };
 };
 
 type ParsedOrigin =
@@ -143,7 +143,7 @@ export async function authorizeEmbedRequest(request: NextRequest, options: Autho
 
   const limited = await publicRateLimitForSite(
     key.siteId,
-    `embed:${options.scope || "request"}:${key.id}`,
+    `embed:${options.rateLimit?.bucket || options.scope || "request"}:${key.id}`,
     options.rateLimit
   );
   if (limited) throw new EmbedRequestError(limited, 429, origin);

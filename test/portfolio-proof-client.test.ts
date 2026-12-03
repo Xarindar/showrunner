@@ -153,6 +153,7 @@ function clientMarkup(view: ProofSelectionView) {
   const button = ({ children, ...props }: Record<string, unknown>) => createElement("button", props, children as string);
   const anchor = ({ children, ...props }: Record<string, unknown>) => createElement("a", props, children as string);
   const loaded = mockedModule("modules/portfolio/proof-client.tsx", {
+    "@/modules/prints/gallery-print-picker": { GalleryPrintPicker: () => null },
     "./proof-client.module.css": {}, "@/components/ui/button": { Button: button, ButtonAnchor: anchor }, "@/components/ui/modal": { Modal: () => null }
   });
   return renderToStaticMarkup(createElement(loaded.ProofClient as ComponentType<{ initialView: ProofSelectionView; token: string }>, { initialView: view, token: "private-test-token" }));

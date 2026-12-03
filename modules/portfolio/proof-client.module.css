@@ -12,6 +12,9 @@
 .compactHeader .brand img { height: 28px; }
 .instructions { color: var(--proof-muted); font-size: 14px; line-height: 1.6; max-width: 65ch; margin: 12px auto 0; }
 .workspace { display: block; }
+.printNavigation { display: flex; gap: 6px; padding: 18px 0 0; }
+.printNavigation button { border: 1px solid var(--proof-border); background: transparent; color: var(--proof-muted); border-radius: 24px; min-height: 44px; padding: 10px 22px; font: inherit; font-size: 14px; cursor: pointer; }
+.printNavigation [aria-pressed="true"] { color: var(--proof-text); background: var(--proof-surface); }
 .photos { min-width: 0; }
 .galleryToolbar { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; padding: 12px 0 20px; }
 .filters { display: flex; gap: 4px; }

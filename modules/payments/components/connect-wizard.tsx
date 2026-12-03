@@ -18,11 +18,11 @@ type WizardStep = {
   title: string; lead: string; instructions?: string[]; link?: { href: string; label: string };
 } & ({ kind: "intro" | "review" | "locations" } | { kind: "field"; field: WizardField });
 export type WizardConfig = {
-  provider: "STRIPE" | "SQUARE" | "PAYPAL"; name: string; steps: WizardStep[];
+  provider: "STRIPE" | "SQUARE" | "PAYPAL" | "WHCC"; name: string; steps: WizardStep[];
   action: (state: PaymentActionState, formData: FormData) => Promise<PaymentActionState>;
 };
 
-export function buildConnectWizards(): Record<WizardConfig["provider"], WizardConfig> {
+export function buildConnectWizards(): Record<Exclude<WizardConfig["provider"], "WHCC">, WizardConfig> {
   const squareLink = { href: "https://developer.squareup.com/apps", label: "Open Square Developer" };
   const paypalLink = { href: "https://developer.paypal.com/dashboard/applications/live", label: "Open PayPal apps" };
   const environment = (name: string, live: string): WizardStep => ({ kind: "field", title: "Choose live payments or testing",
@@ -66,6 +66,7 @@ export function buildConnectWizards(): Record<WizardConfig["provider"], WizardCo
 export function ConnectWizard({ config, defaultUseForCheckout, onClose, open }: {
   config: WizardConfig; defaultUseForCheckout: boolean; onClose: () => void; open: boolean;
 }) {
+  const lab = config.provider === "WHCC";
   const router = useRouter();
   const formId = useId();
   const [stepIndex, setStepIndex] = useState(0);
@@ -107,9 +108,10 @@ export function ConnectWizard({ config, defaultUseForCheckout, onClose, open }: 
     <Modal className="pay-dialog" onClose={close} open={open} title={`Set up ${config.name}`}>
       {state.status === "success" ? (
         <div className="pay-wizard">
+          {lab && state.message && <Notification eventKey={state}>{state.message}</Notification>}
           <h3 className="ui-zero">{config.name} is connected</h3>
-          <p className="pay-step-lead">Your credentials are stored encrypted in this deployment. You can replace them or disconnect from Payments at any time.</p>
-          <p className="pay-step-lead">{useForCheckout ? "This account is selected for new checkouts. " : "Your checkout account choice has not changed. "}No test payment was charged. Complete a sandbox checkout before relying on a new connection.</p>
+          <p className="pay-step-lead">Your credentials are stored encrypted in this deployment. You can replace them or disconnect from {lab ? "WHCC settings" : "Payments"} at any time.</p>
+          {!lab && <p className="pay-step-lead">{useForCheckout ? "This account is selected for new checkouts. " : "Your checkout account choice has not changed. "}No test payment was charged. Complete a sandbox checkout before relying on a new connection.</p>}
           <div className="module-modal-actions"><Button onClick={close} type="button">Done</Button></div>
         </div>
       ) : (
@@ -143,10 +145,11 @@ export function ConnectWizard({ config, defaultUseForCheckout, onClose, open }: 
               <dl className="pay-review-list">{fields.map((field) => <div key={field.name}><dt>{field.label}</dt><dd>{field.secret ? "Entered" : field.options?.find((item) => item.value === values[field.name])?.label || values[field.name]}</dd></div>)}
                 {config.provider === "SQUARE" ? <div><dt>Square location</dt><dd>{locations?.find((item) => item.id === locationId)?.name}</dd></div> : null}
               </dl>
+              {!lab && <>
               <input name="squareLocationId" type="hidden" value={locationId} />
-              <label className="ui-checkbox-row"><input checked={useForCheckout} name="useForCheckout" onChange={(event) => setUseForCheckout(event.target.checked)} type="checkbox" />Use this account for new checkouts</label>
+              <label className="ui-checkbox-row"><input checked={useForCheckout} name="useForCheckout" onChange={(event) => setUseForCheckout(event.target.checked)} type="checkbox" />Use this account for new checkouts</label></>}
               <p className="pay-secure-note"><ShieldCheck size={16} />Verified with {config.name}, then stored encrypted.</p>
-              <p className="pay-step-lead">A failed check keeps your saved connection. Replacing an account can prevent refunds for earlier payments. Finish outstanding payments and refunds before switching accounts.</p>
+              {!lab && <p className="pay-step-lead">A failed check keeps your saved connection. Replacing an account can prevent refunds for earlier payments. Finish outstanding payments and refunds before switching accounts.</p>}
               {state.status === "error" ? <Notification tone="danger" eventKey={state}>{state.message}</Notification> : null}
             </form> : null}
           </div>

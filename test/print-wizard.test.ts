@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { PRINT_PRODUCTS, printDimensions, printFinishLabel, printProduct } from "../clients/print-preview/catalog";
+import { publishedOption, retailCents } from "../lib/prints/pricing";
+import { printOptionsSchema, quotePrints } from "../lib/prints/validation";
+
+test("legacy photo offers and six WHCC display families retain distinct server terms", () => {
+  assert.equal(PRINT_PRODUCTS.length, 6);
+  assert.equal(printProduct({}).id, "photo-print");
+  assert.deepEqual(printDimensions("16×20"), { width: 16, height: 20 });
+  assert.deepEqual(printDimensions("bad input"), { width: 8, height: 10 });
+  assert.deepEqual(["Pearl", "lustre", "Deep Matte", "Smooth Matte"].map(printFinishLabel), ["High Gloss", "Semi-Gloss", "Matte", "Smooth Matte"]);
+  const options = [
+    { id: "photo", size: "8×10", finish: "Matte", priceCents: 2500 },
+    { id: "art", product: "fine-art-print", size: "8×10", finish: "Matte", priceCents: 3500 },
+    { id: "metal", product: "metal-print", size: "8×10", finish: "White base", priceCents: 5500 }
+  ];
+  assert.equal(printOptionsSchema.parse(options).length, 3);
+  assert.throws(() => printOptionsSchema.parse([...options, { ...options[1], id: "duplicate" }]));
+  assert.throws(() => printOptionsSchema.parse([{ ...options[0], product: "unsupported-lab-product" }]));
+  const quote = quotePrints(options, [{ optionId: "photo", quantity: 1 }], [
+    { itemId: "image", optionId: "photo", quantity: 1, kind: "included" },
+    { itemId: "image", optionId: "metal", quantity: 2, kind: "extra" }
+  ], ["image"]);
+  assert.equal(quote.extraTotalCents, 11000);
+  assert.equal(quote.remaining[0].remaining, 0);
+  assert.throws(() => quotePrints(options, [{ optionId: "photo", quantity: 1 }], [{ itemId: "image", optionId: "metal", quantity: 1, kind: "included" }], ["image"]));
+});
+
+test("fixed studio prices take precedence over markup, and unpriced products stay unavailable", () => {
+  assert.equal(retailCents({ fixedCents: 1200, costCents: 900 }, 5000), 1200);
+  assert.equal(retailCents({ fixedCents: null, costCents: 1001 }, 2500), 1251);
+  assert.equal(retailCents({ fixedCents: null, costCents: 1001 }, 0), 1001);
+  assert.equal(retailCents({ fixedCents: null, costCents: 1001 }, null), null);
+  assert.equal(retailCents({ fixedCents: null, costCents: null }, 2500), null);
+  const offer = { id: crypto.randomUUID(), ref: "bamboo-panel", name: "Bamboo panel", size: "10×10", finish: "Bamboo", selections: {}, costCents: 1020, fixedCents: null };
+  const option = publishedOption(offer, 2500);
+  assert.equal(printOptionsSchema.parse([option])[0].priceCents, 1275);
+  assert.equal(printProduct(option!).name, "Bamboo panel");
+});

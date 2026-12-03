@@ -1,0 +1,87 @@
+// Print offers and gallery package terms are studio-owned. No orders are created.
+model PrintArtwork {
+  previews PrintProductPreview[]
+  id           String @id @default(cuid())
+  siteId       String
+  site         Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  mediaAssetId String
+  mediaAsset   MediaAsset @relation(fields: [mediaAssetId], references: [id], onDelete: Restrict)
+  sortOrder    Int @default(0)
+  title        String
+  published    Boolean @default(false)
+  options      Json
+  revision     Int @default(1)
+  updatedAt    DateTime @updatedAt
+  @@unique([siteId, mediaAssetId])
+}
+
+model WhccConnection {
+  siteId          String @id
+  site            Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  encryptedKey    String
+  mocked          Boolean @default(false)
+  revision        Int @default(1)
+  verifiedAt      DateTime
+}
+
+model GalleryPrintPlan {
+  galleryId    String @id
+  gallery      PortfolioGallery @relation(fields: [galleryId], references: [id], onDelete: Cascade)
+  siteId       String
+  site         Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  packageLabel String
+  options      Json
+  allowances   Json
+  selections   Json @default("[]")
+  revision     Int @default(1)
+  updatedAt    DateTime @updatedAt
+  @@index([siteId])
+}
+
+model PrintPricing {
+  siteId       String @id
+  site         Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  markupBps    Int?
+  offers       Json @default("[]")
+  revision     Int @default(1)
+}
+
+model PrintCheckout {
+  id             String @id @default(uuid())
+  siteId         String
+  artworkId      String
+  offerId        String
+  orderId        String? @unique
+  environment    String
+  accountId      String
+  submissionBody Json
+  email          String
+  customerName   String
+  itemName       String
+  subtotalCents  Int
+  shippingCents  Int
+  taxCents       Int
+  expiresAt      DateTime
+  submissionId   String?
+  createdAt      DateTime @default(now())
+  @@index([siteId, orderId])
+}
+
+model WhccLiveConnection {
+  siteId       String @id
+  site         Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  encryptedKey String
+  revision     Int @default(1)
+}
+
+model PrintProductPreview {
+  key       String @id
+  artworkId String
+  artwork   PrintArtwork @relation(fields: [artworkId], references: [id], onDelete: Cascade)
+  familyKey String
+  moulding  String
+  imageUrl  String
+  label     String?
+  updatedAt DateTime @updatedAt
+  @@index([artworkId, familyKey])
+}

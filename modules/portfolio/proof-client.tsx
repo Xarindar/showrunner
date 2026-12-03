@@ -8,6 +8,8 @@ import { Dialog } from "@/components/ui/dialog";
 import { Modal } from "@/components/ui/modal";
 import type { ProofSelectionView } from "@/lib/portfolio/purchases";
 import styles from "./proof-client.module.css";
+import { GalleryPrintPicker } from "@/modules/prints/gallery-print-picker";
+import type { GalleryPrintView } from "@/lib/prints/store";
 
 function money(cents: number, currency: string) {
   return new Intl.NumberFormat("en", { style: "currency", currency }).format(cents / 100);
@@ -27,8 +29,9 @@ function checkoutDestination(value: string | null) {
   }
 }
 
-export function ProofClient({ initialView, token, brand = { name: "Photography", logoUrl: "" } }: { initialView: ProofSelectionView; token: string; brand?: { name: string; logoUrl: string; theme?: "jazzr"; firstName?: string } }) {
+export function ProofClient({ initialView, token, prints, brand = { name: "Photography", logoUrl: "" } }: { initialView: ProofSelectionView; token: string; prints?: GalleryPrintView | null; brand?: { name: string; logoUrl: string; theme?: "jazzr"; firstName?: string } }) {
   const [view, setView] = useState(initialView);
+  const [printMode, setPrintMode] = useState(false);
   const [selection, setSelection] = useState<string[]>(initialView.purchase?.selectedItemIds || []);
   const [helpOpen, setHelpOpen] = useState(false);
   const [compactHeader, setCompactHeader] = useState(false);
@@ -342,6 +345,7 @@ export function ProofClient({ initialView, token, brand = { name: "Photography",
       {!jazzrReady && <header className={styles.header}>
         <div className={styles.brand}>{brand.logoUrl ? <Image alt={brand.name} height={70} width={280} src={brand.logoUrl} unoptimized referrerPolicy="no-referrer" /> : <span>{brand.name}</span>}</div>
       </header>}
+      {prints ? <GalleryPrintPicker initialView={prints} token={token} /> : null}
       <section className={`${styles.handoff} ${jazzrReady ? styles.jazzrReady : ""}`} aria-labelledby="delivery-heading">
         {jazzrReady && <Image className={styles.readyIcon} src="/proof-delivery/download-folder.png" width={80} height={80} alt="" unoptimized />}
         <div aria-live="polite" aria-atomic="true">
@@ -385,11 +389,14 @@ export function ProofClient({ initialView, token, brand = { name: "Photography",
 
   return (
     <main className={styles.page}>
-      <header className={`${styles.header} ${compactHeader ? styles.compactHeader : ""}`}>
+      <header style={printMode ? { display: "none" } : undefined} className={`${styles.header} ${compactHeader ? styles.compactHeader : ""}`}>
         <div className={styles.brand}>{brand.logoUrl ? <Image alt={brand.name} height={70} width={280} src={brand.logoUrl} unoptimized referrerPolicy="no-referrer" /> : <span>{brand.name}</span>}</div>
         <h1 className={styles.srOnly}>{view.gallery.title}</h1>
       </header>
 
+      {prints && !printMode ? <nav className={styles.printNavigation} aria-label="Gallery choices"><button type="button" aria-pressed={!printMode} onClick={() => setPrintMode(false)}>Digital photos</button><button type="button" aria-pressed={printMode} onClick={() => setPrintMode(true)}>Print Shop</button></nav> : null}
+      {prints ? <div hidden={!printMode}><GalleryPrintPicker initialView={prints} token={token} onExit={() => setPrintMode(false)} /></div> : null}
+      <div hidden={printMode}>
       <div className={styles.workspace}>
         <section aria-label="Photo proofs" className={styles.photos}>
           <div className={styles.galleryToolbar}>
@@ -434,6 +441,7 @@ export function ProofClient({ initialView, token, brand = { name: "Photography",
           {error && !confirmOpen ? <p className={styles.error} role="alert">{error}</p> : null}
           {notice ? <p className={styles.notice} role="status">{notice}</p> : null}
         </aside>
+      </div>
       </div>
 
       <Modal className={styles.confirmDialog} onClose={closeConfirm} open={confirmOpen} title="Finalize Selections?">
