@@ -1,9 +1,9 @@
-const { readFileSync } = require('node:fs');
-const { createServer } = require('node:https');
-const { request } = require('node:http');
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:https';
+import { request } from 'node:http';
 
 const [keyPath, certPath] = process.argv.slice(2);
-if (!keyPath || !certPath) throw new Error('Usage: node scripts/whcc-local-callback.cjs <TLS key> <TLS certificate>');
+if (!keyPath || !certPath) throw new Error('Usage: node scripts/whcc-local-callback.mjs <TLS key> <TLS certificate>');
 
 createServer({ key: readFileSync(keyPath), cert: readFileSync(certPath) }, (req, res) => {
   const url = new URL(req.url, 'https://127.0.0.1:3443');
