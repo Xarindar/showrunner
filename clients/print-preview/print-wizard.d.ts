@@ -4,6 +4,7 @@ export type PreviewPhoto = { id: string; title: string; alt?: string; checkoutUr
 export type PreviewRow = { itemId: string; optionId: string; quantity: number; kind: "included" | "extra" };
 export function PrintMockup(props: { photo: PreviewPhoto; product?: string; size?: string; finish?: string; miniature?: boolean; view?: 'room' | 'product' }): ReactElement;
 export function PrintWizard(props: {
+  openEditor?: (artwork: string, offer: string) => Promise<void>;
   renderProduct?: (artwork: string, option: string, signal: AbortSignal) => Promise<{ imageUrl: string; moulding?: string }>;
   configureProduct?: (artwork: string, offer: string, choices: Record<string, string>, signal: AbortSignal, changed: string) => Promise<{
     id: string; size: string; finish: string; priceCents: number | null; ready: boolean;
@@ -16,4 +17,5 @@ export function PrintWizard(props: {
   onRemove?: (index: number) => void; onSave?: () => void | Promise<void>; onReload?: () => void | Promise<void>;
   saving?: boolean; error?: string; notice?: string; privateGallery?: boolean; packageLabel?: string;
   onExit?: () => void; homeHref?: string;
+  cartHref?: string; cartCount?: number;
 }): ReactElement;

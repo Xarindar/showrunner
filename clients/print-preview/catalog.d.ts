@@ -3,3 +3,4 @@ export function printProduct(option?: { product?: string }): typeof PRINT_PRODUC
 export function printFinishLabel(finish: string): string;
 export function printDimensions(size?: string): { width: number; height: number };
 export function printMoney(cents: number): string;
+export const MAX_PRINT_CART_ITEMS: number;

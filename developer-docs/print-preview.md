@@ -50,4 +50,14 @@ A verified WHCC configuration from Products is required for public checkout. Lab
 
 Studio owners connect their live account in Settings → WHCC. The live key is encrypted per site, stored separately from staging, and used only in production with a public HTTPS `NEXT_PUBLIC_APP_URL`. Production uses the studio’s connected live payment provider. A confirmed payment submits the immutable quoted basket to WHCC with the Showrunner order ID as its idempotency key. The stored reference acknowledges a WHCC submission rather than a shipment. Test credentials in WHCC settings only use the staging catalog.
 
-Private gallery selections remain a saved package request. A live account test, hosted editor product completion and package checkout require additional verification before launch.
+Private gallery selections remain a saved package request. A live account test and package checkout require additional verification before launch.
+
+## Hosted print editing
+
+When live public checkout is connected, dynamic WHCC offers open the hosted editor with Jazzr’s selected artwork. The local fixture enables the same flow using the staging connection. WHCC returns to Showrunner's HTTPS callback, which consumes the short-lived return token and sends the browser back to the Jazzr print shop. Jazzr reviews and quotes the configured item WHCC saved. Fixed offers and private package selections continue through their existing flows.
+
+The callback defaults to the HTTPS origin of `NEXT_PUBLIC_APP_URL`. For local staging tests, set `WHCC_EDITOR_CALLBACK_ORIGIN=https://127.0.0.1:3443` and run `node scripts/whcc-local-callback.cjs <tls-key.pem> <tls-cert.pem>` alongside Showrunner on port 3100. Use a locally trusted certificate for `127.0.0.1` and keep the private key outside version control. The listener binds only to loopback and forwards only the editor return route. The browser test follows WHCC's actual HTTPS redirect.
+
+Saved designs are added to the cart once per editor session. The cart persists in the browser tab through another editor visit or a reload. Showrunner revalidates every design for the studio, quotes the entire basket together, and records each print as its own checkout line.
+
+Run `node test/whcc-editor-browser.mjs` with the local Showrunner/Jazzr instances and the existing `PLAYWRIGHT_MODULE` and `CHROMIUM_PATH` options. The flow covers two saved prints, cart persistence, callback authorization and replay, one test shipping quote, cancellation, and removal.

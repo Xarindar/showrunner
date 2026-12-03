@@ -6,9 +6,11 @@ import { createPaymentCheckoutSessionForOrder } from "@/lib/payments/checkout";
 import { z } from "zod";
 import { livePrintsEnabled, whccRequest } from "./provider";
 import { assignedOffer, configureProduct, selectionsSchema } from "./configure";
-import { labImageUrl } from "./source";
+import { labImageUrl, localPrintImageUrl } from "./source";
 import { retailCents } from "./pricing";
 import { printFinishLabel } from "@/clients/print-preview/catalog";
+import { editorFingerprint, finishedPrintCart, parsePrintCart, readEditedItem } from "./editor";
+import type { PrintCheckout } from "@prisma/client";
 
 
 const line = z.string().trim().min(1).max(100);
@@ -34,12 +36,22 @@ export async function resolvePrintOffer(siteId: string, artworkId: string, optio
     return { ...item, offer: { ...item.offer, selections, size: result.size, finish: result.finish } };
   } catch { return null; }
 }
-export async function quoteArtwork(artworkId: string, optionId: string, address: z.infer<typeof shippingForm>) {
-  const settings = await getSiteSettings(), siteId = settings.siteId;
-  const item = await resolvePrintOffer(siteId, artworkId, optionId);
-  if (!item) throw new Error("This option is unavailable.");
-  const { offer, art } = item;
-  const built = await whccRequest(siteId, "commerce/configured-products", { configuredProducts: [{ productId: offer.ref, selections: offer.selections, images: [{ url: labImageUrl(siteId, art.id) }] }] });
+export function editedPrintIds(optionId: string) {
+  if (optionId.startsWith("cart.")) return parsePrintCart(optionId.slice(5));
+  if (optionId.startsWith("editor.")) return parsePrintCart(optionId.slice(7));
+  return null;
+}
+
+const editorLine = z.object({
+  offerId: z.string().uuid(), name: z.string().min(1), cents: z.number().int().positive(),
+});
+
+async function buildDirectPrint(siteId: string, item: NonNullable<Awaited<ReturnType<typeof resolvePrintOffer>>>) {
+  const { art, offer } = item;
+  const url = localPrintImageUrl(art.mediaAssetId) || labImageUrl(siteId, art.id);
+  const built = await whccRequest(siteId, "commerce/configured-products", {
+    configuredProducts: [{ productId: offer.ref, selections: offer.selections, images: [{ url }] }],
+  });
   const id = z.string().min(1).parse(built.items?.[0]?.configuredProductId);
   let status = built.items[0].status;
   for (let i = 0; i < 4 && status === "processing"; i++) {
@@ -48,31 +60,100 @@ export async function quoteArtwork(artworkId: string, optionId: string, address:
     status = response.items?.find((r: { configuredProductId: string }) => r.configuredProductId === id)?.status;
   }
   if (status !== "ready") throw new Error("WHCC could not prepare a printable item.");
+  return id;
+}
+
+export async function quoteArtwork(artworkId: string, optionId: string, address: z.infer<typeof shippingForm>) {
+  const settings = await getSiteSettings(), siteId = settings.siteId;
+  const designs = editedPrintIds(optionId);
+  const edited = designs ? await finishedPrintCart(siteId, designs, artworkId) : null;
+  const direct = designs ? null : await resolvePrintOffer(siteId, artworkId, optionId);
+  if (!edited && !direct) throw new Error("This print is unavailable.");
+  const ids = edited ? edited.map(item => item.session.providerItemId) : [await buildDirectPrint(siteId, direct!)];
+  if (new Set(ids).size !== ids.length) throw new Error("The cart contains a duplicate print.");
   const { email, ...shipTo } = address;
-  const submissionBody = { items: [{ configuredProductId: id, quantity: 1 }], shipping: { type: "dropship", priority: "dropship_lowest_cost", address: shipTo } };
+  const submissionBody = { items: ids.map(configuredProductId => ({ configuredProductId, quantity: 1 })),
+    shipping: { type: "dropship", priority: "dropship_lowest_cost", address: shipTo } };
   const calculated = await whccRequest(siteId, "commerce/submissions/calculate", submissionBody);
-  if (!calculated.validation?.isValidForSubmit || !calculated.accountId || calculated.items?.length !== 1 || calculated.items[0].configuredProductId !== id) throw new Error("WHCC could not validate this order.");
-  const subtotalCents = retailCents({ fixedCents: offer.fixedCents, costCents: money(calculated.items[0].unitPrice) }, item.markupBps);
-  if (!subtotalCents) throw new Error("Studio pricing is unavailable.");
+  if (!calculated.validation?.isValidForSubmit || !calculated.accountId || calculated.items?.length !== ids.length) {
+    throw new Error("WHCC could not validate this order.");
+  }
+  const items = ids.map(id => {
+    const row = calculated.items.find((item: { configuredProductId: string }) => item.configuredProductId === id);
+    if (!row) throw new Error("A quoted print could not be found.");
+    return row;
+  });
+  const editedItems = edited?.map((item, index) => readEditedItem(items[index], ids[index], item.session.providerProductId));
+  const terms = edited || [direct!];
+  const lines = terms.map(({ offer, art, markupBps }, index) => {
+    const cents = retailCents({ fixedCents: offer.fixedCents, costCents: money(items[index].unitPrice) }, markupBps);
+    if (!cents) throw new Error("Studio pricing is unavailable.");
+    const name = editedItems
+      ? [art.title, editedItems[index].primaryDisplayName || offer.name].join(" · ")
+      : [art.title, offer.name, offer.size, printFinishLabel(offer.finish)].join(" · ");
+    return { offerId: offer.id, name, cents };
+  });
+  const subtotalCents = lines.reduce((total, line) => total + line.cents, 0);
   const shippingCents = money(calculated.totalPrice.subtotals.shipping);
   const taxCents = settings.commerceTaxEnabled ? Math.round((subtotalCents + (settings.commerceTaxAppliesToShipping ? shippingCents : 0)) * settings.commerceTaxRateBps / 10000) : 0;
-  const quote = await prisma.printCheckout.create({ data: { siteId, artworkId, offerId: optionId, accountId: calculated.accountId, environment: (await livePrintsEnabled(siteId)) ? "live" : "test", submissionBody, email, customerName: address.name, itemName: [art.title, offer.name, offer.size, printFinishLabel(offer.finish)].join(" · "), subtotalCents, shippingCents, taxCents, expiresAt: new Date(Date.now() + 15 * 60000) } });
-  const preview = calculated.items[0].previewUrl || calculated.items[0].previews?.[0]?.scale_1024;
-  return { ...quote, previewUrl: typeof preview === "string" && preview.startsWith("https://") ? preview : undefined };
-
+  const quote = await prisma.printCheckout.create({ data: {
+    siteId, artworkId, offerId: optionId, accountId: calculated.accountId,
+    environment: edited?.[0].session.environment || ((await livePrintsEnabled(siteId)) ? "live" : "test"),
+    submissionBody, email, customerName: address.name, itemName: lines.length === 1 ? lines[0].name : "Print order",
+    editorFingerprint: editedItems ? JSON.stringify(editedItems.map(editorFingerprint)) : null,
+    ...(editedItems ? { editorLines: lines } : {}),
+    subtotalCents, shippingCents, taxCents, expiresAt: new Date(Date.now() + 15 * 60000),
+  } });
+  const preview = items[0].previewUrl || items[0].previews?.[0]?.scale_1024;
+  return { ...quote, previewUrl: typeof preview === "string" && preview.startsWith("https://") && items.length === 1 ? preview : undefined };
 }
+
+async function verifyEditedQuote(quote: PrintCheckout) {
+  if (!quote.editorFingerprint) return;
+  const body = z.object({ items: z.array(z.object({ configuredProductId: z.string() })).min(1) }).parse(quote.submissionBody);
+  const calculated = await whccRequest(quote.siteId, "commerce/submissions/calculate", quote.submissionBody);
+  if (!calculated.validation?.isValidForSubmit || calculated.accountId !== quote.accountId || calculated.items?.length !== body.items.length) {
+    throw new Error("The print or shipping quote changed. Request a new quote.");
+  }
+  const fingerprints = body.items.map(({ configuredProductId }) => editorFingerprint(readEditedItem(
+    calculated.items.find((item: { configuredProductId: string }) => item.configuredProductId === configuredProductId), configuredProductId,
+  )));
+  const fingerprint = quote.editorLines ? JSON.stringify(fingerprints) : fingerprints[0];
+  if (fingerprint !== quote.editorFingerprint || money(calculated.totalPrice.subtotals.shipping) !== quote.shippingCents) {
+    throw new Error("The print or shipping quote changed. Request a new quote.");
+  }
+}
+
 export async function payPrintQuote(id: string) {
   const { siteId } = await getSiteSettings();
   if (!(await livePrintsEnabled(siteId))) throw new Error("Live print checkout is unavailable.");
   const provider = await resolvePaymentProviderForSite(siteId, undefined, true);
   const quote = await prisma.printCheckout.findFirstOrThrow({ where: { siteId, id, environment: "live", expiresAt: { gt: new Date() } } });
-  if (!await resolvePrintOffer(siteId, quote.artworkId, quote.offerId)) throw new Error("Offer unavailable.");
+  const designs = editedPrintIds(quote.offerId);
+  const edited = designs ? await finishedPrintCart(siteId, designs, quote.artworkId) : null;
+  if (designs ? !edited : !await resolvePrintOffer(siteId, quote.artworkId, quote.offerId)) throw new Error("Offer unavailable.");
+  const lines = quote.editorLines ? z.array(editorLine).min(1).parse(quote.editorLines)
+    : [{ offerId: edited?.[0].offer.id || quote.offerId.split(".")[0], name: quote.itemName, cents: quote.subtotalCents }];
+  await verifyEditedQuote(quote);
   const orderId = await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "PrintCheckout" WHERE id = ${id} FOR UPDATE`;
     const locked = await tx.printCheckout.findUniqueOrThrow({ where: { id } });
     if (locked.orderId) return locked.orderId;
-    const product = await tx.product.upsert({ where: { siteId_slug: { siteId, slug: "whcc-print-" + quote.offerId.split(".")[0] } }, create: { siteId, slug: "whcc-print-" + quote.offerId.split(".")[0], name: quote.itemName, requiresShipping: true, vendor: "WHCC" }, update: {} });
-    const order = await tx.order.create({ data: { siteId, orderNumber: "PR-" + id, customerName: quote.customerName, customerEmail: quote.email, subtotalCents: quote.subtotalCents, shippingCents: quote.shippingCents, taxCents: quote.taxCents, totalCents: quote.subtotalCents + quote.shippingCents + quote.taxCents, printLabName: "WHCC", payments: { create: { provider, amountCents: quote.subtotalCents + quote.shippingCents + quote.taxCents, currency: "USD" } }, items: { create: { productId: product.id, name: quote.itemName, quantity: 1, unitPriceCents: quote.subtotalCents, lineTotalCents: quote.subtotalCents } } } });
+    const productIds = new Map<string, string>();
+    for (const line of [...lines].sort((a, b) => a.offerId.localeCompare(b.offerId))) {
+      if (productIds.has(line.offerId)) continue;
+      const slug = "whcc-print-" + line.offerId;
+      const product = await tx.product.upsert({ where: { siteId_slug: { siteId, slug } },
+        create: { siteId, slug, name: line.name, requiresShipping: true, vendor: "WHCC" }, update: {} });
+      productIds.set(line.offerId, product.id);
+    }
+    const totalCents = quote.subtotalCents + quote.shippingCents + quote.taxCents;
+    const order = await tx.order.create({ data: {
+      siteId, orderNumber: "PR-" + id, customerName: quote.customerName, customerEmail: quote.email,
+      subtotalCents: quote.subtotalCents, shippingCents: quote.shippingCents, taxCents: quote.taxCents, totalCents, printLabName: "WHCC",
+      payments: { create: { provider, amountCents: totalCents, currency: "USD" } },
+      items: { create: lines.map(line => ({ productId: productIds.get(line.offerId)!, name: line.name, quantity: 1, unitPriceCents: line.cents, lineTotalCents: line.cents })) },
+    } });
     await tx.printCheckout.update({ where: { id }, data: { orderId: order.id } });
     return order.id;
   });
@@ -86,6 +167,7 @@ export async function fulfillPaidPrint(siteId: string, orderId: string) {
   if (!quote || !(await livePrintsEnabled(siteId))) return;
   const paid = await prisma.order.findFirst({ where: { siteId, id: orderId, status: "PAID", payments: { some: { status: "PAID", providerVerifiedAt: { not: null }, amountCents: quote.subtotalCents + quote.shippingCents + quote.taxCents, currency: "USD" } } } });
   if (!paid) return;
+  await verifyEditedQuote(quote);
   const result = await whccRequest(siteId, "commerce/submissions", quote.submissionBody, orderId);
   const submissionId = z.string().min(1).parse(result.id);
   if (result.accountId !== quote.accountId) throw new Error("WHCC account mismatch.");

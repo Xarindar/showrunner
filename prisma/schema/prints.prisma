@@ -63,8 +63,25 @@ model PrintCheckout {
   taxCents       Int
   expiresAt      DateTime
   submissionId   String?
+  editorFingerprint String?
+  editorLines    Json?
   createdAt      DateTime @default(now())
   @@index([siteId, orderId])
+}
+
+model PrintEditorSession {
+  id                String @id @default(uuid())
+  siteId            String
+  artworkId         String
+  offerId           String
+  providerItemId    String
+  providerProductId String
+  environment       String
+  returnUrl         String
+  returnTokenHash   String?
+  completedAt       DateTime?
+  expiresAt         DateTime
+  @@index([siteId, expiresAt])
 }
 
 model WhccLiveConnection {

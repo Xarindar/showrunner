@@ -16,3 +16,4 @@ export function printDimensions(size = '8×10') {
   return width > 0 && height > 0 ? { width, height } : { width: 8, height: 10 };
 }
 export const printMoney = cents => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(cents / 100);
+export const MAX_PRINT_CART_ITEMS = 10;

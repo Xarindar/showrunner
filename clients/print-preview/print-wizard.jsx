@@ -257,13 +257,15 @@ function FrameGallery({ frames, previews, selected, exampleSize, onChoose, query
 }
 
 /** Shared customer flow; studio authentication, quotes and persistence stay in Showrunner. */
-export function PrintWizard({ photos, configureProduct, renderProduct, rows = [], allowances = [], onAdd, onRemove, onSave, onReload, onExit, homeHref, saving = false, error = '', notice = '', privateGallery = false, packageLabel = '' }) {
+export function PrintWizard({ photos, configureProduct, renderProduct, openEditor, rows = [], allowances = [], onAdd, onRemove, onSave, onReload, onExit, homeHref, cartHref, cartCount = 0, saving = false, error = '', notice = '', privateGallery = false, packageLabel = '' }) {
   const [step, setStep] = useState('photos');
   const [photoId, setPhotoId] = useState(null);
   const [optionId, setOptionId] = useState(null);
   const [productId, setProductId] = useState('photo-print');
   const [kind, setKind] = useState(allowances.length ? 'included' : 'extra');
   const [previewView, setPreviewView] = useState('room');
+  const [openingEditor, setOpeningEditor] = useState(null);
+  const [editorError, setEditorError] = useState(false);
   const heading = useRef(null);
   const comparisonDialog = useRef(null);
   const textureDialog = useRef(null);
@@ -521,6 +523,17 @@ export function PrintWizard({ photos, configureProduct, renderProduct, rows = []
     setProductId(id); setOptionId(first?.id || null);
     setKind(allowances.some(row => row.optionId === first?.id && row.remaining > 0) ? 'included' : 'extra');
   }
+  async function launchEditor(item, offer) {
+    setOpeningEditor(item.id);
+    setEditorError(false);
+    try {
+      await openEditor(photo.id, offer.id);
+    } catch {
+      setEditorError(true);
+    } finally {
+      setOpeningEditor(null);
+    }
+  }
   function add() {
     if (onAdd?.(photo.id, option.id, kind) !== false) go('review');
   }
@@ -532,7 +545,9 @@ export function PrintWizard({ photos, configureProduct, renderProduct, rows = []
       <button type="button" aria-current={['configure','products','frames'].includes(step) ? 'step' : undefined} disabled={!photo} onClick={() => go('products')}>Print</button>
       <button type="button" aria-current={step === 'review' ? 'step' : undefined} disabled={privateGallery ? !rows.length : step === "frames" || !option || (live && (updating || configError || !config?.ready))} onClick={() => go('review')}>Review{privateGallery && count ? ` (${count})` : ''}</button>
     </nav>
-    <div className="print-wizard__exit">{onExit ? <button type="button" onClick={onExit}>Digital photos</button> : homeHref ? <a href={homeHref}>Back to website</a> : null}</div></header>
+    <div className="print-wizard__exit">{onExit ? <button type="button" onClick={onExit}>Digital photos</button>
+      : cartHref ? <a href={cartHref}>Cart ({cartCount})</a>
+      : homeHref ? <a href={homeHref}>Back to website</a> : null}</div></header>
     <header className="print-wizard__heading"><h2 ref={heading} tabIndex={-1}>{title}</h2><p>{step === 'photos' ? 'Start with the image you love. We’ll help you find its home.' : step !== 'review' ? photo?.title : 'A preview of your choices. Nothing is ordered or charged.'}</p></header>
     {step === 'photos' ? <>
       {privateGallery ? <p className="print-wizard__package" aria-live="polite">{remaining} included {remaining === 1 ? 'print' : 'prints'} left · {packageLabel}</p> : null}
@@ -544,11 +559,16 @@ export function PrintWizard({ photos, configureProduct, renderProduct, rows = []
     {step === 'products' && photo && <div className="print-wizard__types">{products.map(item => {
       const offered = photo.options.filter(choice => printProduct(choice).id === item.id);
       const thumb = thumbnails[item.id.replace(/^whcc-/, '')];
-      return <button key={item.id} type="button" onPointerEnter={() => preloadCard(offered.find(o => o.dynamic))} onFocus={() => preloadCard(offered.find(o => o.dynamic))} onClick={() => chooseProduct(item.id)}>
+      const dynamicOffer = offered.find(choice => choice.dynamic);
+      const hosted = !privateGallery && openEditor && dynamicOffer && offered.every(choice => choice.dynamic);
+      return <button key={item.id} type="button" disabled={Boolean(openingEditor)}
+        onPointerEnter={hosted ? undefined : () => preloadCard(dynamicOffer)} onFocus={hosted ? undefined : () => preloadCard(dynamicOffer)}
+        onClick={hosted ? () => launchEditor(item, dynamicOffer) : () => chooseProduct(item.id)}>
         <img src={thumb?.src || thumb || photo.imageUrl} alt="" />
-        <strong>{item.name}</strong><span>{offered.some(choice => choice.dynamic) ? 'Choose options' : 'From ' + printMoney(Math.min(...offered.map(choice => choice.priceCents)))}</span>
+        <strong>{item.name}</strong><span>{openingEditor === item.id ? 'Opening editor…' : hosted ? 'Customize print' : dynamicOffer ? 'Choose options' : 'From ' + printMoney(Math.min(...offered.map(choice => choice.priceCents)))}</span>
       </button>;
     })}</div>}
+    {step === 'products' && editorError && <p className="print-wizard__feedback" role="alert">The print editor couldn’t open. Choose your print to try again.</p>}
     {['configure','frames'].includes(step) && photo && <button type="button" className="print-wizard__back" onClick={() => go('products')}>← Back to print types</button>}
     {step === 'frames' && photo && (frameField ? <FrameGallery
       query={frameQuery} setQuery={setFrameQuery} finish={frameFinish} setFinish={setFrameFinish}

@@ -3,8 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { previewKeys } from "./render-cache";
 import type { assignedOffer } from "./configure";
 import { whccRequest } from "./provider";
-import { labImageUrl } from "./source";
-import { localPrintFixturesEnabled } from "./whcc";
+import { labImageUrl, localPrintImageUrl } from "./source";
 import { resolvePrintOffer } from "./checkout";
 
 type Preview = { imageUrl: string; moulding?: string };
@@ -12,9 +11,7 @@ const renders = new Map<string, { expires: number; result: Promise<Preview> }>()
 
 async function render(siteId: string, artworkId: string, assetId: string, ref: string, selections: Record<string, string>): Promise<Preview> {
   // Local fixture photos can point to their already-published JPEG equivalents.
-  const fixture = localPrintFixturesEnabled() && process.env.WHCC_LOCAL_PREVIEW_IMAGES
-    ? JSON.parse(process.env.WHCC_LOCAL_PREVIEW_IMAGES)[assetId] : undefined;
-  const imageUrl = typeof fixture === "string" && fixture.startsWith("https://") ? fixture : labImageUrl(siteId, artworkId, true);
+  const imageUrl = localPrintImageUrl(assetId) || labImageUrl(siteId, artworkId, true);
   const built = await whccRequest(siteId, "commerce/configured-products", {
     configuredProducts: [{ productId: ref, selections, images: [{ url: imageUrl }] }],
   });

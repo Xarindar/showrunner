@@ -1,0 +1,173 @@
+import "server-only";
+import { createHash, randomBytes } from "node:crypto";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { assignedOffer, configureProduct } from "./configure";
+import { retailCents } from "./pricing";
+import { livePrintsEnabled, whccRequest } from "./provider";
+import { labImageUrl, localPrintImageUrl } from "./source";
+import { localPrintFixturesEnabled } from "./whcc";
+import { MAX_PRINT_CART_ITEMS, printFinishLabel } from "@/clients/print-preview/catalog";
+
+const uuid = z.string().uuid();
+const trim = z.string().trim().min(1).max(250);
+const hour = 60 * 60_000;
+const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+
+export function editorCallbackOrigin() {
+  const configured = process.env.WHCC_EDITOR_CALLBACK_ORIGIN || process.env.NEXT_PUBLIC_APP_URL;
+  if (configured && URL.canParse(configured)) {
+    const url = new URL(configured);
+    if (url.protocol === "https:" && !url.username && !url.password) return url.origin;
+  }
+  return null;
+}
+
+export async function printEditorEnvironment(siteId: string) {
+  if (!editorCallbackOrigin()) return null;
+  if (await livePrintsEnabled(siteId)) return "live";
+  if (localPrintFixturesEnabled() && await prisma.whccConnection.count({ where: { siteId, mocked: false } })) return "test";
+  return null;
+}
+
+export async function openPrintEditor(siteId: string, artworkId: string, offerId: string, origin: string, returnPath: string) {
+  if (!["/prints", "/jazz/prints"].includes(returnPath)) return null;
+  const environment = await printEditorEnvironment(siteId);
+  const callbackOrigin = editorCallbackOrigin();
+  if (!environment || !callbackOrigin || !uuid.safeParse(offerId).success) return null;
+  const item = await assignedOffer(siteId, artworkId, offerId);
+  if (!item?.offer.dynamic) return null;
+  const options = await configureProduct(siteId, item.offer, item.markupBps, item.offer.selections);
+  if (!options.ready) return null;
+  const sample = localPrintImageUrl(item.art.mediaAssetId);
+  const image = {
+    url: sample || labImageUrl(siteId, item.art.id, true, 24 * hour),
+    printUrl: sample || labImageUrl(siteId, item.art.id, false, 10 * 24 * hour),
+  };
+  const built = await whccRequest(siteId, "commerce/configured-products", {
+    configuredProducts: [{ productId: item.offer.ref, selections: options.effective, images: [image] }],
+  });
+  const configured = z.object({ configuredProductId: trim, productId: trim, status: z.enum(["ready", "processing"]) }).parse(built.items?.[0]);
+  const token = randomBytes(32).toString("hex");
+  await prisma.printEditorSession.deleteMany({ where: { siteId, expiresAt: { lte: new Date() } } });
+  const session = await prisma.printEditorSession.create({ data: {
+    siteId, artworkId, offerId, environment, providerItemId: configured.configuredProductId, providerProductId: configured.productId,
+    returnUrl: new URL(returnPath, origin).href, returnTokenHash: hash(token), expiresAt: new Date(Date.now() + 24 * hour),
+  } });
+  const callback = new URL("/api/prints/editor-return", callbackOrigin);
+  callback.searchParams.set("session", session.id);
+  callback.searchParams.set("token", token);
+  const edit = await whccRequest(siteId, "commerce/configured-products/" + encodeURIComponent(configured.configuredProductId) + "/edit-link", {
+    redirects: {
+      complete: { text: "Add to cart", url: callback.href + "&item=%EDITOR_ID%" },
+      cancel: { text: "Back to Jazzr", url: callback.href + "&cancel=1" },
+    },
+    settings: { hidePricing: true, disableUploads: true, productSwitcher: false, sizeSelector: true,
+      quantitySelector: false, multiProduct: false, addToProject: false, wallArrangement: false },
+  });
+  const url = new URL(edit.actions.edit.url);
+  const host = environment === "live" ? "https://editor.dragdrop.design" : "https://editor-stage.dragdrop.design";
+  if (url.origin !== host || url.username || url.password) throw new Error("Unrecognized print editor.");
+  return url.href;
+}
+
+export async function acceptPrintEditorReturn(params: URLSearchParams) {
+  const id = uuid.safeParse(params.get("session"));
+  const token = params.get("token") || "";
+  if (!id.success || !/^[a-f0-9]{64}$/.test(token)) return null;
+  const where = { id: id.data, returnTokenHash: hash(token), expiresAt: { gt: new Date() } };
+  const session = await prisma.printEditorSession.findFirst({ where });
+  if (!session) return null;
+  const canceled = params.get("cancel") === "1";
+  const returnedItem = params.get("item") || "";
+  if (!canceled && returnedItem !== session.providerItemId) {
+    // The simple editor returns a design ID. Calculate resolves it to the original configured item.
+    if (!/^dsp[\w-]{5,120}$/.test(returnedItem) || session.environment !== await printEditorEnvironment(session.siteId)) return null;
+    const basket = await whccRequest(session.siteId, "commerce/submissions/calculate", {
+      items: [{ configuredProductId: returnedItem, quantity: 1 }], shipping: {},
+    });
+    const match = basket.items?.[0];
+    if (match?.configuredProductId !== session.providerItemId || match.productId !== session.providerProductId) return null;
+  }
+  const consumed = await prisma.printEditorSession.updateMany({ where, data: {
+    returnTokenHash: null, completedAt: canceled ? null : new Date(),
+  } });
+  if (consumed.count !== 1) return null;
+  const url = new URL(session.returnUrl);
+  if (!canceled) url.searchParams.set("design", session.id);
+  return url;
+}
+
+export async function finishedPrintEditor(siteId: string, design: string, artworkId?: string) {
+  if (!uuid.safeParse(design).success) return null;
+  const session = await prisma.printEditorSession.findFirst({ where: {
+    id: design, siteId, artworkId, completedAt: { not: null }, expiresAt: { gt: new Date() },
+  } });
+  if (!session || session.environment !== await printEditorEnvironment(siteId)) return null;
+  const item = await assignedOffer(siteId, session.artworkId, session.offerId);
+  if (!item?.offer.dynamic) return null;
+  return { ...item, session };
+}
+
+export function parsePrintCart(value: string) {
+  if (value.length > 37 * MAX_PRINT_CART_ITEMS) return null;
+  const ids = value.split(",");
+  return ids.length <= MAX_PRINT_CART_ITEMS && new Set(ids).size === ids.length &&
+    ids.every(id => uuid.safeParse(id).success) ? ids : null;
+}
+
+export async function finishedPrintCart(siteId: string, designs: string[], firstArtwork?: string) {
+  const items = await Promise.all(designs.map((id, index) => finishedPrintEditor(siteId, id, index === 0 ? firstArtwork : undefined)));
+  return items.every(item => item !== null) ? items : null;
+}
+
+const editItem = z.object({
+  configuredProductId: trim, productId: trim, quantity: z.literal(1), isValidForOrder: z.literal(true),
+  unitPrice: z.object({ code: z.literal("USD"), value: z.string().regex(/^\d+(?:\.\d{1,2})?$/) }),
+  previewUrl: z.string().url().nullish(),
+  primaryDisplayName: z.string().trim().max(250).optional(),
+  selectionsSummary: z.array(z.object({ id: trim, name: trim, description: z.string().max(500) })),
+});
+
+export function readEditedItem(item: unknown, expectedId: string, expectedProduct?: string) {
+  const parsed = editItem.parse(item);
+  if (parsed.configuredProductId !== expectedId || (expectedProduct && parsed.productId !== expectedProduct)) {
+    throw new Error("The print no longer matches the design.");
+  }
+  return parsed;
+}
+
+export function editorFingerprint(item: ReturnType<typeof readEditedItem>) {
+  if (!item.previewUrl) throw new Error("The print preview is still being prepared.");
+  const selections = item.selectionsSummary.map(({ id, description }) => [id, description]).sort(([a], [b]) => a.localeCompare(b));
+  return hash(JSON.stringify([item.productId, item.unitPrice.value, item.previewUrl, selections]));
+}
+
+export async function printEditorReview(siteId: string, design: string) {
+  return (await printEditorCartReview(siteId, [design]))[0].print;
+}
+
+export async function printEditorCartReview(siteId: string, designs: string[]) {
+  const selections = await Promise.all(designs.map(id => finishedPrintEditor(siteId, id)));
+  const items = selections.flatMap(item => item ? [{ configuredProductId: item.session.providerItemId, quantity: 1 }] : []);
+  const basket = items.length ? await whccRequest(siteId, "commerce/submissions/calculate", { items, shipping: {} }) : null;
+  return selections.map((item, index) => ({
+    design: designs[index],
+    print: item ? reviewEditorItem(item, basket?.items?.find((row: { configuredProductId: string }) => row.configuredProductId === item.session.providerItemId)) : null,
+  }));
+}
+
+function reviewEditorItem(item: NonNullable<Awaited<ReturnType<typeof finishedPrintEditor>>>, result: unknown) {
+  const { session, offer } = item;
+  const row = readEditedItem(result, session.providerItemId, session.providerProductId);
+  const priceCents = retailCents({ fixedCents: offer.fixedCents, costCents: Math.round(Number(row.unitPrice.value) * 100) }, item.markupBps);
+  if (priceCents === null) return null;
+  return {
+    artworkId: session.artworkId, title: item.art.title, product: row.primaryDisplayName || offer.name, priceCents,
+    previewUrl: row.previewUrl?.startsWith("https://") ? row.previewUrl : null,
+    selections: row.selectionsSummary.filter(field => field.id !== "size" && field.id !== "printing_material")
+      .map(({ name, description }) => ({
+        name, description: name.toLowerCase() === "paper" ? printFinishLabel(description.replace(/ surface$/i, "")) : description,
+      })),
+  };
+}

@@ -1,0 +1,37 @@
+import type { NextRequest } from "next/server";
+import { authorizeEmbedRequest, embedError, embedJson, EmbedRequestError, handleEmbedPreflight, type EmbedContext } from "@/lib/embed/gateway";
+import { openPrintEditor, parsePrintCart, printEditorCartReview, printEditorReview } from "@/lib/prints/editor";
+
+export const maxDuration = 60;
+export async function OPTIONS(request: NextRequest) { return handleEmbedPreflight(request); }
+
+export async function POST(request: NextRequest) {
+  let context: EmbedContext | null = null;
+  try {
+    context = await authorizeEmbedRequest(request, { requireModuleId: "content", scope: "content:read", rateLimit: { bucket: "prints:editor-start", limit: 10, windowMinutes: 1 } });
+    const params = request.nextUrl.searchParams;
+    const artwork = params.get("artwork") || "";
+    if (!context.origin || !/^[\w-]{1,128}$/.test(artwork)) throw new EmbedRequestError("Invalid print selection.", 400);
+    const url = await openPrintEditor(context.siteId, artwork, params.get("offer") || "", context.origin, params.get("returnPath") || "");
+    if (!url) throw new EmbedRequestError("This print cannot be opened in the editor.", 404);
+    const response = embedJson({ url }, context);
+    response.headers.set("Cache-Control", "no-store");
+    return response;
+  } catch (error) { return embedError(error, { origin: context?.origin ?? null }); }
+}
+
+export async function GET(request: NextRequest) {
+  let context: EmbedContext | null = null;
+  try {
+    context = await authorizeEmbedRequest(request, { requireModuleId: "content", scope: "content:read", rateLimit: { bucket: "prints:editor-review", limit: 30, windowMinutes: 1 } });
+    const cart = request.nextUrl.searchParams.get("cart");
+    const designs = cart === null ? null : parsePrintCart(cart);
+    if (cart !== null && !designs) throw new EmbedRequestError("Invalid print cart.", 400);
+    const review = designs ? await printEditorCartReview(context.siteId, designs)
+      : await printEditorReview(context.siteId, request.nextUrl.searchParams.get("design") || "");
+    if (!review) throw new EmbedRequestError("This design is unavailable.", 404);
+    const response = embedJson(review, context);
+    response.headers.set("Cache-Control", "no-store");
+    return response;
+  } catch (error) { return embedError(error, { origin: context?.origin ?? null }); }
+}
