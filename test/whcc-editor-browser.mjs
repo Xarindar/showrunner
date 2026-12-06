@@ -50,7 +50,29 @@ try {
   assert.match(await first.innerText(), /paper\s*[·]?\s*Matte/i);
   assert(completionUrl);
   assert.equal((await context.request.get(completionUrl.href, { maxRedirects: 0 })).status(), 410, 'Editor return must be single-use');
-  await page.getByRole('link', { name: 'Add another print', exact: true }).click();
+  const originalDesign = completionUrl.searchParams.get('session');
+  const edit = first.getByRole('button', { name: 'Edit print: ' + photoTitle, exact: true });
+  await edit.click();
+  const saveEdit = page.getByRole('button', { name: 'Save to cart', exact: true });
+  await saveEdit.waitFor({ timeout: 60000 });
+  assert.match(await sizeControl.innerText(), /5×7/);
+  await sizeControl.click();
+  await page.getByText('8×10', { exact: true }).first().click();
+  await page.getByTestId('close-drawer-button-size').click();
+  await saveEdit.click();
+  await edit.waitFor({ timeout: 70000 });
+  assert.match(await first.innerText(), /8×10/);
+  assert.match(await first.innerText(), /paper\s*[·]?\s*Matte/i);
+  assert.equal(completionUrl.searchParams.get('session'), originalDesign);
+  assert.equal(await cart.getByRole('listitem').count(), 1);
+  await edit.click();
+  await page.getByRole('button', { name: 'Back to cart', exact: true }).first().click();
+  await first.getByText('Finish editing this print to continue.', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('link', { name: 'Continue to shipping' }).count(), 0);
+  await edit.click();
+  await saveEdit.click();
+  await page.getByRole('link', { name: 'Continue to shipping' }).waitFor({ timeout: 70000 });
+  await page.getByRole('link', { name: 'Back', exact: true }).click();
   await page.getByRole('link', { name: 'Cart (1)', exact: true }).waitFor();
   await selectPrint(1);
   await page.getByRole('button', { name: 'Add to cart', exact: true }).click();
@@ -71,9 +93,10 @@ try {
   }
   await page.getByRole('button', { name: 'Calculate total', exact: true }).click();
   await page.getByText('Test quote', { exact: true }).waitFor({ timeout: 45000 });
-  assert(await page.getByText('Shipping', { exact: true }).isVisible());
+  assert(await page.locator('dl').getByText('Shipping', { exact: true }).isVisible());
   assert.equal(await page.getByRole('button', { name: 'Continue to payment', exact: true }).count(), 0);
-  await page.goto('http://localhost:5173/jazz/prints');
+  await page.getByRole('link', { name: 'Continue shopping', exact: true }).click();
+  await page.waitForURL('http://localhost:5173/jazz/prints');
   await page.getByRole('link', { name: 'Cart (2)', exact: true }).waitFor();
   await selectPrint();
   await page.getByRole('button', { name: 'Back to Jazzr', exact: true }).first().click();
@@ -81,7 +104,7 @@ try {
   await second.getByRole('button', { name: 'Remove ' + otherTitle, exact: true }).click();
   await first.waitFor();
   assert.equal(await cart.getByRole('listitem').count(), 1);
-  console.log('Two WHCC saves, Add another print, cart reload, combined shipping quote, cancel, and removal passed.');
+  console.log('WHCC saves, reopening, Continue shopping, cart reload, combined shipping quote, cancel, and removal passed.');
 } finally {
   await browser.close();
 }

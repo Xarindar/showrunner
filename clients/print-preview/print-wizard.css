@@ -257,3 +257,38 @@
 }
 .print-mockup__canvas .print-mockup__wrap-side img { left: calc(-100% - var(--wrap-x)); }
 .print-wizard__catalog-field small { font-weight: 400; line-height: 1.5; }
+
+/* The public storefront carries the same progress bar into cart and shipping. */
+.print-wizard__topbar--flow .print-wizard__steps :is(a, span) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 64px;
+  padding-inline: 6px;
+  border-bottom: 2px solid transparent;
+  color: var(--print-muted, #58625c);
+}
+.print-wizard__topbar--flow .print-wizard__steps a {
+  color: var(--print-ink, #17201d);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.print-wizard__topbar--flow .print-wizard__steps [aria-current="step"] {
+  color: var(--print-ink, #17201d);
+  border-color: var(--accent, var(--print-ink, #17201d));
+}
+.print-wizard__topbar--flow .print-wizard__exit { max-width: none; text-align: end; }
+@media (max-width: 600px) {
+  .print-wizard__topbar.print-wizard__topbar--flow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 8px;
+  }
+  .print-wizard__topbar--flow .print-wizard__steps {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-content: space-between;
+    gap: 0;
+    font-size: 12px;
+  }
+  .print-wizard__topbar--flow .print-wizard__steps :is(a, span, button) { min-height: 44px; }
+  .print-wizard__topbar--flow .print-wizard__exit { grid-column: 2; grid-row: 1; font-size: 12px; }
+}

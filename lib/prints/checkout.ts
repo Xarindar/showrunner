@@ -10,7 +10,7 @@ import { labImageUrl, localPrintImageUrl } from "./source";
 import { retailCents } from "./pricing";
 import { printFinishLabel } from "@/clients/print-preview/catalog";
 import { editorFingerprint, finishedPrintCart, parsePrintCart, readEditedItem } from "./editor";
-import type { PrintCheckout } from "@prisma/client";
+import { Prisma, type PrintCheckout } from "@prisma/client";
 
 
 const line = z.string().trim().min(1).max(100);
@@ -63,6 +63,16 @@ async function buildDirectPrint(siteId: string, item: NonNullable<Awaited<Return
   return id;
 }
 
+async function lockFinishedPrints(tx: Prisma.TransactionClient, siteId: string, edited: NonNullable<Awaited<ReturnType<typeof finishedPrintCart>>>) {
+  const sessions = await tx.$queryRaw<Array<{ id: string; completedAt: Date | null }>>`SELECT id, "completedAt" FROM "PrintEditorSession"
+    WHERE "siteId" = ${siteId} AND id IN (${Prisma.join(edited.map(({ session }) => session.id))}) AND "expiresAt" > timezone('UTC', now())
+    ORDER BY id FOR UPDATE`;
+  const revisions = new Map(sessions.map(row => [row.id, row.completedAt?.getTime()]));
+  if (edited.some(({ session }) => !session.completedAt || revisions.get(session.id) !== session.completedAt.getTime())) {
+    throw new Error("The print changed. Request a new quote.");
+  }
+}
+
 export async function quoteArtwork(artworkId: string, optionId: string, address: z.infer<typeof shippingForm>) {
   const settings = await getSiteSettings(), siteId = settings.siteId;
   const designs = editedPrintIds(optionId);
@@ -96,14 +106,18 @@ export async function quoteArtwork(artworkId: string, optionId: string, address:
   const subtotalCents = lines.reduce((total, line) => total + line.cents, 0);
   const shippingCents = money(calculated.totalPrice.subtotals.shipping);
   const taxCents = settings.commerceTaxEnabled ? Math.round((subtotalCents + (settings.commerceTaxAppliesToShipping ? shippingCents : 0)) * settings.commerceTaxRateBps / 10000) : 0;
-  const quote = await prisma.printCheckout.create({ data: {
+  const data = {
     siteId, artworkId, offerId: optionId, accountId: calculated.accountId,
     environment: edited?.[0].session.environment || ((await livePrintsEnabled(siteId)) ? "live" : "test"),
     submissionBody, email, customerName: address.name, itemName: lines.length === 1 ? lines[0].name : "Print order",
     editorFingerprint: editedItems ? JSON.stringify(editedItems.map(editorFingerprint)) : null,
     ...(editedItems ? { editorLines: lines } : {}),
     subtotalCents, shippingCents, taxCents, expiresAt: new Date(Date.now() + 15 * 60000),
-  } });
+  };
+  const quote = edited ? await prisma.$transaction(async tx => {
+    await lockFinishedPrints(tx, siteId, edited);
+    return tx.printCheckout.create({ data });
+  }) : await prisma.printCheckout.create({ data });
   const preview = items[0].previewUrl || items[0].previews?.[0]?.scale_1024;
   return { ...quote, previewUrl: typeof preview === "string" && preview.startsWith("https://") && items.length === 1 ? preview : undefined };
 }
@@ -139,6 +153,12 @@ export async function payPrintQuote(id: string) {
     await tx.$queryRaw`SELECT id FROM "PrintCheckout" WHERE id = ${id} FOR UPDATE`;
     const locked = await tx.printCheckout.findUniqueOrThrow({ where: { id } });
     if (locked.orderId) return locked.orderId;
+    if (edited) {
+      await lockFinishedPrints(tx, siteId, edited);
+      if (edited.some(({ session }) => session.completedAt! > locked.createdAt)) {
+        throw new Error("The print changed. Request a new quote.");
+      }
+    }
     const productIds = new Map<string, string>();
     for (const line of [...lines].sort((a, b) => a.offerId.localeCompare(b.offerId))) {
       if (productIds.has(line.offerId)) continue;

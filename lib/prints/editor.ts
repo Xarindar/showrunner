@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { assignedOffer, configureProduct } from "./configure";
 import { retailCents } from "./pricing";
@@ -67,21 +68,61 @@ export async function openPrintEditor(siteId: string, artworkId: string, offerId
     siteId, artworkId, offerId, environment, providerItemId: configured.configuredProductId, providerProductId: configured.productId,
     returnUrl: new URL(returnPath, origin).href, returnTokenHash: hash(token), expiresAt: new Date(Date.now() + 24 * hour),
   } });
+  return printEditLink(session, callbackOrigin, token, false);
+}
+
+async function printEditLink(session: { id: string; siteId: string; providerItemId: string; environment: string }, callbackOrigin: string, token: string, reopen: boolean) {
   const callback = new URL("/api/prints/editor-return", callbackOrigin);
   callback.searchParams.set("session", session.id);
   callback.searchParams.set("token", token);
-  const edit = await whccRequest(siteId, configPath + "/" + configuredId + "/edit-link", {
+  if (reopen) callback.searchParams.set("cart", "1");
+  const edit = await whccRequest(session.siteId, "commerce/configured-products/" + encodeURIComponent(session.providerItemId) + "/edit-link", {
     redirects: {
-      complete: { text: "Add to cart", url: callback.href + "&item=%EDITOR_ID%" },
-      cancel: { text: "Back to Jazzr", url: callback.href + "&cancel=1" },
+      complete: { text: reopen ? "Save to cart" : "Add to cart", url: callback.href + "&item=%EDITOR_ID%" },
+      cancel: { text: reopen ? "Back to cart" : "Back to Jazzr", url: callback.href + "&cancel=1" },
     },
     settings: { hidePricing: true, disableUploads: true, productSwitcher: false, sizeSelector: true,
       quantitySelector: false, multiProduct: false, addToProject: false, wallArrangement: false },
   });
   const url = new URL(edit.actions.edit.url);
-  const host = environment === "live" ? "https://editor.dragdrop.design" : "https://editor-stage.dragdrop.design";
+  const host = session.environment === "live" ? "https://editor.dragdrop.design" : "https://editor-stage.dragdrop.design";
   if (url.origin !== host || url.username || url.password) throw new Error("Unrecognized print editor.");
   return url.href;
+}
+
+async function orderedPrints(db: Pick<Prisma.TransactionClient, "printCheckout">, siteId: string, designs: string[]) {
+  if (!designs.length) return new Set<string>();
+  const orders = await db.printCheckout.findMany({
+    where: {
+      siteId, orderId: { not: null },
+      AND: [
+        { OR: [{ offerId: { startsWith: "cart." } }, { offerId: { startsWith: "editor." } }] },
+        { OR: designs.map(id => ({ offerId: { contains: id } })) },
+      ],
+    },
+    select: { offerId: true },
+  });
+  return new Set(orders.flatMap(({ offerId }) => offerId.split(".")[1].split(",")));
+}
+
+export async function reopenPrintEditor(siteId: string, design: string, origin: string) {
+  const callbackOrigin = editorCallbackOrigin();
+  if (!callbackOrigin) return null;
+  const item = await loadPrintEditor(siteId, design);
+  if (!item || new URL(item.session.returnUrl).origin !== origin) return null;
+  const { session } = item;
+  const token = randomBytes(32).toString("hex");
+
+  // Serialize edit handoffs and payment for this design. A failed link request rolls back the cart state.
+  return prisma.$transaction(async tx => {
+    const changed = await tx.printEditorSession.updateMany({
+      where: { id: session.id, siteId, returnTokenHash: session.returnTokenHash, completedAt: session.completedAt, expiresAt: { gt: new Date() } },
+      data: { returnTokenHash: hash(token), completedAt: null },
+    });
+    if (changed.count !== 1) return null;
+    if ((await orderedPrints(tx, siteId, [session.id])).has(session.id)) throw new Error("Payment has already started for this print.");
+    return printEditLink(session, callbackOrigin, token, true);
+  }, { timeout: 20000 });
 }
 
 export async function acceptPrintEditorReturn(params: URLSearchParams) {
@@ -108,18 +149,23 @@ export async function acceptPrintEditorReturn(params: URLSearchParams) {
   if (consumed.count !== 1) return null;
   const url = new URL(session.returnUrl);
   if (!canceled) url.searchParams.set("design", session.id);
+  else if (params.get("cart") === "1") url.searchParams.set("cart", "");
   return url;
 }
 
-export async function finishedPrintEditor(siteId: string, design: string, artworkId?: string) {
+async function loadPrintEditor(siteId: string, design: string, artworkId?: string, finished = false) {
   if (!uuid.safeParse(design).success) return null;
   const session = await prisma.printEditorSession.findFirst({ where: {
-    id: design, siteId, artworkId, completedAt: { not: null }, expiresAt: { gt: new Date() },
+    id: design, siteId, artworkId, completedAt: finished ? { not: null } : undefined, expiresAt: { gt: new Date() },
   } });
   if (!session || session.environment !== await printEditorEnvironment(siteId)) return null;
   const item = await assignedOffer(siteId, session.artworkId, session.offerId);
   if (!item?.offer.dynamic) return null;
   return { ...item, session };
+}
+
+export function finishedPrintEditor(siteId: string, design: string, artworkId?: string) {
+  return loadPrintEditor(siteId, design, artworkId, true);
 }
 
 export function parsePrintCart(value: string) {
@@ -161,12 +207,17 @@ export async function printEditorReview(siteId: string, design: string) {
 }
 
 export async function printEditorCartReview(siteId: string, designs: string[]) {
-  const selections = await Promise.all(designs.map(id => finishedPrintEditor(siteId, id)));
-  const items = selections.flatMap(item => item ? [{ configuredProductId: item.session.providerItemId, quantity: 1 }] : []);
+  const [selections, ordered] = await Promise.all([
+    Promise.all(designs.map(id => loadPrintEditor(siteId, id))),
+    orderedPrints(prisma, siteId, designs),
+  ]);
+  const items = selections.flatMap(item => item?.session.completedAt ? [{ configuredProductId: item.session.providerItemId, quantity: 1 }] : []);
   const basket = items.length ? await whccRequest(siteId, "commerce/submissions/calculate", { items, shipping: {} }) : null;
   return selections.map((item, index) => ({
     design: designs[index],
-    print: item ? reviewEditorItem(item, basket?.items?.find((row: { configuredProductId: string }) => row.configuredProductId === item.session.providerItemId)) : null,
+    editable: Boolean(item) && !ordered.has(designs[index]),
+    editing: item && !item.session.completedAt ? { title: item.art.title } : null,
+    print: item?.session.completedAt ? reviewEditorItem(item, basket?.items?.find((row: { configuredProductId: string }) => row.configuredProductId === item.session.providerItemId)) : null,
   }));
 }
 
