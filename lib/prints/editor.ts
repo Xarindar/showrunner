@@ -48,6 +48,17 @@ export async function openPrintEditor(siteId: string, artworkId: string, offerId
     configuredProducts: [{ productId: item.offer.ref, selections: options.effective, images: [image] }],
   });
   const configured = z.object({ configuredProductId: trim, productId: trim, status: z.enum(["ready", "processing"]) }).parse(built.items?.[0]);
+  const configPath = "commerce/configured-products";
+  const configuredId = encodeURIComponent(configured.configuredProductId);
+  let status: string | undefined = configured.status;
+  // The editor snapshots the artwork when the link is created.
+  for (const delay of [5000, 7000, 10000]) {
+    if (status !== "processing") break;
+    await new Promise(resolve => setTimeout(resolve, delay));
+    const progress = await whccRequest(siteId, configPath + "?ids=" + configuredId);
+    status = progress.items?.find((row: { configuredProductId: string }) => row.configuredProductId === configured.configuredProductId)?.status;
+  }
+  if (status !== "ready") throw new Error("The photo could not be prepared for editing.");
   const token = randomBytes(32).toString("hex");
   await prisma.printEditorSession.deleteMany({ where: { siteId, expiresAt: { lte: new Date() } } });
   const session = await prisma.printEditorSession.create({ data: {
@@ -57,7 +68,7 @@ export async function openPrintEditor(siteId: string, artworkId: string, offerId
   const callback = new URL("/api/prints/editor-return", callbackOrigin);
   callback.searchParams.set("session", session.id);
   callback.searchParams.set("token", token);
-  const edit = await whccRequest(siteId, "commerce/configured-products/" + encodeURIComponent(configured.configuredProductId) + "/edit-link", {
+  const edit = await whccRequest(siteId, configPath + "/" + configuredId + "/edit-link", {
     redirects: {
       complete: { text: "Add to cart", url: callback.href + "&item=%EDITOR_ID%" },
       cancel: { text: "Back to Jazzr", url: callback.href + "&cancel=1" },

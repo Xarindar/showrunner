@@ -264,7 +264,14 @@ export function PrintWizard({ photos, configureProduct, renderProduct, openEdito
   const [productId, setProductId] = useState('photo-print');
   const [kind, setKind] = useState(allowances.length ? 'included' : 'extra');
   const [previewView, setPreviewView] = useState('room');
-  const [openingEditor, setOpeningEditor] = useState(null);
+  const [openingEditor, setOpeningEditor] = useState(false);
+  useEffect(() => {
+    function restorePicker(event) {
+      if (event.persisted) setOpeningEditor(false);
+    }
+    window.addEventListener('pageshow', restorePicker);
+    return () => window.removeEventListener('pageshow', restorePicker);
+  }, []);
   const [editorError, setEditorError] = useState(false);
   const heading = useRef(null);
   const comparisonDialog = useRef(null);
@@ -523,21 +530,28 @@ export function PrintWizard({ photos, configureProduct, renderProduct, openEdito
     setProductId(id); setOptionId(first?.id || null);
     setKind(allowances.some(row => row.optionId === first?.id && row.remaining > 0) ? 'included' : 'extra');
   }
-  async function launchEditor(item, offer) {
-    setOpeningEditor(item.id);
+  async function launchEditor(offer) {
+    setOpeningEditor(true);
     setEditorError(false);
     try {
       await openEditor(photo.id, offer.id);
     } catch {
       setEditorError(true);
-    } finally {
-      setOpeningEditor(null);
+      setOpeningEditor(false);
+      go('products');
     }
   }
   function add() {
     if (onAdd?.(photo.id, option.id, kind) !== false) go('review');
   }
   const title = step === 'photos' ? 'Choose your photograph.' : step === 'products' ? 'Choose a print type.' : step === 'frames' ? 'Choose a frame.' : step === 'configure' ? product.name : 'Make sure it feels right.';
+  if (openingEditor) return <section className="print-wizard print-wizard__opening" aria-label="Jazzr Photography">
+    <div role="status">
+      <span className="print-wizard__opening-spinner" aria-hidden="true" />
+      <h2 tabIndex={-1} ref={element => element?.focus()}>Loading your photo editor…</h2>
+      <p>Jazzr Photography</p>
+    </div>
+  </section>;
   return <section className="print-wizard" aria-label="Print Shop">
     <header className="print-wizard__topbar"><span className="print-wizard__brand">Print Shop</span>
     <nav className="print-wizard__steps" aria-label="Print steps">
@@ -561,11 +575,11 @@ export function PrintWizard({ photos, configureProduct, renderProduct, openEdito
       const thumb = thumbnails[item.id.replace(/^whcc-/, '')];
       const dynamicOffer = offered.find(choice => choice.dynamic);
       const hosted = !privateGallery && openEditor && dynamicOffer && offered.every(choice => choice.dynamic);
-      return <button key={item.id} type="button" disabled={Boolean(openingEditor)}
+      return <button key={item.id} type="button"
         onPointerEnter={hosted ? undefined : () => preloadCard(dynamicOffer)} onFocus={hosted ? undefined : () => preloadCard(dynamicOffer)}
-        onClick={hosted ? () => launchEditor(item, dynamicOffer) : () => chooseProduct(item.id)}>
+        onClick={hosted ? () => launchEditor(dynamicOffer) : () => chooseProduct(item.id)}>
         <img src={thumb?.src || thumb || photo.imageUrl} alt="" />
-        <strong>{item.name}</strong><span>{openingEditor === item.id ? 'Opening editor…' : hosted ? 'Customize print' : dynamicOffer ? 'Choose options' : 'From ' + printMoney(Math.min(...offered.map(choice => choice.priceCents)))}</span>
+        <strong>{item.name}</strong><span>{hosted ? 'Customize print' : dynamicOffer ? 'Choose options' : 'From ' + printMoney(Math.min(...offered.map(choice => choice.priceCents)))}</span>
       </button>;
     })}</div>}
     {step === 'products' && editorError && <p className="print-wizard__feedback" role="alert">The print editor couldn’t open. Choose your print to try again.</p>}
