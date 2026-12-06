@@ -264,10 +264,10 @@ export function PrintWizard({ photos, configureProduct, renderProduct, openEdito
   const [productId, setProductId] = useState('photo-print');
   const [kind, setKind] = useState(allowances.length ? 'included' : 'extra');
   const [previewView, setPreviewView] = useState('room');
-  const [openingEditor, setOpeningEditor] = useState(false);
+  const [openingEditor, setOpeningEditor] = useState(null);
   useEffect(() => {
     function restorePicker(event) {
-      if (event.persisted) setOpeningEditor(false);
+      if (event.persisted) setOpeningEditor(null);
     }
     window.addEventListener('pageshow', restorePicker);
     return () => window.removeEventListener('pageshow', restorePicker);
@@ -530,14 +530,14 @@ export function PrintWizard({ photos, configureProduct, renderProduct, openEdito
     setProductId(id); setOptionId(first?.id || null);
     setKind(allowances.some(row => row.optionId === first?.id && row.remaining > 0) ? 'included' : 'extra');
   }
-  async function launchEditor(offer) {
-    setOpeningEditor(true);
+  async function launchEditor(offer, name) {
+    setOpeningEditor(name);
     setEditorError(false);
     try {
       await openEditor(photo.id, offer.id);
     } catch {
       setEditorError(true);
-      setOpeningEditor(false);
+      setOpeningEditor(null);
       go('products');
     }
   }
@@ -545,11 +545,20 @@ export function PrintWizard({ photos, configureProduct, renderProduct, openEdito
     if (onAdd?.(photo.id, option.id, kind) !== false) go('review');
   }
   const title = step === 'photos' ? 'Choose your photograph.' : step === 'products' ? 'Choose a print type.' : step === 'frames' ? 'Choose a frame.' : step === 'configure' ? product.name : 'Make sure it feels right.';
-  if (openingEditor) return <section className="print-wizard print-wizard__opening" aria-label="Jazzr Photography">
-    <div role="status">
-      <span className="print-wizard__opening-spinner" aria-hidden="true" />
-      <h2 tabIndex={-1} ref={element => element?.focus()}>Loading your photo editor…</h2>
-      <p>Jazzr Photography</p>
+  if (openingEditor && photo) return <section className="print-wizard print-wizard__opening" aria-label="Photo editor">
+    <header className="print-wizard__topbar"><span className="print-wizard__brand">Jazzr Photography</span>
+      <span className="print-wizard__exit">{openingEditor}</span></header>
+    <div className="print-wizard__opening-workspace">
+      <div className="print-wizard__opening-status" role="status">
+        <h2 tabIndex={-1} ref={element => element?.focus()}>Loading your photo editor…</h2>
+        <p>{photo.title}</p>
+      </div>
+      <figure className="print-wizard__opening-preview">
+        <img src={photo.imageUrl} alt={photo.alt || photo.title} referrerPolicy="no-referrer" />
+      </figure>
+      <div className="print-wizard__opening-options" aria-hidden="true">
+        <span /><span /><span />
+      </div>
     </div>
   </section>;
   return <section className="print-wizard" aria-label="Print Shop">
@@ -577,7 +586,7 @@ export function PrintWizard({ photos, configureProduct, renderProduct, openEdito
       const hosted = !privateGallery && openEditor && dynamicOffer && offered.every(choice => choice.dynamic);
       return <button key={item.id} type="button"
         onPointerEnter={hosted ? undefined : () => preloadCard(dynamicOffer)} onFocus={hosted ? undefined : () => preloadCard(dynamicOffer)}
-        onClick={hosted ? () => launchEditor(dynamicOffer) : () => chooseProduct(item.id)}>
+        onClick={hosted ? () => launchEditor(dynamicOffer, item.name) : () => chooseProduct(item.id)}>
         <img src={thumb?.src || thumb || photo.imageUrl} alt="" />
         <strong>{item.name}</strong><span>{hosted ? 'Customize print' : dynamicOffer ? 'Choose options' : 'From ' + printMoney(Math.min(...offered.map(choice => choice.priceCents)))}</span>
       </button>;
