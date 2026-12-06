@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -18,7 +19,7 @@ function load<T>(file: string, mocks: Record<string, unknown>, globals: Record<s
   return exports as T;
 }
 
-test("booking rate limits admit at most six concurrent submissions per site and identity", {
+test("booking rate limits admit at most 30 concurrent submissions per site and identity", {
   skip: !process.env.BOOKING_TEST_DATABASE_URL
 }, async () => {
   const url = new URL(process.env.BOOKING_TEST_DATABASE_URL!);
@@ -36,20 +37,57 @@ test("booking rate limits admit at most six concurrent submissions per site and 
       "@/lib/prisma": { prisma },
       "@/lib/site": {}
     });
-    const submit = (siteId = siteA, identifier = "synthetic-a") => publicRateLimitForSite(siteId, "booking", { identifier, limit: 6 });
-    const admitted = async (siteId?: string, identifier?: string) => (await Promise.all(
-      Array.from({ length: 24 }, () => submit(siteId, identifier))
-    )).filter((result) => !result).length;
-    assert.equal(await admitted(), 6);
+    const bookingIdentity = new AsyncLocalStorage<string>();
+    class RequestError extends Error {
+      constructor(message: string, public status: number) { super(message); }
+    }
+    const { POST } = load<typeof import("../app/api/public/v1/bookings/route")>("app/api/public/v1/bookings/route.ts", {
+      "@/lib/api/bounded-body": { readBoundedText: (request: Request) => request.text() },
+      "@/lib/embed/gateway": {
+        EmbedRequestError: RequestError,
+        embedError: (error: RequestError) => new Response(error.message, { status: error.status }),
+        authorizeEmbedRequest: async (request: Request, { rateLimit }: { rateLimit: { bucket: string; limit: number; windowMinutes: number } }) => {
+          const siteId = request.headers.get("site")!;
+          const limited = await publicRateLimitForSite(siteId, `embed:${rateLimit.bucket}:fixture`, {
+            ...rateLimit,
+            identifier: request.headers.get("identity")!
+          });
+          if (limited) throw new RequestError(limited, 429);
+          return { siteId };
+        }
+      },
+      "@/lib/embed/public-scheduling": {
+        hasPublicSchedulingBookingHoneypot: () => false,
+        createPublicSchedulingBooking: () => { throw new RequestError("Synthetic booking validation error", 400); }
+      },
+      "@/lib/public-rate-limit": {
+        publicRateLimitForSite: (siteId: string, scope: string, options: { limit: number; windowMinutes: number }) =>
+          publicRateLimitForSite(siteId, scope, { ...options, identifier: bookingIdentity.getStore()! })
+      }
+    });
+    const submit = (siteId = siteA, identity = "synthetic-a") => bookingIdentity.run(identity, () => {
+      const url = "https://booking.example.test/api/public/v1/bookings";
+      const request = Object.assign(new Request(url, {
+        method: "POST",
+        headers: { site: siteId, identity },
+        body: "{}"
+      }), { nextUrl: new URL(url) });
+      return POST(request as Parameters<typeof POST>[0]);
+    });
+    const admitted = async (siteId?: string, identity?: string) => {
+      const responses = await Promise.all(Array.from({ length: 32 }, () => submit(siteId, identity)));
+      assert(responses.every(({ status }) => status === 400 || status === 429));
+      return responses.filter(({ status }) => status === 400).length;
+    };
+    assert.equal(await admitted(), 30);
     assert.equal(await admitted(), 0);
-    assert.equal(await admitted(siteB), 6);
-    assert.equal(await admitted(siteA, "synthetic-b"), 6);
+    assert.equal(await admitted(siteB), 30);
+    assert.equal(await admitted(siteA, "synthetic-b"), 30);
     await prisma.publicRateLimit.updateMany({
       where: { siteId: siteA, identifier: "synthetic-a" },
-      data: { count: 2, windowStart: new Date(Date.now() - 601_000) }
+      data: { windowStart: new Date(Date.now() - 601_000) }
     });
-    assert.equal(await admitted(), 6);
-    assert.equal(await prisma.publicRateLimit.count({ where: { siteId: { in: [siteA, siteB] }, count: 6 } }), 3);
+    assert.equal(await admitted(), 30);
   } finally {
     await prisma.tenant.deleteMany({ where: { id: tenantId } });
     await prisma.$disconnect();

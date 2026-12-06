@@ -6,6 +6,8 @@ import { publicRateLimitForSite } from "@/lib/public-rate-limit";
 
 export const dynamic = "force-dynamic";
 
+const bookingRateLimit = { limit: 30, windowMinutes: 10 };
+
 export async function OPTIONS(request: NextRequest) {
   return handleEmbedPreflight(request);
 }
@@ -16,7 +18,7 @@ export async function POST(request: NextRequest) {
     context = await authorizeEmbedRequest(request, {
       scope: "scheduling:write",
       requireModuleId: "scheduling",
-      rateLimit: { limit: 20, windowMinutes: 10 }
+      rateLimit: { bucket: "booking", ...bookingRateLimit }
     });
 
     let body: unknown;
@@ -31,10 +33,7 @@ export async function POST(request: NextRequest) {
       return embedJson({ ok: true, booking: null }, context, { status: 201 });
     }
 
-    const limited = await publicRateLimitForSite(context.siteId, "booking_submission", {
-      limit: 6,
-      windowMinutes: 10
-    });
+    const limited = await publicRateLimitForSite(context.siteId, "booking_submission", bookingRateLimit);
     if (limited) throw new EmbedRequestError(limited, 429);
 
     const searchParams = Object.fromEntries(request.nextUrl.searchParams.entries());
