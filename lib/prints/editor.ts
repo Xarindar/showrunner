@@ -31,12 +31,14 @@ export async function printEditorEnvironment(siteId: string) {
 }
 
 export async function openPrintEditor(siteId: string, artworkId: string, offerId: string, origin: string, returnPath: string) {
-  if (!["/prints", "/jazz/prints"].includes(returnPath)) return null;
-  const environment = await printEditorEnvironment(siteId);
+  if (!["/prints", "/jazz/prints"].includes(returnPath) || !uuid.safeParse(offerId).success) return null;
   const callbackOrigin = editorCallbackOrigin();
-  if (!environment || !callbackOrigin || !uuid.safeParse(offerId).success) return null;
-  const item = await assignedOffer(siteId, artworkId, offerId);
-  if (!item?.offer.dynamic) return null;
+  if (!callbackOrigin) return null;
+  const [environment, item] = await Promise.all([
+    printEditorEnvironment(siteId),
+    assignedOffer(siteId, artworkId, offerId),
+  ]);
+  if (!environment || !item?.offer.dynamic) return null;
   const options = await configureProduct(siteId, item.offer, item.markupBps, item.offer.selections);
   if (!options.ready) return null;
   const sample = localPrintImageUrl(item.art.mediaAssetId);
@@ -52,7 +54,7 @@ export async function openPrintEditor(siteId: string, artworkId: string, offerId
   const configuredId = encodeURIComponent(configured.configuredProductId);
   let status: string | undefined = configured.status;
   // The editor snapshots the artwork when the link is created.
-  for (const delay of [5000, 7000, 10000]) {
+  for (const delay of [2500, 3000, 4000, 5000, 7500]) {
     if (status !== "processing") break;
     await new Promise(resolve => setTimeout(resolve, delay));
     const progress = await whccRequest(siteId, configPath + "?ids=" + configuredId);
