@@ -125,11 +125,17 @@
 .print-mockup__proof-surface[data-paper-effect='Photo Rag Matte Baryta'] { --paper-tone: sepia(.035) contrast(1.04); --paper-reflection: linear-gradient(132deg, #fff5e515, transparent 45%); }
 .print-mockup__proof-surface[data-paper-effect='Photo Rag Metallic'] { --paper-tone: saturate(1.13) contrast(1.09); --paper-reflection: linear-gradient(128deg, transparent 23%, #f8f5ff42 44%, #e4f3ff1a 51%, transparent 68%); }
 
-.print-wizard__types { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 24px; }
-.print-wizard__types button { display: grid; gap: 6px; background: none; border: 0; color: inherit; text-align: start; padding: 0 0 12px; cursor: pointer; font: inherit; }
+.print-wizard__types { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 280px)); gap: 24px; align-items: start; }
+.print-wizard__types button { display: grid; gap: 6px; background: none; border: 0; color: inherit; text-align: start; padding: 0 0 12px; cursor: pointer; font: inherit; min-width: 0; }
 .print-wizard__types img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: #f4f3f0; margin-bottom: 6px; }
 .print-wizard__types strong { font-size: 20px; }
 .print-wizard__types button:hover strong { text-decoration: underline; }
+.print-wizard__opening { display: grid; min-height: 100svh; padding: 24px 0; place-items: center; text-align: center; }
+.print-wizard__opening h2 { margin: 20px 0 8px; font: 400 clamp(28px, 5vw, 44px)/1.15 var(--print-display, inherit); outline: none; }
+.print-wizard__opening p { margin: 0; color: var(--print-muted, #58625c); font-size: 15px; }
+.print-wizard__opening-spinner { display: inline-block; width: 28px; height: 28px; border: 2px solid var(--print-line, #d7dcd9); border-top-color: currentColor; border-radius: 50%; animation: print-editor-spin 900ms linear infinite; }
+@keyframes print-editor-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .print-wizard__opening-spinner { animation: none; } }
 .print-mockup--framed { display: grid; place-items: center; aspect-ratio: 1; container-type: inline-size; background: #f4f3f0; }
 .print-mockup__rim { box-sizing: content-box; border: 2.4cqw solid transparent; border-image-repeat: stretch; }
 .print-mockup__rim img { display: block; width: 100%; height: 100%; object-fit: contain; background: white; }

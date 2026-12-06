@@ -30,7 +30,10 @@ try {
   async function selectPrint(index = 0) {
     await photos.nth(index).click();
     await page.locator('.print-wizard__types button').filter({ hasText: /^Photo Print/ }).click();
+    await page.getByRole('heading', { name: 'Loading your photo editor…' }).waitFor();
     await page.getByRole('button', { name: 'Add to cart', exact: true }).waitFor({ timeout: 60000 });
+    await page.waitForFunction(() => Array.from(document.images).some(image =>
+      image.alt === 'move artwork' && image.complete && image.naturalWidth > 0), undefined, { timeout: 15000 });
   }
   await selectPrint();
   const sizeControl = page.getByRole('button', { name: /^Change Size/ }).first();
