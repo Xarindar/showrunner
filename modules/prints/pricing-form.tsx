@@ -4,6 +4,7 @@ import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
 import { Notification } from "@/components/ui/notifications";
+import { formatMoney } from "@/lib/format";
 import { retryPrintHandoff, savePrintPricing } from "./pricing-actions";
 import styles from "./prints.module.css";
 
@@ -13,11 +14,13 @@ type Detail = {
   configuration?: { fields: { field: string; name: string; values?: { id: string; name: string; enabled?: boolean }[] }[] };
 };
 
-export function PrintPricingForm({ revision, markup, detail, fixedCents = null }: {
+export function PrintPricingForm({ revision, markup, detail, fixedCents = null, costCents = null, costIsSaved = false }: {
   revision: number;
   markup: number | null;
   detail?: Detail;
   fixedCents?: number | null;
+  costCents?: number | null;
+  costIsSaved?: boolean;
 }) {
   const [state, action, pending] = useActionState(savePrintPricing, {});
   return (
@@ -32,7 +35,8 @@ export function PrintPricingForm({ revision, markup, detail, fixedCents = null }
               <input type="hidden" name="intent" value="dynamic" />
               <input type="hidden" name="revision" value={revision} />
               <input type="hidden" name="ref" value={detail.ref} />
-              <Field label="Fixed product price (USD)" hint="Applies to every configuration. Leave blank to use WHCC cost plus the default markup.">
+              <p>{costIsSaved ? "Last saved lab cost" : "Default lab cost"} {costCents === null ? "unavailable" : formatMoney(costCents)}</p>
+              <Field label="Fixed product price (USD)" hint="Applies to every configuration. Leave blank to use lab cost plus the default markup.">
                 <Input type="number" name="importPrice" min="0.01" max="10000" step=".01" defaultValue={fixedCents === null ? "" : fixedCents / 100} />
               </Field>
               <div className="module-modal-actions">

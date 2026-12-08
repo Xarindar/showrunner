@@ -1,5 +1,4 @@
 "use client";
-import Link from "next/link";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -47,7 +46,6 @@ export function WhccPanel({ connection, liveRevision, fixtures }: { liveRevision
     {liveState.message && <Notification eventKey={liveState}>{liveState.message}</Notification>}
     {environment && <ConnectWizard open config={wizard} defaultUseForCheckout={false} onClose={() => setEnvironment(null)} />}
     {fixtures && <Button variant="secondary" onClick={() => setOpen(true)}>Local test fixtures</Button>}
-    <Link href="/admin/modules/products?view=whcc">Manage print products and pricing</Link>
     <Modal open={open} onClose={() => setOpen(false)} title={connection ? "Replace WHCC test connection" : "Connect WHCC"} className={styles.dialog}>
       <form ref={form} action={action} className={styles.form}>
         <input type="hidden" name="revision" value={connection?.revision || 0} />

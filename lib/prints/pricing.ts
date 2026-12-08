@@ -11,14 +11,33 @@ export const offerSchema = z.object({
 export const studioOffers = z.array(offerSchema);
 export type StudioOffer = z.infer<typeof offerSchema>;
 
+export function artworkOffer(offer: StudioOffer, retailOverrideCents: number | null | undefined): StudioOffer {
+  return retailOverrideCents === undefined ? offer : { ...offer, fixedCents: retailOverrideCents };
+}
+
 export function retailCents(offer: Pick<StudioOffer, "fixedCents" | "costCents">, markupBps: number | null) {
   if (offer.fixedCents !== null) return offer.fixedCents;
   if (offer.costCents === null || markupBps === null) return null;
   const price = Math.round(offer.costCents * (10000 + markupBps) / 10000);
   return price > 0 && price <= 1000000 ? price : null;
 }
+
+export function configuredPrintPrice(offer: StudioOffer, costCents: number | null, markupBps: number | null) {
+  if (!offer.dynamic || offer.fixedCents === null) {
+    return { priceCents: retailCents({ fixedCents: offer.fixedCents, costCents }, markupBps), upgradeCents: 0 };
+  }
+  if (offer.costCents === null || costCents === null) return { priceCents: null, upgradeCents: 0 };
+  const upgradeCents = Math.max(0, costCents - offer.costCents);
+  const total = offer.fixedCents + upgradeCents;
+  return { priceCents: total <= 1000000 ? total : null, upgradeCents };
+}
 export function publishedOption(offer: StudioOffer, markupBps: number | null) {
+  if (offer.dynamic && offer.fixedCents !== null && offer.costCents === null) return null;
   const priceCents = retailCents(offer, markupBps);
   if (priceCents === null) return null;
-  return { id: offer.id, product: "whcc-" + offer.ref, productName: offer.name, ...(offer.dynamic ? { dynamic: true as const } : {}), size: offer.size, finish: offer.finish, priceCents };
+  return { ...catalogPrintOption(offer), priceCents };
+}
+
+export function catalogPrintOption(offer: StudioOffer) {
+  return { id: offer.id, product: "whcc-" + offer.ref, productName: offer.name, ...(offer.dynamic ? { dynamic: true as const } : {}), size: offer.size, finish: offer.finish };
 }

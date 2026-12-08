@@ -1,10 +1,11 @@
 import { ResponsiveTableFrame } from "@/components/ui/responsive-table";
 import { tablePageSize } from "@/lib/admin-table-pagination";
 import { Notification } from "@/components/ui/notifications";
+import { redirect } from "next/navigation";
 import NextImage from "next/image";
 import { MediaDriver, MediaVariantType, Prisma, ProductStatus, ProductType } from "@prisma/client";
 import { Camera, ImageIcon, PackagePlus } from "lucide-react";
-import { hasAdminPermission, requireAdmin } from "@/lib/auth";
+import { requireAdmin } from "@/lib/auth";
 import { enumLabel, formatMoney } from "@/lib/format";
 import { isMediaUploadDriverConfigured, mediaAssetDisplayUrl } from "@/lib/media";
 import { prisma } from "@/lib/prisma";
@@ -19,7 +20,8 @@ import { Button, ButtonLink, Pagination, TableFilterBar, type TableFilterSelect 
 import { CatalogCreateMenu } from "./catalog-create-menu";
 import { ActivateConfirmButton } from "./activate-confirm";
 import { PackageProductFields } from "./package-product-fields";
-import { WhccProductsView, type WhccProductParams } from "./whcc-products-view";
+import type { WhccProductParams } from "./whcc-products-view";
+import { PrintArtworkPage } from "@/modules/prints/artwork-page";
 
 export const dynamic = "force-dynamic";
 
@@ -80,16 +82,20 @@ function productMediaUrl(product: {
 }
 
 export default async function ProductsPage({ searchParams }: ProductsPageProps) {
-  const actor = await requireAdmin("products:manage");
+  await requireAdmin("products:manage");
   const [params, settings] = await Promise.all([searchParams, getSiteSettings()]);
   const printsOnly = localPrintFixturesEnabled() || Boolean(await prisma.siteDomain.findFirst({
     where: { siteId: settings.siteId, hostname: "admin.jazzrphotography.com" },
     select: { id: true }
   }));
-  if (printsOnly || params.view === "whcc") {
-    return <WhccProductsView siteId={settings.siteId} params={params} printsOnly={printsOnly}
-      canManageConnection={hasAdminPermission(actor, "settings:update")} />;
+  if (params.view === "whcc" || (printsOnly && params.ref)) {
+    const query = new URLSearchParams();
+    for (const key of ["ref", "q", "status", "page", "pageSize"] as const) {
+      if (typeof params[key] === "string" && params[key]) query.set(key, params[key]);
+    }
+    redirect(`/admin/modules/settings/whcc${query.size ? "?" + query : ""}`);
   }
+  if (printsOnly) return <PrintArtworkPage productModule />;
   const pageSize = tablePageSize(params.pageSize);
   const page = Math.max(1, Number(params.page || 1) || 1);
   const statusFilter = normalizeStatusFilter(params.status);
@@ -231,7 +237,6 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
         <div>
           <h1>Products</h1>
         </div>
-        <ButtonLink href="/admin/modules/products?view=whcc" prefetch={false} variant="secondary">WHCC print products</ButtonLink>
       </header>
 
       {savedMessage ? <Notification tone="success" queryKey="saved">{savedMessage}</Notification> : null}

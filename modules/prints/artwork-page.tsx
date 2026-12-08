@@ -1,0 +1,50 @@
+import { hasAdminPermission, requireAdmin } from "@/lib/auth";
+import { notFound } from "next/navigation";
+import { getSiteSettings } from "@/lib/site";
+import { prisma } from "@/lib/prisma";
+import { artworkSourceWhere } from "@/lib/prints/store";
+import { catalogPrintOption, studioOffers } from "@/lib/prints/pricing";
+import { printOptionsSchema } from "@/lib/prints/validation";
+import { ArtworkEditor } from "@/modules/prints/artwork-editor";
+import { ArtworkForm } from "@/modules/prints/artwork-form";
+
+export async function PrintArtworkPage({ productModule = false }: { productModule?: boolean }) {
+  await requireAdmin(productModule ? "products:manage" : "content:manage");
+  const { siteId } = await getSiteSettings();
+  const [asset, rows, categories] = await Promise.all([
+    prisma.mediaAsset.findFirst({ where: artworkSourceWhere(siteId), select: { id: true } }),
+    prisma.printArtwork.findMany({ where: { siteId }, orderBy: [{ sortOrder: "asc" }, { title: "asc" }, { id: "asc" }] }),
+    prisma.printCategory.findMany({ where: { siteId }, orderBy: { nameKey: "asc" }, select: { id: true, name: true } }),
+  ]);
+  const offers = rows.map(({ id, mediaAssetId, title, sortOrder, published, revision, categoryId, options }) =>
+    ({ id, mediaAssetId, title, sortOrder, published, revision, categoryId, options: printOptionsSchema.parse(options) }));
+  return <div className="stack products-workspace service-workspace">
+    <header className="page-header"><h1>{productModule ? "Products" : "Prints"}</h1></header>
+    <div className="admin-index-panel">
+      <ArtworkEditor offers={offers} hasPhotos={Boolean(asset)} categories={categories} productModule={productModule} />
+    </div>
+  </div>;
+}
+
+export async function PrintArtworkEditPage({ photoId, productModule = false }: { photoId: string; productModule?: boolean }) {
+  const actor = await requireAdmin(productModule ? "products:manage" : "content:manage");
+  const { siteId } = await getSiteSettings();
+  const [row, categories, pricing] = await Promise.all([
+    photoId === "new" ? null : prisma.printArtwork.findFirst({ where: { siteId, id: photoId } }),
+    prisma.printCategory.findMany({ where: { siteId }, orderBy: { nameKey: "asc" }, select: { id: true, name: true } }),
+    prisma.printPricing.findUnique({ where: { siteId } }),
+  ]);
+  if (photoId !== "new" && !row) notFound();
+  const assets = await prisma.mediaAsset.findMany({
+    where: row ? { siteId, id: row.mediaAssetId } : { ...artworkSourceWhere(siteId), printArtworks: { none: { siteId } } },
+    select: { id: true, alt: true, filename: true },
+    orderBy: { createdAt: "desc" },
+  });
+  const markup = pricing?.markupBps ?? null;
+  const catalog = studioOffers.parse(pricing?.offers ?? []).map(offer => ({
+    option: catalogPrintOption(offer), costCents: offer.costCents, fixedCents: offer.fixedCents
+  }));
+  return <ArtworkForm key={photoId} offer={row ? { ...row, options: printOptionsSchema.parse(row.options) } : undefined}
+    assets={assets} categories={categories} catalog={catalog} markup={markup} productModule={productModule}
+    canManageSettings={hasAdminPermission(actor, "settings:update")} />;
+}

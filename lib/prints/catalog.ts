@@ -41,6 +41,11 @@ export async function productCost(siteId: string, ref: string, selections: Recor
   return Math.round(result.price.unit.value * 100);
 }
 
+export async function defaultProductCost(siteId: string, ref: string) {
+  const state = await exploreOptions(siteId, ref, {});
+  return state.price?.unit.currency === "USD" ? Math.round(state.price.unit.value * 100) : null;
+}
+
 // Each size is explored separately because WHCC can change the available finishes for that size.
 export async function importProductVariants(siteId: string, ref: string, finishField: string) {
   const detail = await productDetail(siteId, ref);

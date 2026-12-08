@@ -1,42 +1,108 @@
 "use server";
 import { randomBytes } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { after } from "next/server";
+import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/auth";
 import { recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { getSiteSettings } from "@/lib/site";
 import { printOptionsSchema } from "@/lib/prints/validation";
-import { artworkSourceWhere, storePrintOptions } from "@/lib/prints/store";
+import { artworkSourceWhere } from "@/lib/prints/store";
+import { artworkOffer, publishedOption, studioOffers } from "@/lib/prints/pricing";
 import { encryptWhccKey, localPrintFixturesEnabled, validateWhccTestKey } from "@/lib/prints/whcc";
 
 export type PrintActionState = { error?: string; message?: string; revision?: number; id?: string };
 
+export async function createPrintCategory(_state: PrintActionState, form: FormData): Promise<PrintActionState> {
+  await requireAdmin("content:manage");
+  const { siteId } = await getSiteSettings();
+  const name = String(form.get("name") || "").trim().replace(/\s+/g, " ");
+  if (!name || name.length > 80) return { error: "Enter a category name of 80 characters or fewer." };
+  try {
+    await prisma.printCategory.create({ data: { siteId, name, nameKey: name.normalize("NFKC").toLowerCase() } });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return { error: "A print category with that name already exists." };
+    }
+    return { error: "Could not create the print category. Try again." };
+  }
+  revalidatePath("/admin/modules/content/prints");
+  revalidatePath("/admin/modules/products");
+  return { message: "Print category created." };
+}
+
 export async function saveArtwork(_state: PrintActionState, form: FormData): Promise<PrintActionState> {
   const actor = await requireAdmin("content:manage");
+  return persistArtwork(actor, form);
+}
+
+export async function saveProductArtwork(_state: PrintActionState, form: FormData): Promise<PrintActionState> {
+  const actor = await requireAdmin("products:manage");
+  form.delete("sortOrder");
+  return persistArtwork(actor, form);
+}
+
+async function persistArtwork(actor: Awaited<ReturnType<typeof requireAdmin>>, form: FormData): Promise<PrintActionState> {
   const { siteId } = await getSiteSettings();
   const id = String(form.get("id") || "");
   const revision = Number(form.get("revision"));
   const failure = (error: string): PrintActionState => ({ error, id, revision: Number.isSafeInteger(revision) ? revision : 0 });
   const mediaAssetId = String(form.get("mediaAssetId") || "");
+  const categoryId = String(form.get("categoryId") || "") || null;
+  if (categoryId && !await prisma.printCategory.findUnique({ where: { siteId_id: { siteId, id: categoryId } } })) {
+    return failure("Choose a category from this print shop.");
+  }
   const title = String(form.get("title") || "").trim();
   if (!title || title.length > 160) return failure("Enter an artwork title of 160 characters or fewer.");
-  const sortOrder = Number(form.get("sortOrder") || 0);
-  if (!Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 99999) return failure("Choose a position from 0 to 99999.");
-  let options;
-  try { options = printOptionsSchema.parse(JSON.parse(String(form.get("options") || ""))); }
-  catch { return failure("Choose unique sizes and finishes, each with a retail price above zero."); }
-  const catalog = await storePrintOptions(siteId);
-  const previous = id ? await prisma.printArtwork.findFirst({ where: { id, siteId }, select: { options: true, published: true } }) : null;
+  const sortOrder = form.has("sortOrder") ? Number(form.get("sortOrder")) : undefined;
+  if (sortOrder !== undefined && (!Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 99999)) return failure("Choose a position from 0 to 99999.");
+  const selectionSchema = z.array(z.object({
+    id: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/),
+    mode: z.enum(["at-cost", "markup", "fixed"]).optional(),
+    fixedPrice: z.string().optional()
+  })).min(1);
+  let selections: z.infer<typeof selectionSchema>;
+  try {
+    selections = selectionSchema.parse(JSON.parse(String(form.get("selections") ?? "")));
+  } catch { return failure("Choose at least one print format."); }
+  if (selections.some(({ mode, fixedPrice }) => mode === "fixed" && (!fixedPrice
+    || !/^\d{1,5}(\.\d{1,2})?$/.test(fixedPrice) || Number(fixedPrice) <= 0 || Number(fixedPrice) > 10000))) {
+    return failure("Enter a fixed price between $0.01 and $10,000 for each format using Fixed price.");
+  }
+  const [pricing, previous] = await Promise.all([
+    prisma.printPricing.findUnique({ where: { siteId } }),
+    id ? prisma.printArtwork.findFirst({ where: { id, siteId }, select: { options: true, published: true } }) : null
+  ]);
+  const catalog = new Map(studioOffers.parse(pricing?.offers ?? []).map(offer => [offer.id, offer]));
   const prior = previous ? printOptionsSchema.parse(previous.options) : [];
-  const selected = options.map(o => (!o.product?.startsWith("whcc-") && prior.find(p => p.id === o.id)) || catalog.get(o.id));
+  const selected = selections.map(({ id: optionId, mode, fixedPrice }) => {
+    const saved = prior.find(row => row.id === optionId);
+    const offer = catalog.get(optionId);
+    const override = mode === "fixed" ? Math.round(Number(fixedPrice) * 100) : mode ? null : saved?.retailOverrideCents;
+    const markupOverride = mode === "at-cost" ? 0 as const : mode ? undefined : saved?.retailMarkupBps;
+    if (!offer) {
+      if (saved && mode === "fixed" && !saved.product?.startsWith("whcc-")) return { ...saved, retailOverrideCents: override };
+      return mode ? undefined : saved;
+    }
+    if (!saved && !mode) return undefined;
+    const priced = publishedOption(artworkOffer(offer, override), markupOverride ?? pricing?.markupBps ?? null);
+    if (!priced) return mode ? undefined : saved;
+    return {
+      ...priced,
+      ...(override === undefined ? {} : { retailOverrideCents: override }),
+      ...(markupOverride === undefined ? {} : { retailMarkupBps: markupOverride })
+    };
+  });
   const checked = printOptionsSchema.safeParse(selected);
-  if (!checked.success) return failure("Choose available options from Products.");
-  options = checked.data;
+  if (!checked.success) return failure("Choose a format with a lab cost, set the default markup in WHCC Settings, or enter a fixed price.");
+  const options = checked.data;
   let saved;
   try {
     saved = await prisma.$transaction(async tx => {
-      const data = { title, options, sortOrder, published: form.get("published") === "on" };
+      const data = { title, options, ...(sortOrder === undefined ? {} : { sortOrder }), published: form.get("published") === "on",
+        ...(form.has("categoryId") ? { categoryId } : {}) };
       if (!id || data.published) {
         const asset = await tx.mediaAsset.findFirst({ where: { ...artworkSourceWhere(siteId), id: mediaAssetId } });
         if (!asset) throw new Error("Unavailable artwork");
@@ -47,9 +113,10 @@ export async function saveArtwork(_state: PrintActionState, form: FormData): Pro
         return { id, revision: revision + 1 };
       } else return tx.printArtwork.create({ data: { siteId, mediaAssetId, ...data }, select: { id: true, revision: true } });
     });
-    await recordAuditLog({ actor, siteId, action: "prints.artwork_saved", targetType: "print_artwork", targetId: id || mediaAssetId });
+    await recordAuditLog({ actor, siteId, action: "prints.artwork_saved", targetType: "print_artwork", targetId: saved.id });
   } catch { return failure("Artwork was not saved. Reload to check availability or changes in another window."); }
   revalidatePath("/admin/modules/content/prints");
+  revalidatePath("/admin/modules/products");
   const newCatalogOffer = options.some(o => o.dynamic && (!previous?.published || !prior.some(p => p.id === o.id)));
   if (form.get("published") === "on" && newCatalogOffer) {
     const artworkId = saved.id;
@@ -105,6 +172,7 @@ export async function movePrintArtwork(_state: PrintActionState, form: FormData)
       for (const [sortOrder, row] of rows.entries()) await tx.printArtwork.update({ where: { id: row.id }, data: { sortOrder, revision: { increment: 1 } } });
     });
     revalidatePath("/admin/modules/content/prints");
+    revalidatePath("/admin/modules/products");
     return { message: "Storefront order saved." };
   } catch { return { error: "The collection changed. Reload before moving the photograph." }; }
 }

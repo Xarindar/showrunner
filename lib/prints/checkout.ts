@@ -7,14 +7,14 @@ import { z } from "zod";
 import { livePrintsEnabled, whccRequest } from "./provider";
 import { assignedOffer, configureProduct, selectionsSchema } from "./configure";
 import { labImageUrl, localPrintImageUrl } from "./source";
-import { retailCents } from "./pricing";
+import { configuredPrintPrice } from "./pricing";
 import { printFinishLabel } from "@/clients/print-preview/catalog";
 import { editorFingerprint, finishedPrintCart, parsePrintCart, readEditedItem } from "./editor";
 import { Prisma, type PrintCheckout } from "@prisma/client";
 
 
 const line = z.string().trim().min(1).max(100);
-export const shippingForm = z.object({ name: line, email: z.string().email().max(254), addr1: line, addr2: z.string().trim().max(100), city: line, state: line, zip: line, country: z.string().regex(/^[A-Z]{2}$/) });
+export const shippingForm = z.object({ name: line, email: z.string().email().max(254), phone: z.string().trim().max(40).optional(), addr1: line, addr2: z.string().trim().max(100), city: line, state: line, zip: line, country: z.string().regex(/^[A-Z]{2}$/) });
 function money(value: { value: string; code: string }) {
   if (value?.code !== "USD" || !/^\d+(\.\d{1,2})?$/.test(String(value.value))) throw new Error("Invalid WHCC price.");
   const cents = Math.round(Number(value.value) * 100);
@@ -81,9 +81,9 @@ export async function quoteArtwork(artworkId: string, optionId: string, address:
   if (!edited && !direct) throw new Error("This print is unavailable.");
   const ids = edited ? edited.map(item => item.session.providerItemId) : [await buildDirectPrint(siteId, direct!)];
   if (new Set(ids).size !== ids.length) throw new Error("The cart contains a duplicate print.");
-  const { email, ...shipTo } = address;
+  const { email, phone, ...shipTo } = address;
   const submissionBody = { items: ids.map(configuredProductId => ({ configuredProductId, quantity: 1 })),
-    shipping: { type: "dropship", priority: "dropship_lowest_cost", address: shipTo } };
+    shipping: { type: "dropship", priority: "dropship_lowest_cost", address: { ...shipTo, ...(phone ? { phone } : {}) } } };
   const calculated = await whccRequest(siteId, "commerce/submissions/calculate", submissionBody);
   if (!calculated.validation?.isValidForSubmit || !calculated.accountId || calculated.items?.length !== ids.length) {
     throw new Error("WHCC could not validate this order.");
@@ -96,7 +96,7 @@ export async function quoteArtwork(artworkId: string, optionId: string, address:
   const editedItems = edited?.map((item, index) => readEditedItem(items[index], ids[index], item.session.providerProductId));
   const terms = edited || [direct!];
   const lines = terms.map(({ offer, art, markupBps }, index) => {
-    const cents = retailCents({ fixedCents: offer.fixedCents, costCents: money(items[index].unitPrice) }, markupBps);
+    const { priceCents: cents } = configuredPrintPrice(offer, money(items[index].unitPrice), markupBps);
     if (!cents) throw new Error("Studio pricing is unavailable.");
     const name = editedItems
       ? [art.title, editedItems[index].primaryDisplayName || offer.name].join(" · ")

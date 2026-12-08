@@ -6,6 +6,8 @@ model PrintArtwork {
   site         Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
   mediaAssetId String
   mediaAsset   MediaAsset @relation(fields: [mediaAssetId], references: [id], onDelete: Restrict)
+  categoryId   String?
+  category     PrintCategory? @relation(fields: [siteId, categoryId], references: [siteId, id], onDelete: NoAction)
   sortOrder    Int @default(0)
   title        String
   published    Boolean @default(false)
@@ -13,6 +15,19 @@ model PrintArtwork {
   revision     Int @default(1)
   updatedAt    DateTime @updatedAt
   @@unique([siteId, mediaAssetId])
+  @@index([siteId, categoryId])
+}
+
+model PrintCategory {
+  id       String @id @default(cuid())
+  siteId   String
+  site     Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  name     String
+  nameKey  String
+  artworks PrintArtwork[]
+
+  @@unique([siteId, id])
+  @@unique([siteId, nameKey])
 }
 
 model WhccConnection {

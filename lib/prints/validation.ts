@@ -7,7 +7,9 @@ export const printOptionSchema = z.object({
   productName: z.string().trim().min(1).max(120).optional(),
   size: z.string().trim().min(1).max(64),
   finish: z.string().trim().min(1).max(100),
-  priceCents: z.number().int().min(1).max(1000000)
+  priceCents: z.number().int().min(1).max(1000000),
+  retailOverrideCents: z.number().int().min(1).max(1000000).nullable().optional(),
+  retailMarkupBps: z.literal(0).optional()
 }).strict();
 export const printOptionsSchema = z.array(printOptionSchema).min(1)
   .refine(rows => new Set(rows.map(row => row.id)).size === rows.length && new Set(rows.map(row => `${row.product || 'photo-print'}/${row.size}/${row.finish}`)).size === rows.length, "Each product, size and finish must appear once.");

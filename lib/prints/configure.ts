@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { publishedPrintArtworkWhere } from "./store";
 import { printOptionsSchema } from "./validation";
-import { retailCents, studioOffers, type StudioOffer } from "./pricing";
+import { artworkOffer, configuredPrintPrice, studioOffers, type StudioOffer } from "./pricing";
 import { productDetail, exploreOptions } from "./catalog";
 
 export const selectionsSchema = z.record(z.string().regex(/^[\w-]{1,80}$/), z.string().min(1).max(160))
@@ -14,9 +14,11 @@ export async function assignedOffer(siteId: string, artworkId: string, id: strin
     prisma.printArtwork.findFirst({ where: { ...publishedPrintArtworkWhere(siteId), id: artworkId }, include: { mediaAsset: { select: { updatedAt: true } } } }),
     prisma.printPricing.findUnique({ where: { siteId } }),
   ]);
-  if (!art || !pricing || !printOptionsSchema.parse(art.options).some(o => o.id === id)) return null;
+  if (!art || !pricing) return null;
+  const assignment = printOptionsSchema.parse(art.options).find(o => o.id === id);
+  if (!assignment) return null;
   const offer = studioOffers.parse(pricing.offers).find(o => o.id === id);
-  return offer ? { art, offer, markupBps: pricing.markupBps } : null;
+  return offer ? { art, offer: artworkOffer(offer, assignment.retailOverrideCents), markupBps: assignment.retailMarkupBps ?? pricing.markupBps } : null;
 }
 
 function mouldingName(id: string, finish: string) {
@@ -65,9 +67,62 @@ export async function configureProduct(siteId: string, offer: StudioOffer, marku
   const size = labels.filter(f => detail.sizedBy.includes(f.key)).map(f => f.value).join(" · ") || "Standard";
   const finish = labels.find(f => ["moulding","surface","paper","canvas_type"].includes(f.key))?.value || "Standard";
   const costCents = state.price?.unit.currency === "USD" ? Math.round(state.price.unit.value * 100) : null;
-  const priceCents = retailCents({ fixedCents: offer.fixedCents, costCents }, markup);
+  const { priceCents, upgradeCents } = configuredPrintPrice(offer, costCents, markup);
   const ready = state.canCreate && !["blocked","editor_required"].includes(state.status.state) && priceCents !== null;
   const effective = Object.fromEntries(fields.filter(f => f.value && f.values.some(v => v.id === f.value)).map(f => [f.key, f.value]));
   const token = offer.id + "." + Buffer.from(JSON.stringify(effective)).toString("base64url");
-  return { fields, labels, selections, effective, size, finish, ready, priceCents, id: token };
+  return { fields, labels, selections, effective, size, finish, ready, priceCents, upgradeCents, id: token };
+}
+
+type Configuration = Awaited<ReturnType<typeof configureProduct>>;
+
+export async function withUpgradePrices(siteId: string, offer: StudioOffer, config: Configuration) {
+  if (!offer.dynamic || offer.fixedCents === null || offer.costCents === null) return config.fields;
+
+  const quotes = new Map<string, number | null>();
+  const jobs: Array<{ key: string; selections: Record<string, string> }> = [];
+  function addQuote(selections: Record<string, string>) {
+    const key = JSON.stringify(Object.entries(selections).sort(([left], [right]) => left.localeCompare(right)));
+    if (!quotes.has(key)) {
+      quotes.set(key, null);
+      jobs.push({ key, selections });
+    }
+    return key;
+  }
+  const fields = config.fields.map(field => {
+    if (field.fixed || !field.values.length) return { field, standard: "", candidates: [] };
+    const context = { ...config.selections };
+    delete context[field.key];
+    for (const child of config.fields) {
+      let parent = child.parent;
+      const seen = new Set<string>();
+      while (parent && !seen.has(parent)) {
+        if (parent === field.key) { delete context[child.key]; break; }
+        seen.add(parent);
+        parent = config.fields.find(candidate => candidate.key === parent)?.parent;
+      }
+    }
+    return { field, standard: addQuote(context), candidates: field.values.map(value => addQuote({ ...context, [field.key]: value.id })) };
+  });
+  // Bound concurrent catalog calls, and keep an individual unavailable quote from hiding the configuration.
+  let index = 0;
+  await Promise.all(Array.from({ length: Math.min(jobs.length, 6) }, async () => {
+    while (index < jobs.length) {
+      const { key, selections } = jobs[index++];
+      const result = await exploreOptions(siteId, offer.ref, selections).catch(() => null);
+      if (result?.price?.unit.currency === "USD" && !Object.keys(result.invalid).length && result.status.state !== "blocked") {
+        quotes.set(key, Math.round(result.price.unit.value * 100));
+      }
+    }
+  }));
+  return fields.map(({ field, standard, candidates }) => ({
+    ...field,
+    values: field.values.map((value, index) => {
+      const base = quotes.get(standard);
+      const quoted = quotes.get(candidates[index]);
+      const upgradeCents = quoted == null || base == null ? 0 : Math.max(0,
+        configuredPrintPrice(offer, quoted, null).upgradeCents - configuredPrintPrice(offer, base, null).upgradeCents);
+      return upgradeCents ? { ...value, upgradeCents } : value;
+    }),
+  }));
 }

@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { authorizeEmbedRequest, embedError, embedJson, EmbedRequestError, handleEmbedPreflight, type EmbedContext } from "@/lib/embed/gateway";
-import { assignedOffer, configureProduct, InvalidCatalogSelection, selectionsSchema } from "@/lib/prints/configure";
+import { assignedOffer, configureProduct, InvalidCatalogSelection, selectionsSchema, withUpgradePrices } from "@/lib/prints/configure";
 import { cachedMouldings } from "@/lib/prints/render-cache";
 export const dynamic = "force-dynamic";
 export async function OPTIONS(request: NextRequest) { return handleEmbedPreflight(request); }
@@ -17,10 +17,14 @@ export async function GET(request: NextRequest) {
     const item = await assignedOffer(context.siteId, params.get("artwork") || "", params.get("offer") || "");
     if (!item?.offer.dynamic) throw new EmbedRequestError("Product unavailable.", 404);
     const configure = async (choices: Record<string, string>) => {
-      const { effective, ...state } = await configureProduct(item.art.siteId, item.offer, item.markupBps, choices);
+      const config = await configureProduct(item.art.siteId, item.offer, item.markupBps, choices);
+      const { effective, ...state } = config;
       const mouldings = state.fields.find(field => field.key === "moulding")?.values.map(value => value.id) || [""];
-      const mouldingPreviews = await cachedMouldings(item.art, item.offer.ref, effective, mouldings);
-      return { ...state, mouldingPreviews };
+      const [mouldingPreviews, fields] = await Promise.all([
+        cachedMouldings(item.art, item.offer.ref, effective, mouldings),
+        withUpgradePrices(item.art.siteId, item.offer, config),
+      ]);
+      return { ...state, fields, effective, mouldingPreviews };
     };
     try {
       return embedJson(await configure(selections), context);
