@@ -259,36 +259,46 @@
 .print-wizard__catalog-field small { font-weight: 400; line-height: 1.5; }
 
 /* The public storefront carries the same progress bar into cart and shipping. */
+.print-wizard__topbar--flow .print-wizard__steps { font-family: var(--print-font, inherit); }
 .print-wizard__topbar--flow .print-wizard__steps :is(a, span) {
   display: inline-flex;
+  box-sizing: border-box;
+  flex: none;
   align-items: center;
-  min-height: 64px;
-  padding-inline: 6px;
-  border-bottom: 2px solid transparent;
+  justify-content: center;
+  inline-size: clamp(54px, 15vw, 72px);
+  min-height: 44px;
+  padding: 0;
+  font: inherit;
+  border: 0;
+  border-radius: 999px;
   color: var(--print-muted, #58625c);
 }
 .print-wizard__topbar--flow .print-wizard__steps a {
   color: var(--print-ink, #17201d);
-  text-decoration: underline;
-  text-underline-offset: 4px;
+  text-decoration: none;
+}
+.print-wizard__topbar--flow .print-wizard__steps a:hover {
+  background: color-mix(in srgb, var(--print-ink, #17201d) 6%, transparent);
+  text-decoration: none;
 }
 .print-wizard__topbar--flow .print-wizard__steps [aria-current="step"] {
   color: var(--print-ink, #17201d);
-  border-color: var(--accent, var(--print-ink, #17201d));
+  background: color-mix(in srgb, var(--print-ink, #17201d) 10%, transparent);
+  font-weight: 600;
 }
-.print-wizard__topbar--flow .print-wizard__exit { max-width: none; text-align: end; }
 @media (max-width: 600px) {
   .print-wizard__topbar.print-wizard__topbar--flow {
-    grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: 8px;
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: clamp(8px, 3vw, 20px);
+    min-height: 52px;
   }
   .print-wizard__topbar--flow .print-wizard__steps {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    justify-content: space-between;
-    gap: 0;
+    grid-column: 2;
+    grid-row: 1;
+    justify-content: flex-end;
+    gap: clamp(4px, 2vw, 14px);
     font-size: 12px;
+    white-space: nowrap;
   }
-  .print-wizard__topbar--flow .print-wizard__steps :is(a, span, button) { min-height: 44px; }
-  .print-wizard__topbar--flow .print-wizard__exit { grid-column: 2; grid-row: 1; font-size: 12px; }
 }

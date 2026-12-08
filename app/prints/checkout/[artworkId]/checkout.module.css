@@ -3,6 +3,7 @@
   src: url("/print-shop/DMSerifDisplay-Regular.ttf") format("truetype");
   font-display: swap;
 }
+html:has(.checkout) { scrollbar-gutter: stable; }
 .checkout {
   --print-bg: #f7f8f7;
   --print-line: #d7dcd9;
@@ -18,8 +19,12 @@
 .checkout :global(.print-wizard__topbar) { margin-inline: 0; }
 .checkout :global(.print-wizard__brand) { color: inherit; text-decoration: none; }
 .checkout a:focus-visible,
-.checkout :is(input, button):focus-visible { outline: 2px solid var(--print-accent); outline-offset: 3px; }
+.checkout :is(input, select, button):focus-visible { outline: 2px solid var(--print-accent); outline-offset: 3px; }
 .checkoutBody {
+  --checkout-section-size: 1.55rem;
+  --checkout-section-leading: 1.12;
+  --checkout-field-spacing: 16px;
+  --checkout-label-spacing: 4px;
   display: grid;
   gap: clamp(20px, 2.4vw, 30px);
   max-width: 84rem;
@@ -28,10 +33,10 @@
 }
 .checkoutBody :is(h1, h2, p, ul) { margin: 0; }
 .checkoutBody h1 { font: 400 clamp(28px, 4vw, 48px)/1.1 var(--print-display); }
-.checkoutBody h2 { font: 400 1.55rem/1.12 var(--print-display); }
+.checkoutBody h2 { font: 400 var(--checkout-section-size)/var(--checkout-section-leading) var(--print-display); }
 .checkoutHeading { display: flex; align-items: start; justify-content: space-between; gap: 14px; }
 .checkoutHeading a,
-.checkoutDetails button {
+.checkoutSummary button {
   display: inline-flex;
   justify-content: center;
   align-items: center;
@@ -41,7 +46,7 @@
   text-decoration: none;
 }
 .checkoutHeading a { flex: none; min-height: 44px; padding-inline: 16px; color: var(--print-accent); font-size: 13px; }
-.checkoutDetails button {
+.checkoutSummary button {
   width: 100%;
   min-height: 54px;
   padding: 10px 22px;
@@ -49,15 +54,28 @@
   color: white;
   cursor: pointer;
 }
-.checkoutDetails button:disabled { opacity: .55; cursor: not-allowed; }
-.checkoutDetails button:global(.ui-button-secondary) { background: transparent; color: var(--print-accent); }
+.checkoutSummary button:disabled { opacity: .55; cursor: not-allowed; }
+.checkoutSummary button:global(.ui-button-secondary) { background: transparent; color: var(--print-accent); }
 .checkoutHeading a:hover,
-.checkoutDetails button:hover:not(:disabled) { background: #17201d; color: white; }
+.checkoutSummary button:hover:not(:disabled) { background: #17201d; color: white; }
 .checkoutLayout { display: grid; align-items: start; gap: clamp(22px, 3vw, 44px); }
-.checkoutDetails { --space-4: 16px; display: grid; gap: 16px; }
-.checkoutDetails label { display: grid; gap: 4px; font-weight: 600; }
+.checkoutDetails, .addressForm { display: grid; gap: var(--checkout-field-spacing); }
+.addressLocality {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(60px, .7fr) minmax(76px, 1fr);
+  gap: clamp(8px, 2vw, 16px);
+  align-items: end;
+}
+.addressLocality > label { min-width: 0; }
+.addressLocality input { box-sizing: border-box; min-width: 0; }
+.checkoutDetails label { display: grid; gap: var(--checkout-label-spacing); font-weight: 600; }
+.checkoutDetails label:has(> :required) :global(.ui-field-label)::after {
+  content: " *" / "";
+  color: #cb2b2b;
+  font-weight: 700;
+}
 .checkoutDetails :global(.ui-field-hint):empty { display: none; }
-.checkoutDetails input {
+.checkoutDetails :is(input, select) {
   width: 100%;
   min-height: 50px;
   padding: 12px 16px;
@@ -67,11 +85,49 @@
   color: inherit;
   font-weight: 400;
 }
+.checkoutDetails select { box-sizing: border-box; min-width: 0; font: inherit; font-weight: 400; }
+.addressLocality select { padding-inline: 8px; }
 .checkoutSummary { display: grid; gap: 12px; border: 1px solid var(--print-line); border-radius: 6px; background: white; padding: clamp(22px, 2.4vw, 30px); }
 .checkoutSummary ul { display: grid; gap: 8px; list-style: none; padding: 12px 0 0; border-top: 1px solid var(--print-line); }
+.checkoutSummary :is(form, figure, dl) { margin: 0; }
+.proof img { display: block; max-width: 100%; max-height: 240px; object-fit: contain; }
+.quoteSkeleton { display: grid; gap: 12px; }
+.proofSkeleton { width: min(100%, 240px); aspect-ratio: 4 / 3; }
+.totals > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--print-line); }
+.totals dd { margin: 0; font-variant-numeric: tabular-nums; }
+.totals > div:last-child { font-weight: 600; }
+.checkoutFooter { display: grid; gap: 12px; }
+.footerLabel { display: none; }
 @media (min-width: 921px) {
   .checkoutLayout { grid-template-columns: minmax(0, 1fr) minmax(300px, 400px); }
-  .checkoutSummary { position: sticky; top: 88px; }
+  .checkoutSummary {
+    position: sticky;
+    top: 88px;
+    margin-block-start: calc(var(--checkout-section-size) * var(--checkout-section-leading) + var(--checkout-field-spacing) + 1lh + var(--checkout-label-spacing));
+  }
+}
+@media (max-width: 920px) {
+  html:has(.checkoutFooter) { scroll-padding-bottom: calc(8rem + env(safe-area-inset-bottom)); }
+  .checkoutBody { padding-bottom: calc(7rem + env(safe-area-inset-bottom)); }
+  .checkoutSummary h2 { scroll-margin-top: 76px; }
+  .checkoutSummary[data-quoted="false"][data-calculating="false"] { border: 0; padding: 0; background: transparent; }
+  .checkoutSummary[data-quoted="false"][data-calculating="false"] > :not(.checkoutFooter) { display: none; }
+  .checkoutFooter {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 6;
+    grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
+    align-items: center;
+    gap: 4px 12px;
+    padding: 12px var(--print-edge) calc(12px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--print-line);
+    background: white;
+  }
+  .footerLabel { display: grid; gap: 2px; }
+  .footerLabel span { color: #505a55; font-size: .75rem; }
+  .footerLabel strong { font-size: 1.125rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .checkoutFooter button { min-height: 44px; padding: 8px 16px; font-size: .875rem; }
+  .footerStatus { grid-column: 1 / -1; font-size: .8125rem; }
 }
 @media (min-width: 700px) { .checkout { --print-edge: 32px; } }
 @media (min-width: 1000px) { .checkout { --print-edge: 48px; } }
