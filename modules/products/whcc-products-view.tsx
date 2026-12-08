@@ -7,13 +7,15 @@ import { Table } from "@/components/ui/table";
 import { TableFilterBar } from "@/components/ui/table-filter-bar";
 import { tablePageSize } from "@/lib/admin-table-pagination";
 import { formatMoney } from "@/lib/format";
-import { accountProducts, productDetail } from "@/lib/prints/catalog";
+import { accountProducts, defaultProductCost, productDetail } from "@/lib/prints/catalog";
 import { retailCents, studioOffers, type StudioOffer } from "@/lib/prints/pricing";
 import { livePrintsEnabled } from "@/lib/prints/provider";
 import { prisma } from "@/lib/prisma";
 import { PrintPricingForm, RetryPrintHandoff } from "@/modules/prints/pricing-form";
+import { AdminMobileHeaderSlot } from "@/shell/admin-mobile-header";
+import studioStyles from "@/modules/scheduling/service-editor.module.css";
 
-const productsPath = "/admin/modules/products";
+const settingsPath = "/admin/modules/settings/whcc";
 
 export type WhccProductParams = { q?: string; status?: string; page?: string; pageSize?: string; ref?: string };
 
@@ -26,18 +28,16 @@ function optionPrice(offer: StudioOffer, markup: number | null) {
   return `${offer.dynamic && offer.fixedCents === null ? "From " : ""}${formatMoney(cents, "USD")}`;
 }
 
-export async function WhccProductsView({ siteId, canManageConnection, params, printsOnly }: {
+export async function WhccProductsView({ siteId, params }: {
   siteId: string;
-  canManageConnection: boolean;
-  printsOnly: boolean;
   params: WhccProductParams;
 }) {
   function whccHref(values: WhccProductParams = {}) {
-    const query = new URLSearchParams(printsOnly ? undefined : { view: "whcc" });
+    const query = new URLSearchParams();
     for (const [name, value] of Object.entries(values)) {
       if (typeof value === "string" && value) query.set(name, value);
     }
-    return query.size ? `${productsPath}?${query}` : productsPath;
+    return query.size ? `${settingsPath}?${query}` : settingsPath;
   }
 
   const ref = typeof params.ref === "string" && /^[\w-]{1,100}$/.test(params.ref) ? params.ref : undefined;
@@ -62,44 +62,43 @@ export async function WhccProductsView({ siteId, canManageConnection, params, pr
   const offers = studioOffers.parse(pricing?.offers ?? []);
   const revision = pricing?.revision ?? 0;
   const markup = pricing?.markupBps ?? null;
-  const settingsLink = canManageConnection && (
-    <ButtonLink href="/admin/modules/settings/whcc" variant="secondary">WHCC settings</ButtonLink>
-  );
 
   if (ref) {
     const options = offers.filter(offer => offer.ref === ref);
+    const configured = options.find(offer => offer.dynamic);
+    const currentCost = detail?.completion === "api" ? await defaultProductCost(siteId, ref).catch(() => null) : null;
     const name = detail?.name ?? options[0]?.name ?? "WHCC product";
     const backHref = whccHref({ q: params.q, status: params.status, page: params.page, pageSize: params.pageSize });
     return (
-      <div className="stack">
-        <header className="page-header">
-          <div className="ui-inline-actions">
-            <ButtonLink aria-label="Back to WHCC print products" href={backHref} variant="secondary"><ArrowLeft size={16} /></ButtonLink>
+      <div className={`${studioStyles.page} stack product-studio-page product-editor-page service-editor-page has-mobile-shell-header`}>
+        <AdminMobileHeaderSlot backHref={backHref} title={name} />
+        <header className="page-header service-studio-header">
+          <div className={studioStyles.heading}>
+            <ButtonLink href={backHref} size="sm" variant="ghost"><ArrowLeft size={15} /> WHCC settings</ButtonLink>
             <h1>{name}</h1>
+            {options.length > 0 && <span className="ui-badge ui-badge-success">Configured</span>}
           </div>
         </header>
+        {detail && <PrintPricingForm key={detail.ref} detail={detail} revision={revision} markup={markup}
+          fixedCents={configured?.fixedCents ?? null} costCents={currentCost ?? configured?.costCents ?? null}
+          costIsSaved={currentCost === null && configured?.costCents != null} />}
         <section aria-labelledby="whcc-variants" className="ui-data-table-shell">
           <header className="ui-data-table-titlebar"><h2 id="whcc-variants">Variants</h2></header>
           <Table aria-label="Print variants" tableClassName="ui-data-table">
-            <thead><tr><th scope="col">Size</th><th scope="col">Finish</th><th scope="col">Retail price</th></tr></thead>
+            <thead><tr><th scope="col">Size</th><th scope="col">Finish</th><th scope="col">Lab cost</th><th scope="col">Retail price</th></tr></thead>
             <tbody>
               {options.map(offer => (
-                <tr key={offer.id}><td>{offer.size}</td><td>{offer.finish}</td><td>{optionPrice(offer, markup)}</td></tr>
+                <tr key={offer.id}><td>{offer.size}</td><td>{offer.finish}</td><td>{offer.costCents === null ? "—" : formatMoney(offer.costCents, "USD")}</td><td>{optionPrice(offer, markup)}</td></tr>
               ))}
-              {!options.length && <tr><td colSpan={3}>No variants configured.</td></tr>}
+              {!options.length && <tr><td colSpan={4}>No variants configured.</td></tr>}
             </tbody>
           </Table>
         </section>
-        {detail ? (
-          <Card>
-            <PrintPricingForm key={detail.ref} detail={detail} revision={revision} markup={markup}
-              fixedCents={options.find(offer => offer.dynamic)?.fixedCents ?? null} />
-          </Card>
-        ) : (
+        {!detail && (
           <Card>
             <div className="ui-inline-actions">
               <p>{connected ? "This product is unavailable from the WHCC catalog." : "Connect WHCC to configure this product."}</p>
-              {connected ? <ButtonAnchor href={whccHref({ ...params, ref })} variant="secondary">Reload product</ButtonAnchor> : settingsLink}
+              {connected && <ButtonAnchor href={whccHref({ ...params, ref })} variant="secondary">Reload product</ButtonAnchor>}
             </div>
           </Card>
         )}
@@ -131,26 +130,17 @@ export async function WhccProductsView({ siteId, canManageConnection, params, pr
 
   return (
     <div className="stack">
-      <header className="page-header">
-        <h1>Products</h1>
-        {!printsOnly && <ButtonLink href={productsPath} variant="secondary">Product catalog</ButtonLink>}
-      </header>
       <section aria-labelledby="whcc-products" className="ui-data-table-shell">
         <div className="ui-data-table-header">
           <div className="ui-data-table-titlebar">
             <h2 id="whcc-products">WHCC print products</h2>
           </div>
-          <TableFilterBar action={productsPath} clearHref={whccHref()} hiddenInputs={printsOnly ? undefined : [{ name: "view", value: "whcc" }]}
+          <TableFilterBar action={settingsPath} clearHref={whccHref()}
             searchId="whcc-product-search" searchPlaceholder="Search WHCC products" searchValue={query} showClear={Boolean(query || status !== "all")}
             selects={[{
               id: "whcc-product-status", label: "Status", name: "status", value: status,
               options: [{ value: "all", label: "All" }, { value: "configured", label: "Configured" }, { value: "available", label: "Available to configure" }]
-            }]}>
-            <div className="ui-inline-actions">
-              {settingsLink}
-              <ButtonLink href="/admin/modules/content/prints" variant="secondary">Storefront photos</ButtonLink>
-            </div>
-          </TableFilterBar>
+            }]} />
         </div>
         <Table aria-label="WHCC product catalog" className="ui-data-table-scroll" tableClassName="ui-data-table" mobileLayout="columns">
           <thead>

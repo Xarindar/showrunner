@@ -1,0 +1,192 @@
+"use client";
+
+import { useActionState, useEffect, useState } from "react";
+import Image from "next/image";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { ArrowLeft, Save } from "lucide-react";
+import { BackLink } from "@/components/ui/back-link";
+import { Button } from "@/components/ui/button";
+import { Field, Input, Select } from "@/components/ui/field";
+import { Notification } from "@/components/ui/notifications";
+import { Switch } from "@/components/ui/switch";
+import { formatMoney } from "@/lib/format";
+import { retailCents } from "@/lib/prints/pricing";
+import type { PrintOption } from "@/lib/prints/validation";
+import { printProduct } from "@/clients/print-preview/catalog";
+import { AdminMobileHeaderSlot } from "@/shell/admin-mobile-header";
+import studioStyles from "@/modules/scheduling/service-editor.module.css";
+import { saveArtwork, saveProductArtwork } from "./actions";
+import type { PrintPhoto, PrintPhotoAsset, PrintCategory } from "./artwork-editor";
+import styles from "./prints.module.css";
+
+export type PhotoFormat = { option: Omit<PrintOption, "priceCents">; costCents: number | null; fixedCents: number | null };
+type PricingMode = "at-cost" | "markup" | "fixed";
+type FormatPrice = { mode: PricingMode; fixedPrice: string };
+
+export function ArtworkForm({ offer, assets, catalog, categories, markup, productModule, canManageSettings }: {
+  offer?: PrintPhoto;
+  assets: PrintPhotoAsset[];
+  catalog: PhotoFormat[];
+  categories: PrintCategory[];
+  markup: number | null;
+  productModule: boolean;
+  canManageSettings: boolean;
+}) {
+  const router = useRouter();
+  const [state, action, pending] = useActionState(productModule ? saveProductArtwork : saveArtwork, {});
+  const backHref = productModule ? "/admin/modules/products" : "/admin/modules/content/prints";
+  const editorPath = productModule ? `${backHref}/photos` : backHref;
+  const [assetId, setAssetId] = useState(offer?.mediaAssetId ?? "");
+  const [choosingPhoto, setChoosingPhoto] = useState(!offer);
+  const [title, setTitle] = useState(offer?.title ?? "");
+  const [categoryId, setCategoryId] = useState(offer?.categoryId ?? "");
+  const [published, setPublished] = useState(offer?.published ?? false);
+  const [prices, setPrices] = useState<Record<string, FormatPrice>>({});
+  const [selectedIds, setSelectedIds] = useState(() => new Set(offer
+    ? offer.options.map(option => option.id)
+    : catalog.map(({ option }) => option.id)));
+  const asset = assets.find(item => item.id === assetId);
+  const heading = offer?.title ?? "New photo";
+
+  useEffect(() => {
+    if (!offer && state.id && state.message) router.replace(`${editorPath}/${state.id}`);
+  }, [editorPath, offer, router, state.id, state.message]);
+
+  const formats = new Map<string, { label: string; options: PhotoFormat[] }>();
+  const available = new Map(catalog.map(format => [format.option.id, format]));
+  const choices = [...catalog, ...(offer?.options ?? []).filter(option => !available.has(option.id))
+    .map(option => ({ option, costCents: null, fixedCents: option.priceCents }))];
+  for (const choice of choices) {
+    const product = printProduct(choice.option);
+    const format = formats.get(product.id) ?? { label: product.name, options: [] };
+    format.options.push(choice);
+    formats.set(product.id, format);
+  }
+  const allSelected = catalog.length > 0 && catalog.every(({ option }) => selectedIds.has(option.id));
+  const savedOptions = new Map(offer?.options.map(option => [option.id, option]));
+  const formatRows = [...formats].map(([id, format]) => {
+    const selected = format.options.filter(({ option }) => selectedIds.has(option.id));
+    const savedChoice = selected.find(({ option }) => savedOptions.has(option.id));
+    const saved = savedChoice && savedOptions.get(savedChoice.option.id);
+    const fixed = saved?.retailOverrideCents === undefined ? savedChoice?.fixedCents : saved.retailOverrideCents;
+    const price: FormatPrice = prices[id] ?? {
+      mode: typeof fixed === "number" ? "fixed" : saved?.retailMarkupBps === 0 || (!saved && markup === null) ? "at-cost" : "markup",
+      fixedPrice: typeof fixed === "number" ? (fixed / 100).toFixed(2) : ""
+    };
+    return { id, ...format, selected, price };
+  });
+  const selections = formatRows.flatMap(({ id, selected, price }) => selected.map(({ option }) => ({
+    id: option.id,
+    ...(prices[id] || !savedOptions.has(option.id) ? price : {})
+  })));
+
+  return <div className={`${studioStyles.page} stack product-studio-page product-editor-page service-editor-page has-mobile-shell-header`}>
+    <AdminMobileHeaderSlot backHref={backHref} title={heading} />
+    <header className="page-header service-studio-header"><div className={studioStyles.heading}>
+      <BackLink href={backHref} size="sm" variant="ghost"><ArrowLeft size={15} />{productModule ? "Products" : "Prints"}</BackLink>
+      <h1>{heading}</h1>
+      {offer && <span className={published ? "ui-badge ui-badge-success" : "ui-badge"}>{published ? "Published" : "Draft"}</span>}
+    </div></header>
+    {state.error && <Notification tone="danger" eventKey={state}>{state.error}</Notification>}
+    {state.message && <Notification eventKey={state}>{state.message}</Notification>}
+    <form className={styles.photoEditor} action={action} onReset={event => event.preventDefault()} aria-busy={pending}>
+      <input type="hidden" name="id" value={state.id || offer?.id || ""} />
+      <input type="hidden" name="revision" value={state.revision ?? offer?.revision ?? 0} />
+      <input type="hidden" name="mediaAssetId" value={assetId} />
+      <input type="hidden" name="selections" value={JSON.stringify(selections)} />
+      <div className="product-studio-main">
+        <section className="studio-panel ui-section-card" aria-labelledby="print-photo-heading">
+          <div className="ui-section-header"><h2 id="print-photo-heading">Photo</h2></div>
+          <div className="ui-section-body">
+            {choosingPhoto ? <>
+              {assets.length ? <div className={styles.photoPicker}>
+                {assets.map(item => <button key={item.id} className={styles.photoChoice} type="button" aria-pressed={item.id === assetId}
+                  onClick={() => {
+                    setAssetId(item.id);
+                    if (!title || title === asset?.alt || title === asset?.filename) setTitle((item.alt || item.filename).slice(0, 160));
+                    setChoosingPhoto(false);
+                  }}>
+                  <Image unoptimized loading="lazy" width={192} height={128} src={`/api/media/assets/${encodeURIComponent(item.id)}?variant=CARD`} alt="" />
+                  <span>{item.alt || item.filename}</span>
+                </button>)}
+              </div> : <p>All eligible photos are already listed. Add photos to a published public portfolio album to get started.</p>}
+            </> : <>
+              <Image unoptimized width={600} height={400} className={styles.preview} src={`/api/media/assets/${encodeURIComponent(assetId)}?variant=FULL`} alt={title || "Selected photo"} />
+              {!offer && !state.id && <Button type="button" variant="secondary" onClick={() => setChoosingPhoto(true)}>Choose a different photo</Button>}
+              <Field label="Title"><Input name="title" value={title} onChange={event => setTitle(event.target.value)} required maxLength={160} /></Field>
+              <Field label="Category"><Select name="categoryId" value={categoryId} onChange={event => setCategoryId(event.target.value)}>
+                <option value="">Uncategorized</option>
+                {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
+              </Select></Field>
+              {!productModule && <Field label="Storefront position" hint="Photographs appear in ascending order."><Input type="number" min="0" max="99999" name="sortOrder" defaultValue={offer?.sortOrder ?? 0} /></Field>}
+              <Switch name="published" label="Publish in the print shop" checked={published} onChange={event => setPublished(event.target.checked)} />
+            </>}
+          </div>
+        </section>
+        <section className="studio-panel ui-section-card" aria-labelledby="print-format-heading">
+          <div className="ui-section-header"><h2 id="print-format-heading">Print formats</h2>
+            {catalog.length > 0 && <Button type="button" size="sm" variant="secondary" onClick={() => setSelectedIds(current => allSelected
+              ? new Set([...current].filter(id => !available.has(id)))
+              : new Set([...current, ...available.keys()]))}>
+              {allSelected ? "Clear all" : "Select all"}
+            </Button>}
+          </div>
+          <div className="ui-section-body">
+            {formatRows.map(({ id, label, options, selected, price }) => {
+              const enabled = selected.length > 0;
+              const panelId = `print-format-price-${id}`;
+              const fixed = price.mode === "fixed";
+              const costs = selected.map(choice => choice.costCents);
+              const amount = displayRange(costs.map(costCents => retailCents({
+                fixedCents: null, costCents
+              }, price.mode === "at-cost" ? 0 : markup)));
+              return <div key={id} className={styles.formatCard} data-enabled={enabled}>
+                <Switch label={label} checked={enabled} aria-controls={enabled ? panelId : undefined}
+                  onChange={event => {
+                    const checked = event.target.checked;
+                    setSelectedIds(current => {
+                      const next = new Set(current);
+                      for (const { option } of options) checked ? next.add(option.id) : next.delete(option.id);
+                      return next;
+                    });
+                  }} />
+                {enabled && <div id={panelId} className={styles.formatPricing} role="group" aria-label={`${label} pricing`}>
+                  <Field label="Pricing method"><Select value={price.mode} onChange={event => {
+                    const mode = event.target.value as PricingMode;
+                    setPrices(current => ({ ...current, [id]: { ...price, mode } }));
+                  }}>
+                    <option value="at-cost">No markup</option>
+                    <option value="markup">Default markup</option>
+                    <option value="fixed">Fixed price</option>
+                  </Select></Field>
+                  <Field label="Price (USD)" hint={fixed && selected.some(({ option }) => option.dynamic) ? "Base price for the standard configuration. Upgrades add the lab’s cost difference." : undefined}>
+                    {fixed ? <Input key="fixed" type="number" min="0.01" max="10000" step="0.01" required value={price.fixedPrice} onChange={event => {
+                      const fixedPrice = event.target.value;
+                      setPrices(current => ({ ...current, [id]: { ...price, fixedPrice } }));
+                    }} /> : <Input key="auto" className={styles.automaticPrice} readOnly value={amount} />}
+                  </Field>
+                  <small className={styles.formatCost}>Lab cost {displayRange(costs)}{selected.some(({ option }) => option.dynamic) ? " for the default configuration" : ""}</small>
+                </div>}
+              </div>;
+            })}
+            {!formats.size && <p>Configure available print formats in WHCC Settings.</p>}
+            {canManageSettings && (markup === null || !catalog.length) && <Link href="/admin/modules/settings/whcc">WHCC Settings</Link>}
+          </div>
+        </section>
+      </div>
+      <footer className={studioStyles.saveFooter}>
+        <Button type="submit" disabled={pending || choosingPhoto || !assetId || !selections.length}>
+          <Save size={16} />{pending ? "Saving…" : "Save photo"}
+        </Button>
+      </footer>
+    </form>
+  </div>;
+}
+
+function displayRange(values: (number | null)[]) {
+  const amounts = values.filter((value): value is number => value !== null);
+  if (!amounts.length) return "Unavailable";
+  const low = Math.min(...amounts), high = Math.max(...amounts);
+  return low === high ? formatMoney(low) : `${formatMoney(low)}–${formatMoney(high)}`;
+}

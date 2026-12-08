@@ -10,7 +10,8 @@ test("a public print uses the server price, charges shipping, and retries one pa
   let paid = false;
   let saved;
   const offer = { id: crypto.randomUUID(), ref: "framed-print", name: "Framed print", size: "8×10", finish: "Black", selections: { size: "8x10" }, costCents: 1000, fixedCents: null };
-  db.printArtwork.findFirst = async () => ({ id: "art", title: "Island", options: [{ id: offer.id, product: "whcc-framed-print", size: offer.size, finish: offer.finish, priceCents: 1 }] });
+  const assignment = { id: offer.id, product: "whcc-framed-print", size: offer.size, finish: offer.finish, priceCents: 1 };
+  db.printArtwork.findFirst = async () => ({ id: "art", title: "Island", options: [assignment] });
   db.printPricing.findUnique = async () => ({ offers: [offer], markupBps: 2500 });
   db.printCheckout.create = async ({data}) => saved = { ...data, id: "quote", submissionId: null };
   db.printCheckout.findFirst = async () => saved.submissionId ? null : saved;
@@ -30,14 +31,28 @@ test("a public print uses the server price, charges shipping, and retries one pa
   const loader = Module, original = loader._load;
   const substitutes = {
     "server-only": {}, "@/lib/prisma": { prisma: db }, "@/lib/site": { getSiteSettings: async () => ({siteId:"studio", commerceTaxEnabled:true, commerceTaxAppliesToShipping:true, commerceTaxRateBps: 1000}) },
-    "./store": { publishedPrintArtworkWhere: () => ({}) }, "./source": { labImageUrl: () => "https://example.test/art.jpg", localPrintImageUrl: () => undefined },
+    "./store": { publishedPrintArtworkWhere: () => ({}) }, "./source": { localPrintImageUrl: () => undefined, labImageUrl: () => "https://example.test/art.jpg" },
     "./provider": { livePrintsEnabled: () => true, whccRequest: provider }, "@/lib/payments/registry": {}, "@/lib/payments/checkout": {},
   };
   loader._load = function(id, ...args) { return Object.hasOwn(substitutes, id) ? substitutes[id] : original.call(this, id, ...args); };
   try {
-    const { quoteArtwork, fulfillPaidPrint } = require("../lib/prints/checkout");
-    const q = await quoteArtwork("art", offer.id, { name:"Test", email:"buyer@example.test", addr1:"1 Test", addr2:"", city:"City", state:"MN", zip:"55121", country:"US" });
+    const { quoteArtwork, fulfillPaidPrint, shippingForm } = require("../lib/prints/checkout");
+    const address = { name:"Test", email:"buyer@example.test", addr1:"1 Test", addr2:"", city:"City", state:"MN", zip:"55121", country:"US" };
+    assert(shippingForm.safeParse(address).success);
+    assert(!shippingForm.safeParse({ ...address, email: "" }).success);
+    const q = await quoteArtwork("art", offer.id, shippingForm.parse({ ...address, phone: " +1 651-555-0106 " }));
     assert.deepEqual([q.subtotalCents,q.shippingCents,q.taxCents], [1251,495,175]);
+    assignment.retailOverrideCents = 3400;
+    const fixed = await quoteArtwork("art", offer.id, address);
+    assert.deepEqual([fixed.subtotalCents, fixed.shippingCents, fixed.taxCents], [3400, 495, 390]);
+    offer.fixedCents = 5000;
+    assignment.retailOverrideCents = null;
+    assignment.retailMarkupBps = 0;
+    const atCost = await quoteArtwork("art", offer.id, address);
+    assert.deepEqual([atCost.subtotalCents, atCost.shippingCents, atCost.taxCents], [1001, 495, 150]);
+    delete assignment.retailMarkupBps;
+    const markup = await quoteArtwork("art", offer.id, shippingForm.parse({ ...address, phone: " +1 651-555-0106 " }));
+    assert.deepEqual([markup.subtotalCents, markup.shippingCents, markup.taxCents], [1251, 495, 175]);
     await fulfillPaidPrint("studio","order");
     assert.equal(submitted.length,0);
     paid = true;
@@ -47,6 +62,7 @@ test("a public print uses the server price, charges shipping, and retries one pa
     assert.equal(submitted.length,2);
     assert.deepEqual(submitted[0],submitted[1]);
     assert.equal(submitted[0].key,"order");
+    assert.equal(submitted[0].body.shipping.address.phone, "+1 651-555-0106");
     assert.equal(saved.submissionId,"lab-submission");
   } finally { loader._load = original; }
 });

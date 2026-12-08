@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PRINT_PRODUCTS, printDimensions, printFinishLabel, printProduct } from "../clients/print-preview/catalog";
-import { publishedOption, retailCents } from "../lib/prints/pricing";
+import { configuredPrintPrice, publishedOption, retailCents } from "../lib/prints/pricing";
 import { printOptionsSchema, quotePrints } from "../lib/prints/validation";
 
 test("legacy photo offers and six WHCC display families retain distinct server terms", () => {
@@ -37,4 +37,15 @@ test("fixed studio prices take precedence over markup, and unpriced products sta
   const option = publishedOption(offer, 2500);
   assert.equal(printOptionsSchema.parse([option])[0].priceCents, 1275);
   assert.equal(printProduct(option!).name, "Bamboo panel");
+});
+
+test("fixed catalog pricing passes through only the cost above the base", () => {
+  const offer = { id: crypto.randomUUID(), ref: "framed-print", name: "Framed print", size: "8×10", finish: "Standard",
+    selections: {}, dynamic: true as const, costCents: 7645, fixedCents: 12000 };
+  assert.deepEqual(configuredPrintPrice(offer, 8545, 3000), { priceCents: 12900, upgradeCents: 900 });
+  assert.deepEqual(configuredPrintPrice(offer, 7645, 3000), { priceCents: 12000, upgradeCents: 0 });
+  assert.deepEqual(configuredPrintPrice(offer, 7400, 3000), { priceCents: 12000, upgradeCents: 0 });
+  assert.deepEqual(configuredPrintPrice({ ...offer, fixedCents: null }, 8545, 0), { priceCents: 8545, upgradeCents: 0 });
+  assert.deepEqual(configuredPrintPrice({ ...offer, fixedCents: null }, 8545, 3000), { priceCents: 11109, upgradeCents: 0 });
+  assert.equal(configuredPrintPrice({ ...offer, costCents: null }, 8545, 3000).priceCents, null);
 });

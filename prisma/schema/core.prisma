@@ -39,6 +39,7 @@ model Tenant {
 
 model Site {
   printArtworks            PrintArtwork[]
+  printCategories          PrintCategory[]
   printPricing              PrintPricing?
   whccLiveConnection       WhccLiveConnection?
   whccConnection           WhccConnection?

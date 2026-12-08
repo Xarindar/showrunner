@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { authorizeEmbedRequest, embedError, embedJson, EmbedRequestError, handleEmbedPreflight, type EmbedContext } from "@/lib/embed/gateway";
 import { openPrintEditor, parsePrintCart, printEditorCartReview, printEditorReview, reopenPrintEditor } from "@/lib/prints/editor";
+import { selectionsSchema } from "@/lib/prints/configure";
 
 export const maxDuration = 60;
 export async function OPTIONS(request: NextRequest) { return handleEmbedPreflight(request); }
@@ -13,9 +14,16 @@ export async function POST(request: NextRequest) {
     const artwork = params.get("artwork") || "";
     const design = params.get("design");
     if (!context.origin || (design === null && !/^[\w-]{1,128}$/.test(artwork))) throw new EmbedRequestError("Invalid print selection.", 400);
+    const raw = params.get("choices");
+    let choices: Record<string, string> | undefined;
+    if (design === null && raw !== null) {
+      if (raw.length > 6000) throw new EmbedRequestError("Too many selections.", 400);
+      try { choices = selectionsSchema.parse(JSON.parse(raw)); }
+      catch { throw new EmbedRequestError("Invalid print selection.", 400); }
+    }
     const url = design !== null
       ? await reopenPrintEditor(context.siteId, design, context.origin)
-      : await openPrintEditor(context.siteId, artwork, params.get("offer") || "", context.origin, params.get("returnPath") || "");
+      : await openPrintEditor(context.siteId, artwork, params.get("offer") || "", context.origin, params.get("returnPath") || "", choices);
     if (!url) throw new EmbedRequestError("This print cannot be opened in the editor.", 404);
     const response = embedJson({ url }, context);
     response.headers.set("Cache-Control", "no-store");

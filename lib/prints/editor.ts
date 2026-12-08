@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { assignedOffer, configureProduct } from "./configure";
-import { retailCents } from "./pricing";
+import { configuredPrintPrice } from "./pricing";
 import { livePrintsEnabled, whccRequest } from "./provider";
 import { labImageUrl, localPrintImageUrl } from "./source";
 import { hostedPrintSandboxEnabled, localPrintFixturesEnabled } from "./whcc";
@@ -31,7 +31,7 @@ export async function printEditorEnvironment(siteId: string) {
   return null;
 }
 
-export async function openPrintEditor(siteId: string, artworkId: string, offerId: string, origin: string, returnPath: string) {
+export async function openPrintEditor(siteId: string, artworkId: string, offerId: string, origin: string, returnPath: string, selections?: Record<string, string>) {
   if (!["/prints", "/jazz/prints"].includes(returnPath) || !uuid.safeParse(offerId).success) return null;
   const callbackOrigin = editorCallbackOrigin();
   if (!callbackOrigin) return null;
@@ -40,7 +40,7 @@ export async function openPrintEditor(siteId: string, artworkId: string, offerId
     assignedOffer(siteId, artworkId, offerId),
   ]);
   if (!environment || !item?.offer.dynamic) return null;
-  const options = await configureProduct(siteId, item.offer, item.markupBps, item.offer.selections);
+  const options = await configureProduct(siteId, item.offer, item.markupBps, selections ?? item.offer.selections);
   if (!options.ready) return null;
   const sample = localPrintImageUrl(item.art.mediaAssetId);
   const image = {
@@ -150,6 +150,7 @@ export async function acceptPrintEditorReturn(params: URLSearchParams) {
   const url = new URL(session.returnUrl);
   if (!canceled) url.searchParams.set("design", session.id);
   else if (params.get("cart") === "1") url.searchParams.set("cart", "");
+  else url.searchParams.set("photo", session.artworkId);
   return url;
 }
 
@@ -224,10 +225,10 @@ export async function printEditorCartReview(siteId: string, designs: string[]) {
 function reviewEditorItem(item: NonNullable<Awaited<ReturnType<typeof finishedPrintEditor>>>, result: unknown) {
   const { session, offer } = item;
   const row = readEditedItem(result, session.providerItemId, session.providerProductId);
-  const priceCents = retailCents({ fixedCents: offer.fixedCents, costCents: Math.round(Number(row.unitPrice.value) * 100) }, item.markupBps);
+  const { priceCents, upgradeCents } = configuredPrintPrice(offer, Math.round(Number(row.unitPrice.value) * 100), item.markupBps);
   if (priceCents === null) return null;
   return {
-    artworkId: session.artworkId, title: item.art.title, product: row.primaryDisplayName || offer.name, priceCents,
+    artworkId: session.artworkId, title: item.art.title, product: row.primaryDisplayName || offer.name, priceCents, upgradeCents,
     previewUrl: row.previewUrl?.startsWith("https://") ? row.previewUrl : null,
     selections: row.selectionsSummary.filter(field => field.id !== "size" && field.id !== "printing_material")
       .map(({ name, description }) => ({

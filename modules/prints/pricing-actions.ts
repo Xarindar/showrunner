@@ -5,11 +5,17 @@ import { getSiteSettings } from "@/lib/site";
 import { prisma } from "@/lib/prisma";
 import { encryptWhccKey, WHCC_API_VERSION } from "@/lib/prints/whcc";
 import { offerSchema, studioOffers } from "@/lib/prints/pricing";
-import { exploreOptions, importProductVariants, productCost, productDetail } from "@/lib/prints/catalog";
+import { defaultProductCost, importProductVariants, productCost, productDetail } from "@/lib/prints/catalog";
+
+function fixedRetailPrice(form: FormData, field: string) {
+  const mode = form.get("pricingMode");
+  if (mode === "markup") return "";
+  return String(form.get(field) || "").trim();
+}
 
 export async function savePrintPricing(_state: { message?: string; error?: string }, form: FormData): Promise<{ message?: string; error?: string }> {
   const intent = form.get("intent");
-  await requireAdmin(intent === "markup" ? "settings:update" : "products:manage");
+  await requireAdmin("settings:update");
   const { siteId } = await getSiteSettings();
   try {
     const current = await prisma.printPricing.findUnique({ where: { siteId } });
@@ -26,10 +32,10 @@ export async function savePrintPricing(_state: { message?: string; error?: strin
       if (!/^[\w-]{1,100}$/.test(ref)) return { error: "Choose a WHCC product." };
       const detail = await productDetail(siteId, ref);
       if (detail.completion !== "api") return { error: "This product requires the WHCC editor." };
-      const fixed = String(form.get("importPrice") || "").trim();
+      const fixed = fixedRetailPrice(form, "importPrice");
+      if (form.get("pricingMode") === "fixed" && !fixed) return { error: "Enter a fixed retail price." };
       if (fixed && (!/^\d{1,5}(\.\d{1,2})?$/.test(fixed) || Number(fixed) <= 0 || Number(fixed) > 10000)) return { error: "Enter a retail price between $0.01 and $10,000." };
-      const state = await exploreOptions(siteId, ref, {});
-      const costCents = state.price?.unit.currency === "USD" ? Math.round(state.price.unit.value * 100) : null;
+      const costCents = await defaultProductCost(siteId, ref);
       if (!fixed && (markupBps === null || costCents === null)) return { error: "Set a markup with a quoted WHCC cost or enter a fixed retail price." };
       const index = offers.findIndex(o => o.ref === ref && o.dynamic);
       const offer = offerSchema.parse({ id: offers[index]?.id || crypto.randomUUID(), dynamic: true, ref, name: detail.name, size: "Catalog sizes", finish: "Catalog options", selections: {}, costCents, fixedCents: fixed ? Math.round(Number(fixed) * 100) : null });
@@ -60,7 +66,8 @@ export async function savePrintPricing(_state: { message?: string; error?: strin
         if (value) selections[field.field] = value;
       }
       const costCents = await productCost(siteId, ref, selections);
-      const fixed = String(form.get("price") ?? "").trim();
+      const fixed = fixedRetailPrice(form, "price");
+      if (form.get("pricingMode") === "fixed" && !fixed) return { error: "Enter a fixed retail price." };
       if (fixed && !/^\d{1,5}(\.\d{1,2})?$/.test(fixed)) return { error: "Enter a valid USD price." };
       if (!fixed && (markupBps === null || costCents === null)) return { error: "Set a fixed price or configure a markup with a quoted WHCC cost." };
       const size = String(form.get("size")).trim(), finish = String(form.get("finish")).trim();
@@ -74,13 +81,13 @@ export async function savePrintPricing(_state: { message?: string; error?: strin
     } else await prisma.printPricing.create({ data: { siteId, offers, markupBps } });
     revalidatePath("/admin/modules/products");
     revalidatePath("/admin/modules/content/prints");
-    if (intent === "markup") revalidatePath("/admin/modules/settings/whcc");
+    revalidatePath("/admin/modules/settings/whcc");
     return { message: "Print pricing saved." };
   } catch { return { error: "Could not save print pricing. Check the WHCC configuration and try again." }; }
 }
 
 export async function retryPrintHandoff(_state: { message?: string; error?: string }, form: FormData): Promise<{ message?: string; error?: string }> {
-  await requireAdmin("products:manage");
+  await requireAdmin("settings:update");
   const { siteId } = await getSiteSettings();
   const orderId = String(form.get("orderId"));
   const order = await prisma.order.findFirst({ where: { siteId, id: orderId, printLabName: "WHCC", status: "PAID" } });
@@ -91,6 +98,7 @@ export async function retryPrintHandoff(_state: { message?: string; error?: stri
     const quote = await prisma.printCheckout.findFirst({ where: { siteId, orderId }, select: { submissionId: true } });
     if (!quote?.submissionId) return { error: "Check the live WHCC connection and the verified payment before retrying." };
     revalidatePath("/admin/modules/products");
+    revalidatePath("/admin/modules/settings/whcc");
     return { message: "WHCC accepted the submission." };
   } catch { return { error: "WHCC could not confirm the submission. You can retry this order." }; }
 }

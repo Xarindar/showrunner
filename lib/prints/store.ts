@@ -6,13 +6,13 @@ import { getSiteSettings } from "@/lib/site";
 import { resolvePaymentProviderForSite } from "@/lib/payments/registry";
 import { livePrintsEnabled } from "./provider";
 import { hostedPrintSandboxEnabled } from "./whcc";
-import { publishedOption, studioOffers } from "./pricing";
+import { artworkOffer, publishedOption, studioOffers } from "./pricing";
 import { printOptionsSchema, quotePrints } from "./validation";
 
 // Artwork must come from a public portfolio, never a client delivery or private asset.
 export function artworkSourceWhere(siteId: string): Prisma.MediaAssetWhereInput {
   return { siteId, isPrivate: false, deletedAt: null,
-    // These drivers generate CARD bytes; repository/external URLs can fall back to originals.
+    // These drivers generate preview bytes; repository/external URLs can fall back to originals.
     driver: { in: ["SERVER_ASSETS", "S3", "R2"] }, mimeType: { in: ["image/jpeg", "image/png", "image/webp"] },
     portfolioItems: { some: { gallery: { siteId, visibility: "PUBLIC", clientId: null, status: "PUBLISHED" } },
       none: { gallery: { OR: [{ clientId: { not: null } }, { visibility: { not: "PUBLIC" } }] } } } };
@@ -26,7 +26,6 @@ export async function storePrintOptions(siteId: string) {
   }
   return options;
 }
-
 export function publishedPrintArtworkWhere(siteId: string): Prisma.PrintArtworkWhereInput {
   return {
     siteId, published: true, mediaAsset: artworkSourceWhere(siteId),
@@ -35,12 +34,33 @@ export function publishedPrintArtworkWhere(siteId: string): Prisma.PrintArtworkW
 }
 
 export async function publicPrintCollection(siteId: string) {
-  const catalog = await storePrintOptions(siteId);
-  const rows = await prisma.printArtwork.findMany({ where: publishedPrintArtworkWhere(siteId), orderBy: [{ sortOrder: "asc" }, { title: "asc" }, { id: "asc" }] });
+  const pricing = await prisma.printPricing.findUnique({ where: { siteId } });
+  const catalog = new Map(studioOffers.parse(pricing?.offers ?? []).map(offer => [offer.id, offer]));
+  const rows = await prisma.printArtwork.findMany({
+    where: publishedPrintArtworkWhere(siteId),
+    orderBy: [{ sortOrder: "asc" }, { title: "asc" }, { id: "asc" }],
+    include: {
+      category: { select: { id: true, name: true } },
+      mediaAsset: { select: { variants: { where: { type: "FULL" }, select: { width: true, height: true } } } },
+    },
+  });
   const checkoutEnabled = (await livePrintsEnabled(siteId)) && Boolean(await resolvePaymentProviderForSite(siteId, undefined, true).catch(() => null));
   return { checkoutEnabled, currency: "USD", artworks: rows.flatMap(row => {
     const options = printOptionsSchema.safeParse(row.options);
-    return options.success ? [{ id: row.id, title: row.title, imageUrl: `/api/media/assets/${encodeURIComponent(row.mediaAssetId)}?variant=CARD`, options: options.data.flatMap(o => o.product?.startsWith("whcc-") ? catalog.get(o.id) || [] : o) }] : [];
+    const assetPath = `/api/media/assets/${encodeURIComponent(row.mediaAssetId)}`;
+    return options.success ? [{
+      id: row.id, title: row.title, category: row.category,
+      imageUrl: `${assetPath}?variant=CARD`, previewUrl: `${assetPath}?variant=FULL`,
+      ...row.mediaAsset.variants[0],
+      options: options.data.flatMap(({ retailOverrideCents, retailMarkupBps, ...option }) => {
+        if (!option.product?.startsWith("whcc-")) return { ...option, priceCents: retailOverrideCents ?? option.priceCents };
+        const offer = catalog.get(option.id);
+        if (!offer) return [];
+        const effectiveOffer = artworkOffer(offer, retailOverrideCents);
+        const priced = publishedOption(effectiveOffer, retailMarkupBps ?? pricing?.markupBps ?? null);
+        return priced ? { ...priced, ...(effectiveOffer.dynamic && effectiveOffer.fixedCents !== null ? { pricedUpgrades: true } : {}) } : [];
+      }),
+    }] : [];
   }) };
 }
 
