@@ -1,7 +1,6 @@
 "use client";
 
 import { useActionState, useEffect, useState } from "react";
-import Image from "next/image";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Save, Upload } from "lucide-react";
@@ -104,6 +103,10 @@ export function ArtworkForm({ offer, initialPhoto, catalog, categories, markup, 
     id: option.id,
     ...(prices[id] || !savedOptions.has(option.id) ? price : {})
   })));
+  const photoPreview = asset && (
+    // eslint-disable-next-line @next/next/no-img-element -- Keep the authenticated preview's intrinsic proportions without guessing its dimensions.
+    <img className={styles.photoPreview} src={asset.url || asset.thumbnailUrl} alt={asset.alt} />
+  );
 
   return <div className={`${studioStyles.page} stack product-studio-page product-editor-page service-editor-page has-mobile-shell-header`}>
     <AdminMobileHeaderSlot backHref={backHref} title={heading} />
@@ -124,28 +127,29 @@ export function ArtworkForm({ offer, initialPhoto, catalog, categories, markup, 
       <div className="product-studio-main">
         <section className="studio-panel ui-section-card" aria-labelledby="print-photo-heading">
           <div className="ui-section-header"><h2 id="print-photo-heading">Photo</h2></div>
-          <div className="ui-section-body">
+          <div className={`ui-section-body ${styles.photoDetails}`}>
             {offer || state.id ? (
-              <div className="product-image-stage has-image">
-                {asset && <Image unoptimized fill sizes="(max-width: 760px) 100vw, 800px" src={asset.thumbnailUrl} alt={asset.alt} />}
-              </div>
+              <div className={styles.photoMedia}>{photoPreview || <span className="muted-text">Photo unavailable</span>}</div>
             ) : (
-              <AssetPicker assets={[]} canUpload={canUpload} libraryPurpose="print-photo" singleUpload uploadAction={uploadPrintPhoto}
-                onSelectAsset={choosePhoto} onUploadedAssets={photos => { if (photos[0]) choosePhoto(photos[0]); }}
-                title="Choose print photo" confirmLabel="Use photo"
-                triggerClassName={`product-image-stage product-image-stage-trigger${asset ? " has-image" : ""}`}>
-                {asset ? <Image unoptimized fill sizes="(max-width: 760px) 100vw, 800px" src={asset.url || asset.thumbnailUrl} alt={asset.alt} />
-                  : <span className="studio-media-empty"><Upload aria-hidden="true" size={26} />{canUpload ? "Choose or upload photo" : "Choose photo"}</span>}
-              </AssetPicker>
+              <div className={styles.photoMedia}>
+                <AssetPicker assets={[]} canUpload={canUpload} libraryPurpose="print-photo" singleUpload uploadAction={uploadPrintPhoto}
+                  onSelectAsset={choosePhoto} onUploadedAssets={photos => { if (photos[0]) choosePhoto(photos[0]); }}
+                  title={asset ? "Change print photo" : "Choose print photo"} confirmLabel="Use photo"
+                  triggerClassName={asset ? styles.photoPreviewButton : "product-image-stage product-image-stage-trigger"}>
+                  {photoPreview || <span className="studio-media-empty"><Upload aria-hidden="true" size={26} />{canUpload ? "Choose or upload photo" : "Choose photo"}</span>}
+                </AssetPicker>
+              </div>
             )}
-            <Field label="Title"><Input name="title" value={title} onChange={event => setTitle(event.target.value)}
-              onBlur={event => setHeading(event.currentTarget.value.trim() || "New photo")} required maxLength={160} /></Field>
-            <SelectMenu className="ui-select-field" id="print-category" label="Category" name="categoryId"
-              value={categoryId} onValueChange={setCategoryId}
-              options={[{ value: "", label: "Uncategorized" }, ...categoryOptions.map(category => ({ value: category.id, label: category.name }))]}
-              addAction={{ label: "Add Category", onClick: () => setCategoryOpen(true) }} />
-            {!productModule && <Field label="Storefront position" hint="Photographs appear in ascending order."><Input type="number" min="0" max="99999" name="sortOrder" defaultValue={offer?.sortOrder ?? 0} /></Field>}
-            <Switch name="published" label="Publish in the print shop" checked={published} onChange={event => setPublished(event.target.checked)} />
+            <div className={styles.photoFields}>
+              <Field label="Title"><Input name="title" value={title} onChange={event => setTitle(event.target.value)}
+                onBlur={event => setHeading(event.currentTarget.value.trim() || "New photo")} required maxLength={160} /></Field>
+              <SelectMenu className="ui-select-field" id="print-category" label="Category" name="categoryId"
+                value={categoryId} onValueChange={setCategoryId}
+                options={[{ value: "", label: "Uncategorized" }, ...categoryOptions.map(category => ({ value: category.id, label: category.name }))]}
+                addAction={{ label: "Add Category", onClick: () => setCategoryOpen(true) }} />
+              {!productModule && <Field label="Storefront position" hint="Photographs appear in ascending order."><Input type="number" min="0" max="99999" name="sortOrder" defaultValue={offer?.sortOrder ?? 0} /></Field>}
+              <Switch name="published" label="Publish in the print shop" checked={published} onChange={event => setPublished(event.target.checked)} />
+            </div>
           </div>
         </section>
         <section className="studio-panel ui-section-card" aria-labelledby="print-format-heading">
