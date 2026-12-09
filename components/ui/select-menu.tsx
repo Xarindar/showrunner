@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, Plus } from "lucide-react";
 import { cx } from "./utils";
 
 export type SelectMenuOption = {
@@ -10,6 +10,7 @@ export type SelectMenuOption = {
 };
 
 type SelectMenuProps = {
+  addAction?: { label: string; onClick: () => void };
   className?: string;
   id: string;
   label: string;
@@ -23,7 +24,7 @@ function normalizedValue(options: SelectMenuOption[], value: string) {
   return options.some((option) => option.value === value) ? value : options[0]?.value || "";
 }
 
-export function SelectMenu({ className, id, label, name, onValueChange, options, value }: SelectMenuProps) {
+export function SelectMenu({ addAction, className, id, label, name, onValueChange, options, value }: SelectMenuProps) {
   const generatedId = useId();
   const [open, setOpen] = useState(false);
   const [internalValue, setInternalValue] = useState(() => normalizedValue(options, value));
@@ -79,13 +80,14 @@ export function SelectMenu({ className, id, label, name, onValueChange, options,
       event.preventDefault();
       const option = event.key === "Home" ? options[0] : options.at(-1);
       if (option) selectValue(option.value);
-    } else if (event.key === "Tab") {
+    } else if (event.key === "Tab" && (!addAction || event.shiftKey)) {
       setOpen(false);
     }
   };
 
   return (
-    <div className={cx("ui-select-menu", className)} data-open={open ? "true" : undefined} ref={rootRef}>
+    <div className={cx("ui-select-menu", className)} data-open={open ? "true" : undefined} ref={rootRef}
+      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
       <input name={name} type="hidden" value={selectedOption.value} />
       <label className="ui-select-label" htmlFor={id} id={labelId}>{label}</label>
       <div className="ui-select-control">
@@ -106,7 +108,8 @@ export function SelectMenu({ className, id, label, name, onValueChange, options,
       </button>
 
       {open ? (
-        <div aria-labelledby={labelId} className="ui-select-popover" id={listboxId} role="listbox">
+        <div className="ui-select-popover">
+          <div aria-labelledby={labelId} className="ui-select-list" id={listboxId} role="listbox">
           {options.map((option, index) => {
             const selected = option.value === selectedOption.value;
             return (
@@ -128,6 +131,12 @@ export function SelectMenu({ className, id, label, name, onValueChange, options,
               </button>
             );
           })}
+          </div>
+          {addAction && <button className="ui-select-option ui-select-add" type="button" onClick={() => {
+            setOpen(false);
+            rootRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+            addAction.onClick();
+          }}><Plus size={14} aria-hidden="true" /> <span>{addAction.label}</span></button>}
         </div>
       ) : null}
       </div>

@@ -4,11 +4,14 @@ import { useActionState, useEffect, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Save } from "lucide-react";
+import { ArrowLeft, Save, Upload } from "lucide-react";
+import { AssetPicker, type AssetPickerAsset } from "@/components/ui/asset-picker";
 import { BackLink } from "@/components/ui/back-link";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
+import { Modal } from "@/components/ui/modal";
 import { Notification } from "@/components/ui/notifications";
+import { SelectMenu } from "@/components/ui/select-menu";
 import { Switch } from "@/components/ui/switch";
 import { formatMoney } from "@/lib/format";
 import { retailCents } from "@/lib/prints/pricing";
@@ -16,38 +19,59 @@ import type { PrintOption } from "@/lib/prints/validation";
 import { printProduct } from "@/clients/print-preview/catalog";
 import { AdminMobileHeaderSlot } from "@/shell/admin-mobile-header";
 import studioStyles from "@/modules/scheduling/service-editor.module.css";
-import { saveArtwork, saveProductArtwork } from "./actions";
-import type { PrintPhoto, PrintPhotoAsset, PrintCategory } from "./artwork-editor";
+import { createPrintCategory, createProductPrintCategory, saveArtwork, saveProductArtwork, uploadPrintPhoto, type PrintActionState } from "./actions";
+import type { PrintPhoto, PrintCategory } from "./artwork-editor";
 import styles from "./prints.module.css";
 
 export type PhotoFormat = { option: Omit<PrintOption, "priceCents">; costCents: number | null; fixedCents: number | null };
 type PricingMode = "at-cost" | "markup" | "fixed";
 type FormatPrice = { mode: PricingMode; fixedPrice: string };
 
-export function ArtworkForm({ offer, assets, catalog, categories, markup, productModule, canManageSettings }: {
+export function ArtworkForm({ offer, initialPhoto, catalog, categories, markup, productModule, canManageSettings, canUpload }: {
   offer?: PrintPhoto;
-  assets: PrintPhotoAsset[];
+  initialPhoto: AssetPickerAsset | null;
   catalog: PhotoFormat[];
   categories: PrintCategory[];
   markup: number | null;
   productModule: boolean;
   canManageSettings: boolean;
+  canUpload: boolean;
 }) {
   const router = useRouter();
   const [state, action, pending] = useActionState(productModule ? saveProductArtwork : saveArtwork, {});
   const backHref = productModule ? "/admin/modules/products" : "/admin/modules/content/prints";
   const editorPath = productModule ? `${backHref}/photos` : backHref;
-  const [assetId, setAssetId] = useState(offer?.mediaAssetId ?? "");
-  const [choosingPhoto, setChoosingPhoto] = useState(!offer);
+  const [asset, setAsset] = useState(initialPhoto);
   const [title, setTitle] = useState(offer?.title ?? "");
+  const [heading, setHeading] = useState(offer?.title ?? "New photo");
   const [categoryId, setCategoryId] = useState(offer?.categoryId ?? "");
+  const [categoryOpen, setCategoryOpen] = useState(false);
+  const [addedCategories, setAddedCategories] = useState<PrintCategory[]>([]);
+  const [categoryState, addCategory, categoryPending] = useActionState(async (previous: PrintActionState, form: FormData) => {
+    const create = productModule ? createProductPrintCategory : createPrintCategory;
+    const result = await create(previous, form);
+    if (result.category) {
+      const category = result.category;
+      setAddedCategories(current => [...current, category]);
+      setCategoryId(category.id);
+      setCategoryOpen(false);
+    }
+    return result;
+  }, {});
   const [published, setPublished] = useState(offer?.published ?? false);
   const [prices, setPrices] = useState<Record<string, FormatPrice>>({});
   const [selectedIds, setSelectedIds] = useState(() => new Set(offer
     ? offer.options.map(option => option.id)
     : catalog.map(({ option }) => option.id)));
-  const asset = assets.find(item => item.id === assetId);
-  const heading = offer?.title ?? "New photo";
+  const categoryOptions = [...new Map([...categories, ...addedCategories].map(category => [category.id, category])).values()]
+    .sort((left, right) => left.name.localeCompare(right.name));
+
+  function choosePhoto(photo: AssetPickerAsset) {
+    setAsset(photo);
+    if (!title || title === (asset?.alt || asset?.filename || "").slice(0, 160)) {
+      setTitle((photo.alt || photo.filename).slice(0, 160));
+    }
+  }
 
   useEffect(() => {
     if (!offer && state.id && state.message) router.replace(`${editorPath}/${state.id}`);
@@ -90,38 +114,38 @@ export function ArtworkForm({ offer, assets, catalog, categories, markup, produc
     </div></header>
     {state.error && <Notification tone="danger" eventKey={state}>{state.error}</Notification>}
     {state.message && <Notification eventKey={state}>{state.message}</Notification>}
-    <form className={styles.photoEditor} action={action} onReset={event => event.preventDefault()} aria-busy={pending}>
-      <input type="hidden" name="id" value={state.id || offer?.id || ""} />
+    {categoryState.error && <Notification tone="danger" eventKey={categoryState}>{categoryState.error}</Notification>}
+    {categoryState.message && <Notification eventKey={categoryState}>{categoryState.message}</Notification>}
+    <form id="print-photo-form" className={styles.photoEditor} action={action} onReset={event => event.preventDefault()} aria-busy={pending}>
+      <input type="hidden" name="artworkId" value={state.id || offer?.id || ""} />
       <input type="hidden" name="revision" value={state.revision ?? offer?.revision ?? 0} />
-      <input type="hidden" name="mediaAssetId" value={assetId} />
+      <input type="hidden" name="mediaAssetId" value={asset?.id ?? ""} />
       <input type="hidden" name="selections" value={JSON.stringify(selections)} />
       <div className="product-studio-main">
         <section className="studio-panel ui-section-card" aria-labelledby="print-photo-heading">
           <div className="ui-section-header"><h2 id="print-photo-heading">Photo</h2></div>
           <div className="ui-section-body">
-            {choosingPhoto ? <>
-              {assets.length ? <div className={styles.photoPicker}>
-                {assets.map(item => <button key={item.id} className={styles.photoChoice} type="button" aria-pressed={item.id === assetId}
-                  onClick={() => {
-                    setAssetId(item.id);
-                    if (!title || title === asset?.alt || title === asset?.filename) setTitle((item.alt || item.filename).slice(0, 160));
-                    setChoosingPhoto(false);
-                  }}>
-                  <Image unoptimized loading="lazy" width={192} height={128} src={`/api/media/assets/${encodeURIComponent(item.id)}?variant=CARD`} alt="" />
-                  <span>{item.alt || item.filename}</span>
-                </button>)}
-              </div> : <p>All eligible photos are already listed. Add photos to a published public portfolio album to get started.</p>}
-            </> : <>
-              <Image unoptimized width={600} height={400} className={styles.preview} src={`/api/media/assets/${encodeURIComponent(assetId)}?variant=FULL`} alt={title || "Selected photo"} />
-              {!offer && !state.id && <Button type="button" variant="secondary" onClick={() => setChoosingPhoto(true)}>Choose a different photo</Button>}
-              <Field label="Title"><Input name="title" value={title} onChange={event => setTitle(event.target.value)} required maxLength={160} /></Field>
-              <Field label="Category"><Select name="categoryId" value={categoryId} onChange={event => setCategoryId(event.target.value)}>
-                <option value="">Uncategorized</option>
-                {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
-              </Select></Field>
-              {!productModule && <Field label="Storefront position" hint="Photographs appear in ascending order."><Input type="number" min="0" max="99999" name="sortOrder" defaultValue={offer?.sortOrder ?? 0} /></Field>}
-              <Switch name="published" label="Publish in the print shop" checked={published} onChange={event => setPublished(event.target.checked)} />
-            </>}
+            {offer || state.id ? (
+              <div className="product-image-stage has-image">
+                {asset && <Image unoptimized fill sizes="(max-width: 760px) 100vw, 800px" src={asset.thumbnailUrl} alt={asset.alt} />}
+              </div>
+            ) : (
+              <AssetPicker assets={[]} canUpload={canUpload} libraryPurpose="print-photo" singleUpload uploadAction={uploadPrintPhoto}
+                onSelectAsset={choosePhoto} onUploadedAssets={photos => { if (photos[0]) choosePhoto(photos[0]); }}
+                title="Choose print photo" confirmLabel="Use photo"
+                triggerClassName={`product-image-stage product-image-stage-trigger${asset ? " has-image" : ""}`}>
+                {asset ? <Image unoptimized fill sizes="(max-width: 760px) 100vw, 800px" src={asset.url || asset.thumbnailUrl} alt={asset.alt} />
+                  : <span className="studio-media-empty"><Upload aria-hidden="true" size={26} />{canUpload ? "Choose or upload photo" : "Choose photo"}</span>}
+              </AssetPicker>
+            )}
+            <Field label="Title"><Input name="title" value={title} onChange={event => setTitle(event.target.value)}
+              onBlur={event => setHeading(event.currentTarget.value.trim() || "New photo")} required maxLength={160} /></Field>
+            <SelectMenu className="ui-select-field" id="print-category" label="Category" name="categoryId"
+              value={categoryId} onValueChange={setCategoryId}
+              options={[{ value: "", label: "Uncategorized" }, ...categoryOptions.map(category => ({ value: category.id, label: category.name }))]}
+              addAction={{ label: "Add Category", onClick: () => setCategoryOpen(true) }} />
+            {!productModule && <Field label="Storefront position" hint="Photographs appear in ascending order."><Input type="number" min="0" max="99999" name="sortOrder" defaultValue={offer?.sortOrder ?? 0} /></Field>}
+            <Switch name="published" label="Publish in the print shop" checked={published} onChange={event => setPublished(event.target.checked)} />
           </div>
         </section>
         <section className="studio-panel ui-section-card" aria-labelledby="print-format-heading">
@@ -147,7 +171,10 @@ export function ArtworkForm({ offer, assets, catalog, categories, markup, produc
                     const checked = event.target.checked;
                     setSelectedIds(current => {
                       const next = new Set(current);
-                      for (const { option } of options) checked ? next.add(option.id) : next.delete(option.id);
+                      for (const { option } of options) {
+                        if (checked) next.add(option.id);
+                        else next.delete(option.id);
+                      }
                       return next;
                     });
                   }} />
@@ -176,11 +203,20 @@ export function ArtworkForm({ offer, assets, catalog, categories, markup, produc
         </section>
       </div>
       <footer className={studioStyles.saveFooter}>
-        <Button type="submit" disabled={pending || choosingPhoto || !assetId || !selections.length}>
+        <Button type="submit" disabled={pending || !asset || !selections.length}>
           <Save size={16} />{pending ? "Saving…" : "Save photo"}
         </Button>
       </footer>
     </form>
+    <Modal className="service-preset-modal" open={categoryOpen} onClose={() => { if (!categoryPending) setCategoryOpen(false); }} title="Add Category">
+      {categoryOpen && <form action={addCategory} className="service-preset-modal-body" onReset={event => event.preventDefault()}>
+        <Field label="Category name"><Input name="name" maxLength={80} required autoFocus autoComplete="off" /></Field>
+        <div className="module-modal-actions">
+          <Button type="button" variant="ghost" disabled={categoryPending} onClick={() => setCategoryOpen(false)}>Cancel</Button>
+          <Button type="submit" disabled={categoryPending}>{categoryPending ? "Adding…" : "Add Category"}</Button>
+        </div>
+      </form>}
+    </Modal>
   </div>;
 }
 

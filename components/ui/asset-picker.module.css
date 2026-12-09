@@ -111,7 +111,6 @@
   text-align: center;
 }
 .empty p { margin: 0; color: var(--color-muted); max-width: 42ch; }
-.emptyIcon { display: none; }
 .footer {
   display: flex;
   align-items: center;
@@ -145,4 +144,5 @@
 .breadcrumbs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sd-space-4); margin-top: var(--sd-space-8); }
 .breadcrumbs > span { display: flex; align-items: center; min-width: 0; }
 .breadcrumbs button { overflow-wrap: anywhere; white-space: normal; }
-.folderIcon { display: grid; place-items: center; aspect-ratio: 4/3; color: var(--color-muted); }
+.folderOption { gap: var(--sd-space-4); }
+.folderOption .optionCopy strong { white-space: normal; overflow-wrap: anywhere; }

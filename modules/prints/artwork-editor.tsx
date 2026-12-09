@@ -15,7 +15,6 @@ import type { PrintOption } from "@/lib/prints/validation";
 import styles from "./prints.module.css";
 
 export type PrintPhoto = { id: string; mediaAssetId: string; title: string; sortOrder: number; published: boolean; options: PrintOption[]; revision: number; categoryId: string | null };
-export type PrintPhotoAsset = { id: string; alt: string | null; filename: string };
 export type PrintCategory = { id: string; name: string };
 
 export function ArtworkEditor({ offers, categories, hasPhotos, productModule }: {
@@ -87,7 +86,7 @@ export function ArtworkEditor({ offers, categories, hasPhotos, productModule }: 
                 </form>}</td>
               </tr>;
             })}
-            {!filtered.length && <tr><td colSpan={5}>{query ? "No photos match this search." : hasPhotos ? "Choose a photo to start selling prints." : "Add photographs to a public portfolio album to sell prints."}</td></tr>}
+            {!filtered.length && <tr><td colSpan={5}>{query ? "No photos match this search." : hasPhotos ? "Choose a photo to start selling prints." : "Upload a photo to start selling prints."}</td></tr>}
           </tbody>
         </table>
       </ResponsiveTableFrame>

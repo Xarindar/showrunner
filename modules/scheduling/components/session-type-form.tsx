@@ -2,7 +2,7 @@
 import type { PackageField } from "@/lib/scheduling/package-fields";
 import { BackLink } from "@/components/ui/back-link";
 
-import { useActionState, type ComponentProps } from "react";
+import { useActionState, useState, type ComponentProps } from "react";
 import type { Service } from "@prisma/client";
 import { ArrowLeft, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -35,7 +35,7 @@ export function SessionTypeForm({ packageFields, canUpload, rates, tags, booking
   const [state, action, pending] = useActionState(initialService ? updateSessionTypeAction : createServiceAction, { error: "" });
   const formId = initialService ? "service-core-form" : "new-session-type-form";
   const detailsId = initialService ? "session-details-title" : "new-session-details-title";
-  const title = initialService?.name ?? "New session";
+  const [title, setTitle] = useState(initialService?.name ?? "New session");
   return <div className={`${styles.page} stack product-studio-page product-editor-page service-editor-page has-mobile-shell-header`}>
     <AdminMobileHeaderSlot backHref="/admin/modules/services" title={title} />
     <header className="page-header service-studio-header"><div className={styles.heading}>
@@ -53,7 +53,8 @@ export function SessionTypeForm({ packageFields, canUpload, rates, tags, booking
         <section className="studio-panel ui-section-card" aria-labelledby={detailsId}>
           <div className="ui-section-header"><h2 id={detailsId}>Session details</h2></div>
           <div className="ui-section-body">
-            <Field label="Session name"><Input name="name" autoComplete="off" defaultValue={initialService?.name ?? ""} required placeholder="Family session" /></Field>
+            <Field label="Session name"><Input name="name" autoComplete="off" defaultValue={initialService?.name ?? ""}
+              onBlur={event => setTitle(event.currentTarget.value.trim() || "New session")} required placeholder="Family session" /></Field>
             <Field label="Description"><Textarea id="service-description" name="description" defaultValue={initialService?.description ?? ""} rows={3} /></Field>
             <ServicePresetField defaultValue={initialService?.category ?? ""} emptyLabel="Uncategorized" id="service-category" label="Category" name="category" newLabel="New category" newPlaceholder="Category name" options={categoryOptions} />
             <ServiceMediaFields canUpload={canUpload} {...initialMedia} />

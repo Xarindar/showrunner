@@ -5,6 +5,7 @@ import { nonEmptyStringArrayFromUnknown } from "@/lib/format";
 import { mediaAssetDisplayUrl } from "@/lib/media";
 import { summarizeMediaTags } from "@/lib/media-tags";
 import { prisma } from "@/lib/prisma";
+import { artworkSourceWhere } from "@/lib/prints/store";
 import { getSiteSettings } from "@/lib/site";
 
 const pageSize = 24;
@@ -24,7 +25,10 @@ export async function GET(request: NextRequest) {
   const tag = (request.nextUrl.searchParams.get("tag") || "").trim().slice(0, 120);
   const folder = (request.nextUrl.searchParams.get("folder") || "").trim().slice(0, 200);
   const page = positivePage(request.nextUrl.searchParams.get("page"));
-  const baseWhere: Prisma.MediaAssetWhereInput = await getAccessibleMediaWhere(user, settings.siteId, {
+  const printPhotos = request.nextUrl.searchParams.get("purpose") === "print-photo";
+  const baseWhere: Prisma.MediaAssetWhereInput = await getAccessibleMediaWhere(user, settings.siteId, printPhotos ? {
+    ...artworkSourceWhere(settings.siteId), printArtworks: { none: { siteId: settings.siteId } }
+  } : {
     deletedAt: null,
     isPrivate: false,
     mimeType: { startsWith: "image/", mode: "insensitive" }
