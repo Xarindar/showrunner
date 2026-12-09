@@ -5,7 +5,7 @@ import { getSiteSettings } from "@/lib/site";
 import { prisma } from "@/lib/prisma";
 import { artworkSourceWhere, printPhotoDrivers } from "@/lib/prints/artwork-source";
 import { catalogPrintOption, studioOffers } from "@/lib/prints/pricing";
-import { printOptionsSchema } from "@/lib/prints/validation";
+import { artworkDraftSchema, savedArtworkOptionsSchema } from "@/lib/prints/validation";
 import { ArtworkEditor } from "@/modules/prints/artwork-editor";
 import { ArtworkForm } from "@/modules/prints/artwork-form";
 
@@ -18,7 +18,7 @@ export async function PrintArtworkPage({ productModule = false }: { productModul
     prisma.printCategory.findMany({ where: { siteId }, orderBy: { nameKey: "asc" }, select: { id: true, name: true } }),
   ]);
   const offers = rows.map(({ id, mediaAssetId, title, sortOrder, published, revision, categoryId, options }) =>
-    ({ id, mediaAssetId, title, sortOrder, published, revision, categoryId, options: printOptionsSchema.parse(options) }));
+    ({ id, mediaAssetId, title, sortOrder, published, revision, categoryId, options: savedArtworkOptionsSchema.parse(options) }));
   return <div className="stack products-workspace service-workspace">
     <header className="page-header"><h1>{productModule ? "Products" : "Prints"}</h1></header>
     <div className="admin-index-panel">
@@ -47,7 +47,8 @@ export async function PrintArtworkEditPage({ photoId, productModule = false }: {
   const catalog = studioOffers.parse(pricing?.offers ?? []).map(offer => ({
     option: catalogPrintOption(offer), costCents: offer.costCents, fixedCents: offer.fixedCents
   }));
-  return <ArtworkForm key={photoId} offer={row ? { ...row, options: printOptionsSchema.parse(row.options) } : undefined}
+  return <ArtworkForm key={photoId} offer={row ? { ...row, options: savedArtworkOptionsSchema.parse(row.options) } : undefined}
+    draft={row?.draft ? artworkDraftSchema.parse(row.draft) : undefined}
     initialPhoto={initialPhoto} categories={categories} catalog={catalog} markup={markup} productModule={productModule}
     canUpload={hasAdminPermission(actor, "media:manage") && printPhotoDrivers.some(driver => driver === mediaDriver) && isMediaUploadDriverConfigured(mediaDriver)}
     canManageSettings={hasAdminPermission(actor, "settings:update")} />;

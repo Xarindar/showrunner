@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Save, Upload } from "lucide-react";
@@ -14,7 +14,7 @@ import { SelectMenu } from "@/components/ui/select-menu";
 import { Switch } from "@/components/ui/switch";
 import { formatMoney } from "@/lib/format";
 import { retailCents } from "@/lib/prints/pricing";
-import type { PrintOption } from "@/lib/prints/validation";
+import type { ArtworkDraft, PrintOption } from "@/lib/prints/validation";
 import { printProduct } from "@/clients/print-preview/catalog";
 import { AdminMobileHeaderSlot } from "@/shell/admin-mobile-header";
 import studioStyles from "@/modules/scheduling/service-editor.module.css";
@@ -26,8 +26,9 @@ export type PhotoFormat = { option: Omit<PrintOption, "priceCents">; costCents: 
 type PricingMode = "at-cost" | "markup" | "fixed";
 type FormatPrice = { mode: PricingMode; fixedPrice: string };
 
-export function ArtworkForm({ offer, initialPhoto, catalog, categories, markup, productModule, canManageSettings, canUpload }: {
+export function ArtworkForm({ offer, draft, initialPhoto, catalog, categories, markup, productModule, canManageSettings, canUpload }: {
   offer?: PrintPhoto;
+  draft?: ArtworkDraft;
   initialPhoto: AssetPickerAsset | null;
   catalog: PhotoFormat[];
   categories: PrintCategory[];
@@ -38,12 +39,13 @@ export function ArtworkForm({ offer, initialPhoto, catalog, categories, markup, 
 }) {
   const router = useRouter();
   const [state, action, pending] = useActionState(productModule ? saveProductArtwork : saveArtwork, {});
+  const formRef = useRef<HTMLFormElement>(null);
   const backHref = productModule ? "/admin/modules/products" : "/admin/modules/content/prints";
   const editorPath = productModule ? `${backHref}/photos` : backHref;
   const [asset, setAsset] = useState(initialPhoto);
-  const [title, setTitle] = useState(offer?.title ?? "");
-  const [heading, setHeading] = useState(offer?.title ?? "New photo");
-  const [categoryId, setCategoryId] = useState(offer?.categoryId ?? "");
+  const [title, setTitle] = useState(draft?.title ?? offer?.title ?? "");
+  const [heading, setHeading] = useState(draft?.title ?? offer?.title ?? "New photo");
+  const [categoryId, setCategoryId] = useState((draft ? draft.categoryId : offer?.categoryId) ?? "");
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [addedCategories, setAddedCategories] = useState<PrintCategory[]>([]);
   const [categoryState, addCategory, categoryPending] = useActionState(async (previous: PrintActionState, form: FormData) => {
@@ -57,11 +59,11 @@ export function ArtworkForm({ offer, initialPhoto, catalog, categories, markup, 
     }
     return result;
   }, {});
-  const [published, setPublished] = useState(offer?.published ?? false);
+  const [published, setPublished] = useState(draft?.published ?? offer?.published ?? false);
   const [prices, setPrices] = useState<Record<string, FormatPrice>>({});
-  const [selectedIds, setSelectedIds] = useState(() => new Set(offer
-    ? offer.options.map(option => option.id)
-    : catalog.map(({ option }) => option.id)));
+  const [selectedIds, setSelectedIds] = useState(() => new Set(
+    draft?.selections.map(option => option.id) ?? offer?.options.map(option => option.id) ?? catalog.map(({ option }) => option.id)
+  ));
   const categoryOptions = [...new Map([...categories, ...addedCategories].map(category => [category.id, category])).values()]
     .sort((left, right) => left.name.localeCompare(right.name));
 
@@ -72,9 +74,19 @@ export function ArtworkForm({ offer, initialPhoto, catalog, categories, markup, 
     }
   }
 
+  function saveDraftForMarkup() {
+    if (!formRef.current) return;
+    const form = new FormData(formRef.current);
+    form.set("intent", "markup-draft");
+    startTransition(() => action(form));
+  }
+
   useEffect(() => {
-    if (!offer && state.id && state.message) router.replace(`${editorPath}/${state.id}`);
-  }, [editorPath, offer, router, state.id, state.message]);
+    if (state.id && state.markupDraft) {
+      const params = new URLSearchParams({ printDraft: state.id, ...(productModule ? {} : { from: "content" }) });
+      router.replace(`/admin/modules/settings/whcc?${params}#whcc-default-markup`);
+    } else if (!offer && state.id && state.message) router.replace(`${editorPath}/${state.id}`);
+  }, [editorPath, offer, productModule, router, state.id, state.markupDraft, state.message]);
 
   const formats = new Map<string, { label: string; options: PhotoFormat[] }>();
   const available = new Map(catalog.map(format => [format.option.id, format]));
@@ -88,20 +100,24 @@ export function ArtworkForm({ offer, initialPhoto, catalog, categories, markup, 
   }
   const allSelected = catalog.length > 0 && catalog.every(({ option }) => selectedIds.has(option.id));
   const savedOptions = new Map(offer?.options.map(option => [option.id, option]));
+  const draftSelections = new Map(draft?.selections.map(selection => [selection.id, selection]));
   const formatRows = [...formats].map(([id, format]) => {
     const selected = format.options.filter(({ option }) => selectedIds.has(option.id));
     const savedChoice = selected.find(({ option }) => savedOptions.has(option.id));
     const saved = savedChoice && savedOptions.get(savedChoice.option.id);
     const fixed = saved?.retailOverrideCents === undefined ? savedChoice?.fixedCents : saved.retailOverrideCents;
-    const price: FormatPrice = prices[id] ?? {
+    const draftPrice = selected.map(({ option }) => draftSelections.get(option.id)).find(selection => selection?.mode);
+    const price: FormatPrice = prices[id] ?? (draftPrice?.mode ? {
+      mode: draftPrice.mode, fixedPrice: draftPrice.fixedPrice ?? "",
+    } : {
       mode: typeof fixed === "number" ? "fixed" : saved?.retailMarkupBps === 0 || (!saved && markup === null) ? "at-cost" : "markup",
       fixedPrice: typeof fixed === "number" ? (fixed / 100).toFixed(2) : ""
-    };
-    return { id, ...format, selected, price };
+    });
+    return { id, ...format, selected, price, draftPrice };
   });
-  const selections = formatRows.flatMap(({ id, selected, price }) => selected.map(({ option }) => ({
+  const selections = formatRows.flatMap(({ id, selected, price, draftPrice }) => selected.map(({ option }) => ({
     id: option.id,
-    ...(prices[id] || !savedOptions.has(option.id) ? price : {})
+    ...(prices[id] || draftPrice || !savedOptions.has(option.id) ? price : {})
   })));
   const photoPreview = asset && (
     // eslint-disable-next-line @next/next/no-img-element -- Keep the authenticated preview's intrinsic proportions without guessing its dimensions.
@@ -113,13 +129,13 @@ export function ArtworkForm({ offer, initialPhoto, catalog, categories, markup, 
     <header className="page-header service-studio-header"><div className={studioStyles.heading}>
       <BackLink href={backHref} size="sm" variant="ghost"><ArrowLeft size={15} />{productModule ? "Products" : "Prints"}</BackLink>
       <h1>{heading}</h1>
-      {offer && <span className={published ? "ui-badge ui-badge-success" : "ui-badge"}>{published ? "Published" : "Draft"}</span>}
+      {offer && <span className={!draft && published ? "ui-badge ui-badge-success" : "ui-badge"}>{!draft && published ? "Published" : "Draft"}</span>}
     </div></header>
     {state.error && <Notification tone="danger" eventKey={state}>{state.error}</Notification>}
     {state.message && <Notification eventKey={state}>{state.message}</Notification>}
     {categoryState.error && <Notification tone="danger" eventKey={categoryState}>{categoryState.error}</Notification>}
     {categoryState.message && <Notification eventKey={categoryState}>{categoryState.message}</Notification>}
-    <form id="print-photo-form" className={styles.photoEditor} action={action} onReset={event => event.preventDefault()} aria-busy={pending}>
+    <form id="print-photo-form" ref={formRef} className={styles.photoEditor} action={action} onReset={event => event.preventDefault()} aria-busy={pending}>
       <input type="hidden" name="artworkId" value={state.id || offer?.id || ""} />
       <input type="hidden" name="revision" value={state.revision ?? offer?.revision ?? 0} />
       <input type="hidden" name="mediaAssetId" value={asset?.id ?? ""} />
@@ -147,7 +163,7 @@ export function ArtworkForm({ offer, initialPhoto, catalog, categories, markup, 
                 value={categoryId} onValueChange={setCategoryId}
                 options={[{ value: "", label: "Uncategorized" }, ...categoryOptions.map(category => ({ value: category.id, label: category.name }))]}
                 addAction={{ label: "Add Category", onClick: () => setCategoryOpen(true) }} />
-              {!productModule && <Field label="Storefront position" hint="Photographs appear in ascending order."><Input type="number" min="0" max="99999" name="sortOrder" defaultValue={offer?.sortOrder ?? 0} /></Field>}
+              {!productModule && <Field label="Storefront position" hint="Photographs appear in ascending order."><Input type="number" min="0" max="99999" name="sortOrder" defaultValue={draft?.sortOrder ?? offer?.sortOrder ?? 0} /></Field>}
               <Switch name="published" label="Publish in the print shop" checked={published} onChange={event => setPublished(event.target.checked)} />
             </div>
           </div>
@@ -197,7 +213,13 @@ export function ArtworkForm({ offer, initialPhoto, catalog, categories, markup, 
                       setPrices(current => ({ ...current, [id]: { ...price, fixedPrice } }));
                     }} /> : <Input key="auto" className={styles.automaticPrice} readOnly value={amount} />}
                   </Field>
-                  <small className={styles.formatCost}>Lab cost {displayRange(costs)}{selected.some(({ option }) => option.dynamic) ? " for the default configuration" : ""}</small>
+                  {price.mode === "markup" && markup === null ? (
+                    <div className={styles.formatCost}>
+                      {canManageSettings ? <Button type="button" onClick={saveDraftForMarkup} variant="ghost" size="sm"
+                        disabled={pending}>No markup is set, set default markup in settings</Button>
+                        : <small>No markup is set. Ask a settings administrator to set the default markup.</small>}
+                    </div>
+                  ) : <small className={styles.formatCost}>Lab cost {displayRange(costs)}{selected.some(({ option }) => option.dynamic) ? " for the default configuration" : ""}</small>}
                 </div>}
               </div>;
             })}

@@ -14,6 +14,20 @@ export const printOptionSchema = z.object({
 export const printOptionsSchema = z.array(printOptionSchema).min(1)
   .refine(rows => new Set(rows.map(row => row.id)).size === rows.length && new Set(rows.map(row => `${row.product || 'photo-print'}/${row.size}/${row.finish}`)).size === rows.length, "Each product, size and finish must appear once.");
 export type PrintOption = z.infer<typeof printOptionSchema>;
+export const savedArtworkOptionsSchema = z.union([printOptionsSchema, z.tuple([])]);
+export const artworkFormatSelectionsSchema = z.array(z.object({
+  id: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/),
+  mode: z.enum(["at-cost", "markup", "fixed"]).optional(),
+  fixedPrice: z.string().optional(),
+})).min(1);
+export const artworkDraftSchema = z.object({
+  title: z.string().min(1).max(160),
+  categoryId: z.string().nullable(),
+  published: z.boolean(),
+  sortOrder: z.number().int().min(0).max(99999).optional(),
+  selections: artworkFormatSelectionsSchema,
+});
+export type ArtworkDraft = z.infer<typeof artworkDraftSchema>;
 export const allowanceSchema = z.array(z.object({ optionId: z.string(), quantity: z.number().int().min(1).max(100) }).strict()).max(30)
   .refine(rows => new Set(rows.map(row => row.optionId)).size === rows.length);
 export const printSelectionsSchema = z.array(z.object({

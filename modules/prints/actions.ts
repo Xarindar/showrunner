@@ -4,17 +4,17 @@ import { Prisma } from "@prisma/client";
 import { after } from "next/server";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
-import { getAccessibleMediaWhere, requireAdmin } from "@/lib/auth";
+import { getAccessibleMediaWhere, hasAdminPermission, requireAdmin } from "@/lib/auth";
 import { recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { getSiteSettings } from "@/lib/site";
-import { printOptionsSchema } from "@/lib/prints/validation";
+import { artworkFormatSelectionsSchema, printOptionsSchema, savedArtworkOptionsSchema } from "@/lib/prints/validation";
 import { artworkSourceWhere, printPhotoDrivers, printPhotoTypes } from "@/lib/prints/artwork-source";
 import { artworkOffer, publishedOption, studioOffers } from "@/lib/prints/pricing";
 import { encryptWhccKey, localPrintFixturesEnabled, validateWhccTestKey } from "@/lib/prints/whcc";
 import { uploadLibraryAsset } from "@/modules/media/actions";
 
-export type PrintActionState = { error?: string; message?: string; revision?: number; id?: string; category?: { id: string; name: string } };
+export type PrintActionState = { error?: string; message?: string; revision?: number; id?: string; markupDraft?: boolean; category?: { id: string; name: string } };
 
 export async function uploadPrintPhoto(form: FormData) {
   await requireAdmin("media:manage");
@@ -75,7 +75,10 @@ async function persistArtwork(actor: Awaited<ReturnType<typeof requireAdmin>>, f
   const id = String(form.get("artworkId") || "");
   const revision = Number(form.get("revision"));
   const failure = (error: string): PrintActionState => ({ error, id, revision: Number.isSafeInteger(revision) ? revision : 0 });
+  const markupDraft = form.get("intent") === "markup-draft";
+  if (markupDraft && !hasAdminPermission(actor, "settings:update")) return failure("You need permission to edit print settings.");
   const mediaAssetId = String(form.get("mediaAssetId") || "");
+  if (!mediaAssetId) return failure("Choose a photo before saving.");
   const categoryId = String(form.get("categoryId") || "") || null;
   if (categoryId && !await prisma.printCategory.findUnique({ where: { siteId_id: { siteId, id: categoryId } } })) {
     return failure("Choose a category from this print shop.");
@@ -84,16 +87,11 @@ async function persistArtwork(actor: Awaited<ReturnType<typeof requireAdmin>>, f
   if (!title || title.length > 160) return failure("Enter an artwork title of 160 characters or fewer.");
   const sortOrder = form.has("sortOrder") ? Number(form.get("sortOrder")) : undefined;
   if (sortOrder !== undefined && (!Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 99999)) return failure("Choose a position from 0 to 99999.");
-  const selectionSchema = z.array(z.object({
-    id: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/),
-    mode: z.enum(["at-cost", "markup", "fixed"]).optional(),
-    fixedPrice: z.string().optional()
-  })).min(1);
-  let selections: z.infer<typeof selectionSchema>;
+  let selections: z.infer<typeof artworkFormatSelectionsSchema>;
   try {
-    selections = selectionSchema.parse(JSON.parse(String(form.get("selections") ?? "")));
+    selections = artworkFormatSelectionsSchema.parse(JSON.parse(String(form.get("selections") ?? "")));
   } catch { return failure("Choose at least one print format."); }
-  if (selections.some(({ mode, fixedPrice }) => mode === "fixed" && (!fixedPrice
+  if (!markupDraft && selections.some(({ mode, fixedPrice }) => mode === "fixed" && (!fixedPrice
     || !/^\d{1,5}(\.\d{1,2})?$/.test(fixedPrice) || Number(fixedPrice) <= 0 || Number(fixedPrice) > 10000))) {
     return failure("Enter a fixed price between $0.01 and $10,000 for each format using Fixed price.");
   }
@@ -102,7 +100,35 @@ async function persistArtwork(actor: Awaited<ReturnType<typeof requireAdmin>>, f
     id ? prisma.printArtwork.findFirst({ where: { id, siteId }, select: { options: true, published: true } }) : null
   ]);
   const catalog = new Map(studioOffers.parse(pricing?.offers ?? []).map(offer => [offer.id, offer]));
-  const prior = previous ? printOptionsSchema.parse(previous.options) : [];
+  const prior = previous ? savedArtworkOptionsSchema.parse(previous.options) : [];
+  const source = { ...artworkSourceWhere(siteId), id: mediaAssetId };
+  const accessibleSource = id ? source : await getAccessibleMediaWhere(actor, siteId, source);
+  const published = form.get("published") === "on";
+  if (markupDraft) {
+    if (selections.some(({ id }) => !catalog.has(id) && !prior.some(option => option.id === id))) {
+      return failure("A selected print format is unavailable. Reload before saving.");
+    }
+    const draft = { title, categoryId, published, selections, ...(sortOrder === undefined ? {} : { sortOrder }) };
+    try {
+      const saved = await prisma.$transaction(async tx => {
+        if (!await tx.mediaAsset.findFirst({ where: accessibleSource, select: { id: true } })) throw new Error("Unavailable artwork");
+        if (!id) return tx.printArtwork.create({
+          data: { siteId, mediaAssetId, title, categoryId, sortOrder, draft, published: false, options: [] },
+          select: { id: true, revision: true },
+        });
+        const updated = await tx.printArtwork.updateMany({ where: { id, siteId, mediaAssetId, revision }, data: { draft, revision: { increment: 1 } } });
+        if (!updated.count) throw new Error("Stale artwork");
+        return { id, revision: revision + 1 };
+      });
+      await recordAuditLog({ actor, siteId, action: "prints.artwork_draft_saved", targetType: "print_artwork", targetId: saved.id });
+      revalidatePath("/admin/modules/content/prints");
+      revalidatePath("/admin/modules/products");
+      return { ...saved, markupDraft: true, message: "Print photo draft saved." };
+    } catch { return failure("The draft could not be saved. Reload to check availability or changes in another window."); }
+  }
+  if (pricing?.markupBps == null && selections.some(({ mode }) => mode === "markup")) {
+    return failure("Set the default markup in WHCC Settings before saving this price.");
+  }
   const selected = selections.map(({ id: optionId, mode, fixedPrice }) => {
     const saved = prior.find(row => row.id === optionId);
     const offer = catalog.get(optionId);
@@ -124,12 +150,10 @@ async function persistArtwork(actor: Awaited<ReturnType<typeof requireAdmin>>, f
   const checked = printOptionsSchema.safeParse(selected);
   if (!checked.success) return failure("Choose a format with a lab cost, set the default markup in WHCC Settings, or enter a fixed price.");
   const options = checked.data;
-  const source = { ...artworkSourceWhere(siteId), id: mediaAssetId };
-  const accessibleSource = id ? source : await getAccessibleMediaWhere(actor, siteId, source);
   let saved;
   try {
     saved = await prisma.$transaction(async tx => {
-      const data = { title, options, ...(sortOrder === undefined ? {} : { sortOrder }), published: form.get("published") === "on",
+      const data = { title, options, draft: Prisma.DbNull, ...(sortOrder === undefined ? {} : { sortOrder }), published,
         ...(form.has("categoryId") ? { categoryId } : {}) };
       if (!id || data.published) {
         const asset = await tx.mediaAsset.findFirst({ where: accessibleSource, select: { id: true } });
