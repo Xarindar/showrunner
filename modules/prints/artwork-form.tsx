@@ -170,11 +170,12 @@ export function ArtworkForm({ offer, draft, initialPhoto, catalog, categories, m
         </section>
         <section className="studio-panel ui-section-card" aria-labelledby="print-format-heading">
           <div className="ui-section-header"><h2 id="print-format-heading">Print formats</h2>
-            {catalog.length > 0 && <Button type="button" size="sm" variant="secondary" onClick={() => setSelectedIds(current => allSelected
-              ? new Set([...current].filter(id => !available.has(id)))
-              : new Set([...current, ...available.keys()]))}>
-              {allSelected ? "Clear all" : "Select all"}
-            </Button>}
+            {formats.size > 0 && <div className="ui-inline-actions">
+              <Button type="button" size="sm" variant="secondary" disabled={!catalog.length || allSelected}
+                onClick={() => setSelectedIds(current => new Set([...current, ...available.keys()]))}>Enable all</Button>
+              <Button type="button" size="sm" variant="secondary" disabled={!selectedIds.size}
+                onClick={() => setSelectedIds(new Set())}>Clear all</Button>
+            </div>}
           </div>
           <div className="ui-section-body">
             {formatRows.map(({ id, label, options, selected, price }) => {
