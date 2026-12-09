@@ -12,6 +12,7 @@ model PrintArtwork {
   title        String
   published    Boolean @default(false)
   options      Json
+  draft        Json?
   revision     Int @default(1)
   updatedAt    DateTime @updatedAt
   @@unique([siteId, mediaAssetId])
