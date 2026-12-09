@@ -8,6 +8,32 @@
 .photoCell { display: flex; align-items: center; gap: var(--space-2); }
 .photoCell img { object-fit: contain; border-radius: var(--radius-control); background: var(--color-surface-sunken); }
 .photoEditor { display: grid; gap: var(--space-4); min-width: 0; }
+.photoDetails {
+  grid-template-columns: minmax(0, min(45%, 32rem)) minmax(0, 1fr);
+  align-items: start;
+}
+.photoMedia { min-width: 0; }
+.photoPreview {
+  display: block;
+  max-inline-size: 100%;
+  max-block-size: min(56svh, 30rem);
+  border-radius: var(--radius-control);
+}
+.photoPreviewButton {
+  display: block;
+  max-inline-size: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  cursor: pointer;
+}
+.photoFields { display: grid; gap: var(--space-4); min-width: 0; }
+@media (max-width: 780px) {
+  .photoDetails { grid-template-columns: minmax(0, 1fr); }
+  .photoPreview, .photoPreviewButton { margin-inline: auto; }
+  .photoPreview { max-block-size: min(50svh, 24rem); }
+}
 .formatCard { min-width: 0; }
 .formatCard[data-enabled="true"] {
   border: 1px solid var(--color-border);

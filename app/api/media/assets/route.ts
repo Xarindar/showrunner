@@ -102,7 +102,7 @@ export async function GET(request: NextRequest) {
         id: asset.id,
         source: "library",
         tags: nonEmptyStringArrayFromUnknown(asset.tags),
-        thumbnailUrl: mediaAssetDisplayUrl(asset, MediaVariantType.CARD),
+        thumbnailUrl: mediaAssetDisplayUrl(asset, MediaVariantType.THUMBNAIL),
         url: mediaAssetDisplayUrl(asset, MediaVariantType.HERO)
       })),
       page,

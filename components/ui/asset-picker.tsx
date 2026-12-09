@@ -140,6 +140,7 @@ export function AssetPicker({
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [previewAsset, setPreviewAsset] = useState<AssetPickerAsset | null>(null);
   const [uploading, setUploading] = useState(false);
   const [libraryAssets, setLibraryAssets] = useState(assets);
   const [libraryPage, setLibraryPage] = useState(1);
@@ -500,6 +501,7 @@ export function AssetPicker({
                   : "Select an image"}
               </p>
               <div className="module-modal-actions">
+                <Button disabled={!selectedAsset} onClick={() => setPreviewAsset(selectedAsset)} size="sm" type="button" variant="secondary">Preview</Button>
                 <Button onClick={closePicker} size="sm" type="button" variant="secondary">Cancel</Button>
                 {onSelectAsset ? (
                   <Button disabled={!selectedAsset} onClick={confirmSelection} size="sm" type="button">
@@ -528,6 +530,12 @@ export function AssetPicker({
             void loadLibrary("", 1, false, "all", null, "");
           }} />
         )}
+      </Modal>
+      <Modal className={cx(uploadStyles.dialog, styles.modal)} bodyClassName={styles.body} open={open && Boolean(previewAsset)}
+        onClose={() => setPreviewAsset(null)} title={previewAsset?.filename || "Image preview"} closeLabel="Close preview">
+        {previewAsset && <div className={styles.preview}>
+          <NextImage alt={previewAsset.alt} src={previewAsset.url || previewAsset.thumbnailUrl} fill unoptimized />
+        </div>}
       </Modal>
     </>
   );
