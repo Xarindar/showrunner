@@ -8,6 +8,7 @@ import { livePrintsEnabled } from "./provider";
 import { hostedPrintSandboxEnabled } from "./whcc";
 import { artworkOffer, publishedOption, studioOffers } from "./pricing";
 import { printOptionsSchema, quotePrints } from "./validation";
+import { validCoverPhotoIds } from "./gallery-cover";
 
 import { artworkSourceWhere } from "./artwork-source";
 export { artworkSourceWhere } from "./artwork-source";
@@ -35,12 +36,12 @@ export async function publicPrintCollection(siteId: string) {
     where: publishedPrintArtworkWhere(siteId),
     orderBy: [{ sortOrder: "asc" }, { title: "asc" }, { id: "asc" }],
     include: {
-      category: { select: { id: true, name: true } },
+      category: { select: { id: true, name: true, coverPhotoIds: true } },
       mediaAsset: { select: { variants: { where: { type: "FULL" }, select: { width: true, height: true } } } },
     },
   });
   const checkoutEnabled = (await livePrintsEnabled(siteId)) && Boolean(await resolvePaymentProviderForSite(siteId, undefined, true).catch(() => null));
-  return { checkoutEnabled, currency: "USD", artworks: rows.flatMap(row => {
+  const artworks = rows.flatMap(row => {
     const options = printOptionsSchema.safeParse(row.options);
     const assetPath = `/api/media/assets/${encodeURIComponent(row.mediaAssetId)}`;
     return options.success ? [{
@@ -56,7 +57,23 @@ export async function publicPrintCollection(siteId: string) {
         return priced ? { ...priced, ...(effectiveOffer.dynamic && effectiveOffer.fixedCents !== null ? { pricedUpgrades: true } : {}) } : [];
       }),
     }] : [];
-  }) };
+  });
+  const coverCandidates = new Map<string, typeof artworks>();
+  for (const photo of artworks) {
+    if (!photo.category || !photo.options.length) continue;
+    const candidates = coverCandidates.get(photo.category.id) || [];
+    candidates.push(photo);
+    coverCandidates.set(photo.category.id, candidates);
+  }
+  const covers = new Map<string, string[]>();
+  for (const { category } of rows) {
+    if (category && !covers.has(category.id)) {
+      covers.set(category.id, validCoverPhotoIds(category.coverPhotoIds, coverCandidates.get(category.id) || []));
+    }
+  }
+  return { checkoutEnabled, currency: "USD", artworks: artworks.map(photo => photo.category ? {
+    ...photo, category: { ...photo.category, coverPhotoIds: covers.get(photo.category.id) || [] },
+  } : photo) };
 }
 
 export async function galleryPrintView(token: string) {

@@ -25,6 +25,7 @@ model PrintCategory {
   site     Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
   name     String
   nameKey  String
+  coverPhotoIds String[] @default([])
   artworks PrintArtwork[]
 
   @@unique([siteId, id])

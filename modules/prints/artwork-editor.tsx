@@ -45,6 +45,13 @@ export function ArtworkEditor({ offers, categories, hasPhotos, productModule }: 
         <Button type="submit" disabled={creating}>{creating ? "Creating…" : "Create category"}</Button>
       </form>
     </details>}
+    {!productModule && categories.length > 0 && <section className="ui-section-card" aria-labelledby="print-gallery-covers">
+      <div className="ui-section-header"><h2 id="print-gallery-covers">Gallery covers</h2></div>
+      <div className="ui-section-body ui-inline-actions">
+        {categories.map(category => <ButtonLink key={category.id} variant="secondary"
+          href={`/admin/modules/content/prints/categories/${encodeURIComponent(category.id)}`}>{category.name}</ButtonLink>)}
+      </div>
+    </section>}
     <section data-viewport-table className="service-catalog-folder-panel" aria-labelledby="print-photos-title">
       <div className="catalog-board-header">
         <div>

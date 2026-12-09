@@ -1,0 +1,1 @@
+ALTER TABLE "PrintCategory" ADD COLUMN "coverPhotoIds" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];
