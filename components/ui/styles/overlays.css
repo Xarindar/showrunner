@@ -234,6 +234,7 @@
   visibility: visible;
 }
 .showrunner-admin .ui-select-menu { display: inline-grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: var(--space-2); min-width: 0; position: relative; }
+.showrunner-admin .ui-select-menu.ui-select-field { grid-template-columns: minmax(0, 1fr); }
 .showrunner-admin .ui-select-control { min-width: 0; position: relative; }
 .showrunner-admin .ui-select-trigger {
   align-items: center;
@@ -318,6 +319,14 @@
 }
 .showrunner-admin .ui-select-option.is-selected { background: var(--sd-color-fill-active); color: var(--sd-color-text-secondary); }
 .showrunner-admin .ui-select-option svg { color: var(--sd-color-text-secondary); }
+.showrunner-admin .ui-select-list { display: grid; gap: var(--sd-space-4); min-width: 0; }
+.showrunner-admin .ui-select-option.ui-select-add {
+  grid-template-columns: auto minmax(0, 1fr);
+  position: sticky;
+  bottom: 0;
+  background: var(--color-surface);
+}
+.showrunner-admin .ui-select-option.ui-select-add:is(:hover, :focus-visible) { background: var(--sd-color-fill-hover); }
 .showrunner-admin .ui-location-options { position: fixed; inset: auto; margin: 0; }
 .showrunner-admin .ui-location-options .ui-select-option {
   grid-template-columns: minmax(0, 1fr);

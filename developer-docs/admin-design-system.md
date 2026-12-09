@@ -280,6 +280,10 @@ All standard mobile admin buttons use `--sd-layout-button-height` (28px) for the
 
 Asset-picker dialogs reserve their full library height before requests finish. The body and library view flex into that height; only results scroll, keeping the footer fixed. Upload remains on the right of search, including mobile.
 
+Use `MediaDirectoryEmpty` for a media directory without assets. It centers “No assets in this directory” and the Upload action. Search, filters, and archives keep their own empty states and recovery actions.
+
+Use the shared media path, folder grid, and section styles in the picker and Media library. The path marks the current directory, folder names sit just below their icons in grid view, and a divider separates folders from files. Keep the empty state compact when subfolders are present.
+
 Empty table placeholder rows do not receive row hover styling. Intake rules render their empty message outside the tbody, matching the embedded package-table pattern. Their settings use three equal columns below a shared divider; the switch labels are Require T&C Acceptance, Require Approval and Offer Waitlist. Reusable rule-set saving remains an action in the rule-library modal, not a requirement on the main table.
 
 The calendar marks its heading with `data-admin-page-header` and retains its mobile grid: title and menu share the first row, with calendar navigation and actions below.

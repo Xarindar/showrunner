@@ -9,14 +9,9 @@ import { hostedPrintSandboxEnabled } from "./whcc";
 import { artworkOffer, publishedOption, studioOffers } from "./pricing";
 import { printOptionsSchema, quotePrints } from "./validation";
 
-// Artwork must come from a public portfolio, never a client delivery or private asset.
-export function artworkSourceWhere(siteId: string): Prisma.MediaAssetWhereInput {
-  return { siteId, isPrivate: false, deletedAt: null,
-    // These drivers generate preview bytes; repository/external URLs can fall back to originals.
-    driver: { in: ["SERVER_ASSETS", "S3", "R2"] }, mimeType: { in: ["image/jpeg", "image/png", "image/webp"] },
-    portfolioItems: { some: { gallery: { siteId, visibility: "PUBLIC", clientId: null, status: "PUBLISHED" } },
-      none: { gallery: { OR: [{ clientId: { not: null } }, { visibility: { not: "PUBLIC" } }] } } } };
-}
+import { artworkSourceWhere } from "./artwork-source";
+export { artworkSourceWhere } from "./artwork-source";
+
 export async function storePrintOptions(siteId: string) {
   const pricing = await prisma.printPricing.findUnique({ where: { siteId } });
   const options = new Map<string, import("./validation").PrintOption>();

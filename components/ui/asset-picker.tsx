@@ -2,11 +2,12 @@
 
 import NextImage from "next/image";
 import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, Folder, ChevronRight, ImageIcon, Images, Search, Upload, X } from "lucide-react";
+import { Check, Folder, ChevronRight, Images, Search, Upload, X } from "lucide-react";
 import { childMediaFolders } from "@/lib/media-folders";
 import { summarizeMediaTags, type MediaTagSummary } from "@/lib/media-tags";
 import { Button } from "./button";
 import { Modal } from "./modal";
+import { MediaDirectoryEmpty } from "./states";
 import { cx } from "./utils";
 import { AssetUploadPanel, type AssetUploadAction } from "./asset-upload-panel";
 import styles from "./asset-picker.module.css";
@@ -44,9 +45,11 @@ type AssetPickerCommonProps = {
   children: ReactNode;
   confirmLabel?: string;
   loadFromServer?: boolean;
+  libraryPurpose?: "print-photo";
   onOpenChange?: (open: boolean) => void;
   onUploadedAssets?: (assets: AssetPickerAsset[]) => void;
   open?: boolean;
+  singleUpload?: boolean;
   title: string;
   triggerClassName?: string;
   triggerHint?: string;
@@ -115,11 +118,13 @@ export function AssetPicker({
   confirmLabel = "Use image",
   defaultAlt = "",
   loadFromServer = true,
+  libraryPurpose,
   onOpenChange,
   onUploadedAssets,
   onSelectAsset,
   onUploadRequest,
   open: controlledOpen,
+  singleUpload,
   title,
   triggerClassName,
   triggerHint = "",
@@ -155,6 +160,7 @@ export function AssetPicker({
   const moreRef = useRef<HTMLDivElement>(null);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchInputId = useId();
+  const folderHeadingId = useId();
 
   const visibleAssets = useMemo(() => {
     const search = normalizedSearchValue(query);
@@ -172,6 +178,7 @@ export function AssetPicker({
   const selectedAsset = libraryAssets.find((asset) => asset.id === selectedId) || null;
   const visibleTotal = loadFromServer ? libraryTotal : visibleAssets.length;
   const open = controlledOpen ?? internalOpen;
+  const canStartUpload = canUpload && Boolean(onUploadRequest || uploadFormId || uploadAction);
 
   function setPickerOpen(nextOpen: boolean) {
     setInternalOpen(nextOpen);
@@ -213,6 +220,7 @@ export function AssetPicker({
 
     try {
       const params = new URLSearchParams({ page: String(page), scope: filter === "recent" ? "recent" : "all" });
+      if (libraryPurpose) params.set("purpose", libraryPurpose);
       if (selectedFolder) params.set("folder", selectedFolder);
       if (search.trim()) params.set("q", search.trim());
       if (tag) params.set("tag", tag);
@@ -384,13 +392,13 @@ export function AssetPicker({
                   ) : null}
                 </div>
 
-                  <Button disabled={!canUpload || (!onUploadRequest && !uploadFormId && !uploadAction)} onClick={startUpload} type="button" variant="secondary"><Upload aria-hidden="true" size={15} /> Upload images</Button>
+                  <Button disabled={!canStartUpload} title={!canStartUpload ? uploadUnavailableMessage : undefined} onClick={startUpload} type="button" variant="secondary"><Upload aria-hidden="true" size={15} /> Upload images</Button>
                 </div>
                 <div className={styles.filters}>
                   <label><span className="ui-sr-only">Library view</span><select aria-label="Library view" value={libraryFilter} onChange={event => changeLibraryFilter(event.currentTarget.value as LibraryFilter)}><option value="all">All images</option><option value="recent">Recently added</option></select></label>
                   <label><span className="ui-sr-only">Tag</span><select aria-label="Tag" value={selectedTag || ""} onChange={event => chooseTag(event.currentTarget.value)}><option value="">All tags</option>{tagSummaries.map(tag => <option key={tag.name} value={tag.name}>{tag.name} ({tag.count})</option>)}</select></label>
                 </div>
-                <nav aria-label="Folder path" className={styles.breadcrumbs}>
+                <nav aria-label="Folder path" className={cx("ui-media-path", styles.breadcrumbs)}>
                   <Button type="button" variant="ghost" onClick={() => chooseFolder("")} aria-current={!folder ? "page" : undefined}>Media Home</Button>
                   {folder.split("/").filter(Boolean).map((part, index, parts) => <span key={index}><ChevronRight size={14} aria-hidden="true" /><Button type="button" variant="ghost" aria-current={index === parts.length - 1 ? "page" : undefined} onClick={() => chooseFolder(parts.slice(0, index + 1).join("/"))}>{part}</Button></span>)}
                 </nav>
@@ -412,7 +420,19 @@ export function AssetPicker({
                 </div>
 
                 <div ref={gridRef} aria-label="Available assets" className={styles.grid}>
-                  {childFolders.map(item => <button type="button" key={item.name} className={styles.option} aria-label={`Open folder ${item.label}`} onClick={() => chooseFolder(item.name)}><span className={styles.folderIcon}><Folder size={56} aria-hidden="true" /></span><span className={styles.optionCopy}><strong title={item.label}>{item.label}</strong><small>Folder</small></span></button>)}
+                  {childFolders.length > 0 && <>
+                    <section className="ui-media-folders" aria-labelledby={folderHeadingId}>
+                      <h3 className="ui-media-section-title" id={folderHeadingId}>Folders</h3>
+                      <div className="ui-media-folder-grid">
+                        {childFolders.map(item => <button type="button" key={item.name} className={cx(styles.option, styles.folderOption)}
+                          aria-label={`Open folder ${item.label}`} onClick={() => chooseFolder(item.name)}>
+                          <span className="ui-media-folder-icon"><Folder size={32} strokeWidth={1.5} aria-hidden="true" /></span>
+                          <span className={styles.optionCopy}><strong title={item.label}>{item.label}</strong></span>
+                        </button>)}
+                      </div>
+                    </section>
+                    <h3 className="ui-media-section-title">Files</h3>
+                  </>}
                 {loadingLibrary && !visibleAssets.length ? (<div className={styles.empty} role="status">Loading images…</div>) : visibleAssets.length ? (
                   <>
                     {visibleAssets.map((asset) => {
@@ -439,47 +459,33 @@ export function AssetPicker({
                       );
                     })}
                   </>
-                ) : (
+                ) : !libraryError && !query.trim() && !selectedTag && libraryFilter === "all" ? (
+                  <MediaDirectoryEmpty onUpload={canStartUpload ? startUpload : undefined} />
+                ) : !libraryError ? (
                   <div className={styles.empty}>
-                    <span className={styles.emptyIcon}><ImageIcon aria-hidden="true" size={24} /></span>
                     <strong>
-                      {query
+                      {query.trim()
                         ? "No assets match your search"
                         : selectedTag
                           ? `No images are tagged ${selectedTag}`
-                          : libraryFilter === "recent"
-                            ? "No images added recently"
-                            : folder ? "No images in this folder yet." : "No images in Media Home yet."}
+                          : "No images added recently"}
                     </strong>
                     <p>
-                      {query
+                      {query.trim()
                         ? "Try an image name, folder, or tag."
                         : selectedTag
                           ? "Choose another tag or add this tag to an image in Media."
-                          : libraryFilter === "recent"
-                            ? "Switch to All to browse the full library."
-                            : childFolders.length
-                              ? "Open a folder above to browse its images."
-                              : folder
-                                ? "Choose another folder or return to Media Home to browse more images."
-                                : canUpload
-                              ? "Upload an image now and it will be available everywhere you choose assets."
-                              : uploadUnavailableMessage}
+                          : "Switch to All to browse the full library."}
                     </p>
-                    {query ? (
+                    {query.trim() ? (
                       <Button onClick={clearQuery} size="sm" type="button" variant="secondary">Clear search</Button>
                     ) : selectedTag ? (
                       <Button onClick={() => chooseTag("")} size="sm" type="button" variant="secondary">Clear tag filter</Button>
-                    ) : libraryFilter === "recent" ? (
+                    ) : (
                       <Button onClick={() => changeLibraryFilter("all")} size="sm" type="button" variant="secondary">View all assets</Button>
-                    ) : canUpload ? (
-                      <Button onClick={startUpload} size="sm" type="button">
-                        <Upload aria-hidden="true" size={15} />
-                        Upload an asset
-                      </Button>
-                    ) : null}
+                    )}
                   </div>
-                )}
+                ) : null}
                   {libraryError ? <div className={styles.loadMore} role="alert"><span>Images could not load.</span><Button type="button" variant="secondary" onClick={() => void loadLibrary(query, libraryPage < libraryPageCount ? libraryPage + 1 : 1, libraryPage < libraryPageCount)}>Try again</Button></div> : libraryPage < libraryPageCount ? <div ref={moreRef} className={styles.loadMore} role="status">{loadingLibrary ? "Loading more images…" : "Scroll for more images"}</div> : null}
                 </div>
               </section>
@@ -514,7 +520,7 @@ export function AssetPicker({
             </footer>
           </div>
         ) : (
-          <AssetUploadPanel initialFiles={droppedFiles} defaultFolder={folder} folders={folders} canUpload={canUpload} defaultAlt={defaultAlt} uploadAction={uploadAction} onBusyChange={setUploading} onDone={uploaded => {
+          <AssetUploadPanel initialFiles={droppedFiles} single={singleUpload} defaultFolder={folder} folders={folders} canUpload={canUpload} defaultAlt={defaultAlt} uploadAction={uploadAction} onBusyChange={setUploading} onDone={uploaded => {
             onUploadedAssets?.(uploaded);
             if (uploaded.length && onUploadedAssets) { setPickerOpen(false); return; }
             setMode("library"); setLibraryFilter("all"); setFolder(""); setDroppedFiles([]); setQuery(""); setSelectedTag(null);

@@ -4,24 +4,50 @@ import { Prisma } from "@prisma/client";
 import { after } from "next/server";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
-import { requireAdmin } from "@/lib/auth";
+import { getAccessibleMediaWhere, requireAdmin } from "@/lib/auth";
 import { recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { getSiteSettings } from "@/lib/site";
 import { printOptionsSchema } from "@/lib/prints/validation";
-import { artworkSourceWhere } from "@/lib/prints/store";
+import { artworkSourceWhere, printPhotoDrivers, printPhotoTypes } from "@/lib/prints/artwork-source";
 import { artworkOffer, publishedOption, studioOffers } from "@/lib/prints/pricing";
 import { encryptWhccKey, localPrintFixturesEnabled, validateWhccTestKey } from "@/lib/prints/whcc";
+import { uploadLibraryAsset } from "@/modules/media/actions";
 
-export type PrintActionState = { error?: string; message?: string; revision?: number; id?: string };
+export type PrintActionState = { error?: string; message?: string; revision?: number; id?: string; category?: { id: string; name: string } };
+
+export async function uploadPrintPhoto(form: FormData) {
+  await requireAdmin("media:manage");
+  const { mediaDriver } = await getSiteSettings();
+  const file = form.get("file");
+  if (!(file instanceof File) || !printPhotoTypes.some(type => type === file.type)) {
+    return { error: "Choose a JPG, PNG, or WebP photo." };
+  }
+  if (!printPhotoDrivers.some(driver => driver === mediaDriver)) return { error: "Print photo uploads are unavailable with the current media storage." };
+  const upload = new FormData();
+  upload.set("file", file);
+  upload.set("alt", String(form.get("alt") || ""));
+  upload.set("folder", String(form.get("folder") || ""));
+  return uploadLibraryAsset(upload);
+}
 
 export async function createPrintCategory(_state: PrintActionState, form: FormData): Promise<PrintActionState> {
   await requireAdmin("content:manage");
+  return persistPrintCategory(form);
+}
+
+export async function createProductPrintCategory(_state: PrintActionState, form: FormData): Promise<PrintActionState> {
+  await requireAdmin("products:manage");
+  return persistPrintCategory(form);
+}
+
+async function persistPrintCategory(form: FormData): Promise<PrintActionState> {
   const { siteId } = await getSiteSettings();
   const name = String(form.get("name") || "").trim().replace(/\s+/g, " ");
   if (!name || name.length > 80) return { error: "Enter a category name of 80 characters or fewer." };
+  let category;
   try {
-    await prisma.printCategory.create({ data: { siteId, name, nameKey: name.normalize("NFKC").toLowerCase() } });
+    category = await prisma.printCategory.create({ data: { siteId, name, nameKey: name.normalize("NFKC").toLowerCase() }, select: { id: true, name: true } });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       return { error: "A print category with that name already exists." };
@@ -30,7 +56,7 @@ export async function createPrintCategory(_state: PrintActionState, form: FormDa
   }
   revalidatePath("/admin/modules/content/prints");
   revalidatePath("/admin/modules/products");
-  return { message: "Print category created." };
+  return { message: "Print category created.", category };
 }
 
 export async function saveArtwork(_state: PrintActionState, form: FormData): Promise<PrintActionState> {
@@ -46,7 +72,7 @@ export async function saveProductArtwork(_state: PrintActionState, form: FormDat
 
 async function persistArtwork(actor: Awaited<ReturnType<typeof requireAdmin>>, form: FormData): Promise<PrintActionState> {
   const { siteId } = await getSiteSettings();
-  const id = String(form.get("id") || "");
+  const id = String(form.get("artworkId") || "");
   const revision = Number(form.get("revision"));
   const failure = (error: string): PrintActionState => ({ error, id, revision: Number.isSafeInteger(revision) ? revision : 0 });
   const mediaAssetId = String(form.get("mediaAssetId") || "");
@@ -98,13 +124,15 @@ async function persistArtwork(actor: Awaited<ReturnType<typeof requireAdmin>>, f
   const checked = printOptionsSchema.safeParse(selected);
   if (!checked.success) return failure("Choose a format with a lab cost, set the default markup in WHCC Settings, or enter a fixed price.");
   const options = checked.data;
+  const source = { ...artworkSourceWhere(siteId), id: mediaAssetId };
+  const accessibleSource = id ? source : await getAccessibleMediaWhere(actor, siteId, source);
   let saved;
   try {
     saved = await prisma.$transaction(async tx => {
       const data = { title, options, ...(sortOrder === undefined ? {} : { sortOrder }), published: form.get("published") === "on",
         ...(form.has("categoryId") ? { categoryId } : {}) };
       if (!id || data.published) {
-        const asset = await tx.mediaAsset.findFirst({ where: { ...artworkSourceWhere(siteId), id: mediaAssetId } });
+        const asset = await tx.mediaAsset.findFirst({ where: accessibleSource, select: { id: true } });
         if (!asset) throw new Error("Unavailable artwork");
       }
       if (id) {

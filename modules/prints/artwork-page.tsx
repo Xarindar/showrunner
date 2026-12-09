@@ -1,8 +1,9 @@
 import { hasAdminPermission, requireAdmin } from "@/lib/auth";
 import { notFound } from "next/navigation";
+import { isMediaUploadDriverConfigured } from "@/lib/media";
 import { getSiteSettings } from "@/lib/site";
 import { prisma } from "@/lib/prisma";
-import { artworkSourceWhere } from "@/lib/prints/store";
+import { artworkSourceWhere, printPhotoDrivers } from "@/lib/prints/artwork-source";
 import { catalogPrintOption, studioOffers } from "@/lib/prints/pricing";
 import { printOptionsSchema } from "@/lib/prints/validation";
 import { ArtworkEditor } from "@/modules/prints/artwork-editor";
@@ -28,23 +29,26 @@ export async function PrintArtworkPage({ productModule = false }: { productModul
 
 export async function PrintArtworkEditPage({ photoId, productModule = false }: { photoId: string; productModule?: boolean }) {
   const actor = await requireAdmin(productModule ? "products:manage" : "content:manage");
-  const { siteId } = await getSiteSettings();
+  const { siteId, mediaDriver } = await getSiteSettings();
   const [row, categories, pricing] = await Promise.all([
     photoId === "new" ? null : prisma.printArtwork.findFirst({ where: { siteId, id: photoId } }),
     prisma.printCategory.findMany({ where: { siteId }, orderBy: { nameKey: "asc" }, select: { id: true, name: true } }),
     prisma.printPricing.findUnique({ where: { siteId } }),
   ]);
   if (photoId !== "new" && !row) notFound();
-  const assets = await prisma.mediaAsset.findMany({
-    where: row ? { siteId, id: row.mediaAssetId } : { ...artworkSourceWhere(siteId), printArtworks: { none: { siteId } } },
-    select: { id: true, alt: true, filename: true },
-    orderBy: { createdAt: "desc" },
-  });
+  const asset = row ? await prisma.mediaAsset.findFirst({
+    where: { siteId, id: row.mediaAssetId }, select: { id: true, alt: true, filename: true }
+  }) : null;
+  const initialPhoto = asset ? {
+    id: asset.id, alt: asset.alt || asset.filename, filename: asset.filename,
+    thumbnailUrl: `/api/media/assets/${encodeURIComponent(asset.id)}?variant=FULL`
+  } : null;
   const markup = pricing?.markupBps ?? null;
   const catalog = studioOffers.parse(pricing?.offers ?? []).map(offer => ({
     option: catalogPrintOption(offer), costCents: offer.costCents, fixedCents: offer.fixedCents
   }));
   return <ArtworkForm key={photoId} offer={row ? { ...row, options: printOptionsSchema.parse(row.options) } : undefined}
-    assets={assets} categories={categories} catalog={catalog} markup={markup} productModule={productModule}
+    initialPhoto={initialPhoto} categories={categories} catalog={catalog} markup={markup} productModule={productModule}
+    canUpload={hasAdminPermission(actor, "media:manage") && printPhotoDrivers.some(driver => driver === mediaDriver) && isMediaUploadDriverConfigured(mediaDriver)}
     canManageSettings={hasAdminPermission(actor, "settings:update")} />;
 }

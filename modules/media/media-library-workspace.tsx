@@ -26,6 +26,7 @@ import {
 import { Button, ButtonAnchor } from "@/components/ui/button";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { Modal } from "@/components/ui/modal";
+import { MediaDirectoryEmpty } from "@/components/ui/states";
 import type { MediaTagSummary } from "@/lib/media-tags";
 import { childMediaFolders } from "@/lib/media-folders";
 import {
@@ -682,7 +683,7 @@ export function MediaLibraryWorkspace({
           <section aria-label="Asset results" className={styles.resultArea} ref={resultsRef}
             onPointerDown={beginGesture} onPointerMove={updateGesture} onPointerUp={event => finishGesture(event)}
             onPointerCancel={event => finishGesture(event, true)} onLostPointerCapture={event => { if (gesture.current) finishGesture(event, true); }} onDragStart={event => event.preventDefault()}>
-            <nav aria-label="Folder path" className={styles.folderPath}>
+            <nav aria-label="Folder path" className={`ui-media-path ${styles.folderPath}`}>
               <ButtonAnchor variant="secondary" aria-label="Back to parent folder" aria-disabled={!filters.folder || moveBusy}
                 href={filters.folder && !moveBusy ? hrefWithParams({ page: null, folderFilter: null, folder: filters.folder.split("/").slice(0, -1).join("/") || null }, filters) : undefined}><ChevronLeft size={16} aria-hidden="true" />Back</ButtonAnchor>
               <ol>
@@ -693,22 +694,27 @@ export function MediaLibraryWorkspace({
                 })}
               </ol>
             </nav>
-            <div className={view === "grid" ? styles.assetGrid : styles.assetList}>
-            {childFolders.length > 0 && <nav aria-label="Media folders" className={styles.folderBrowser} aria-busy={moveBusy}>
-              {childFolders.map(folder => (
-                <div key={folder.name} className={styles.assetTile} data-folder-path={folder.name}>
-                <a className={`${styles.assetCard} ${styles.folderTarget} ${view === "list" ? styles.assetRow : ""}`}
-                  href={moveBusy ? undefined : hrefWithParams({ page: null, folderFilter: null, folder: folder.name }, filters)} data-folder-path={folder.name}
-                  data-drop-active={dropFolder === folder.name || externalDropFolder === folder.name}
-                  aria-disabled={moveBusy} title={`Open ${folder.name}, or drop a file here`}
-                  >
-                  <span className={`${styles.thumb} ${styles.folderThumb}`}><FolderOpen aria-hidden="true" size={64} strokeWidth={1.5} /></span>
-                  <span className={styles.assetCopy}><strong title={folder.label}>{folder.label}</strong><small>{folder.count} {folder.count === 1 ? "file" : "files"}</small></span>
-                </a>
-                <CardMenu name={folder.label} disabled={moveBusy || cardBusy} onAction={operation => openCardAction({ kind: "folder", id: folder.name, name: folder.label, folder: filters.folder, operation })} />
-                </div>
-              ))}
-            </nav>}
+            {childFolders.length > 0 && <>
+              <section className="ui-media-folders" aria-label="Folders">
+                <h3 className="ui-media-section-title">Folders</h3>
+                <nav aria-label="Media folders" className={view === "grid" ? "ui-media-folder-grid" : styles.assetList} aria-busy={moveBusy}>
+                  {childFolders.map(folder => (
+                    <div key={folder.name} className={styles.assetTile} data-folder-path={folder.name}>
+                      <a className={`${styles.assetCard} ${styles.folderTarget} ${view === "list" ? styles.assetRow : ""}`}
+                        href={moveBusy ? undefined : hrefWithParams({ page: null, folderFilter: null, folder: folder.name }, filters)} data-folder-path={folder.name}
+                        data-drop-active={dropFolder === folder.name || externalDropFolder === folder.name}
+                        aria-disabled={moveBusy} title={`Open ${folder.name}, or drop a file here`}>
+                        <span className="ui-media-folder-icon"><FolderOpen aria-hidden="true" size={32} strokeWidth={1.5} /></span>
+                        <span className={styles.assetCopy}><strong title={folder.label}>{folder.label}</strong><small>{folder.count} {folder.count === 1 ? "file" : "files"}</small></span>
+                      </a>
+                      <CardMenu name={folder.label} disabled={moveBusy || cardBusy} onAction={operation => openCardAction({ kind: "folder", id: folder.name, name: folder.label, folder: filters.folder, operation })} />
+                    </div>
+                  ))}
+                </nav>
+              </section>
+              <h3 className="ui-media-section-title">Files</h3>
+            </>}
+            {visibleAssets.length > 0 && <div className={view === "grid" ? styles.assetGrid : styles.assetList}>
                 {visibleAssets.map((asset, index) => (
                   <AssetCard asset={asset} pickedUp={Boolean(drag?.ids.includes(asset.id) || pendingIds.includes(asset.id))} movable={!asset.builtIn && filters.scope !== "archived" && !moveBusy} index={index + (filters.page - 1) * 24} key={asset.id}
                     onDetails={() => setSelectedId(asset.id)} onSelect={event => {
@@ -717,16 +723,16 @@ export function MediaLibraryWorkspace({
                       else setSelectedId(asset.id);
                     }} onToggle={() => toggleSelection(asset.id)} onAction={operation => openCardAction({ kind: "file", id: asset.id, name: asset.filename, folder: asset.folder, operation })} selected={selectedIds.includes(asset.id)} view={view} />
                 ))}
-              </div>
-            {!assets.length && !childFolders.length && (
+              </div>}
+            {!assets.length && filters.scope === "all" && !filters.q && !filters.tag && filters.kind === "all" ? (
+              <MediaDirectoryEmpty onUpload={canUpload ? () => openUpload() : undefined} />
+            ) : !assets.length && !childFolders.length && (
               <div className={styles.emptyState}>
                 <span><FolderOpen aria-hidden="true" size={25} /></span>
-                <h3>{filters.q || filters.tag || filters.kind !== "all" ? "No assets match this view" : filters.folder ? "This folder is empty" : filters.scope === "archived" ? "Your archive is empty" : filters.scope === "all" ? "No files yet" : "No files in this category"}</h3>
-                <p>{filters.q || filters.tag || filters.kind !== "all" ? "Try another search or clear your filters." : filters.folder ? "Upload media here, or assign existing files to this folder in their details." : filters.scope === "archived" ? "Assets you archive will stay recoverable here." : filters.scope === "all" ? "Upload media to use across your website and business." : "Choose another category to browse your files."}</p>
+                <h3>{filters.q || filters.tag || filters.kind !== "all" ? "No assets match this view" : filters.scope === "archived" ? "Your archive is empty" : "No files in this category"}</h3>
+                <p>{filters.q || filters.tag || filters.kind !== "all" ? "Try another search or clear your filters." : filters.scope === "archived" ? "Assets you archive will stay recoverable here." : "Choose another category to browse your files."}</p>
                 {filters.q || filters.tag || filters.kind !== "all" ? (
                   <Button onClick={() => navigate({ scope: "all", folder: filters.folderFilter ? null : filters.folder, folderFilter: null, kind: null, q: null, tag: null })} size="sm" type="button" variant="secondary">Clear filters</Button>
-                ) : filters.scope === "all" ? (
-                  <Button onClick={() => openUpload()} size="sm" type="button"><Upload size={15} /> Upload media</Button>
                 ) : null}
               </div>
             )}

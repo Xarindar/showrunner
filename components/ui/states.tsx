@@ -1,5 +1,6 @@
 import type { HTMLAttributes } from "react";
-import { Inbox } from "lucide-react";
+import { Inbox, Upload } from "lucide-react";
+import { Button } from "./button";
 import { cx } from "./utils";
 
 type SkeletonProps = HTMLAttributes<HTMLSpanElement> & {
@@ -30,6 +31,13 @@ export function EmptyState({ children, className, description, title, ...props }
       {children}
     </div>
   );
+}
+
+export function MediaDirectoryEmpty({ onUpload }: { onUpload?: () => void }) {
+  return <div className="ui-media-directory-empty">
+    <h3>No assets in this directory</h3>
+    {onUpload && <Button type="button" size="sm" onClick={onUpload}><Upload aria-hidden="true" size={15} /> Upload</Button>}
+  </div>;
 }
 
 type StatTileProps = HTMLAttributes<HTMLDivElement> & {
