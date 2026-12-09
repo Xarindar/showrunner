@@ -182,7 +182,12 @@ export function ArtworkForm({ offer, draft, initialPhoto, catalog, categories, m
               const enabled = selected.length > 0;
               const panelId = `print-format-price-${id}`;
               const fixed = price.mode === "fixed";
+              const missingMarkup = price.mode === "markup" && markup === null;
+              const dynamic = selected.some(({ option }) => option.dynamic);
               const costs = selected.map(choice => choice.costCents);
+              const methodHint = missingMarkup
+                ? (canManageSettings ? undefined : "No markup is set. Ask a settings administrator to set the default markup.")
+                : `Lab cost ${displayRange(costs)}${dynamic ? " for the default configuration" : ""}`;
               const amount = displayRange(costs.map(costCents => retailCents({
                 fixedCents: null, costCents
               }, price.mode === "at-cost" ? 0 : markup)));
@@ -200,27 +205,26 @@ export function ArtworkForm({ offer, draft, initialPhoto, catalog, categories, m
                     });
                   }} />
                 {enabled && <div id={panelId} className={styles.formatPricing} role="group" aria-label={`${label} pricing`}>
-                  <Field label="Pricing method"><Select value={price.mode} onChange={event => {
-                    const mode = event.target.value as PricingMode;
-                    setPrices(current => ({ ...current, [id]: { ...price, mode } }));
-                  }}>
-                    <option value="at-cost">No markup</option>
-                    <option value="markup">Default markup</option>
-                    <option value="fixed">Fixed price</option>
-                  </Select></Field>
-                  <Field label="Price (USD)" hint={fixed && selected.some(({ option }) => option.dynamic) ? "Base price for the standard configuration. Upgrades add the lab’s cost difference." : undefined}>
+                  <div className={styles.formatMethod}>
+                    <Field label="Pricing method" hint={methodHint}>
+                      <Select value={price.mode} onChange={event => {
+                        const mode = event.target.value as PricingMode;
+                        setPrices(current => ({ ...current, [id]: { ...price, mode } }));
+                      }}>
+                        <option value="at-cost">No markup</option>
+                        <option value="markup">Default markup</option>
+                        <option value="fixed">Fixed price</option>
+                      </Select>
+                    </Field>
+                    {missingMarkup && canManageSettings && <Button type="button" onClick={saveDraftForMarkup} variant="ghost" size="sm"
+                      className={styles.markupSettingsLink} disabled={pending}>No markup is set, set default markup in settings</Button>}
+                  </div>
+                  <Field label="Price (USD)" hint={fixed && dynamic ? "Base price for the standard configuration. Upgrades add the lab’s cost difference." : undefined}>
                     {fixed ? <Input key="fixed" type="number" min="0.01" max="10000" step="0.01" required value={price.fixedPrice} onChange={event => {
                       const fixedPrice = event.target.value;
                       setPrices(current => ({ ...current, [id]: { ...price, fixedPrice } }));
                     }} /> : <Input key="auto" className={styles.automaticPrice} readOnly value={amount} />}
                   </Field>
-                  {price.mode === "markup" && markup === null ? (
-                    <div className={styles.formatCost}>
-                      {canManageSettings ? <Button type="button" onClick={saveDraftForMarkup} variant="ghost" size="sm"
-                        disabled={pending}>No markup is set, set default markup in settings</Button>
-                        : <small>No markup is set. Ask a settings administrator to set the default markup.</small>}
-                    </div>
-                  ) : <small className={styles.formatCost}>Lab cost {displayRange(costs)}{selected.some(({ option }) => option.dynamic) ? " for the default configuration" : ""}</small>}
                 </div>}
               </div>;
             })}
