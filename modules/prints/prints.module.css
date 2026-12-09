@@ -29,6 +29,8 @@
   cursor: pointer;
 }
 .photoFields { display: grid; gap: var(--space-4); min-width: 0; }
+.coverPhotos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-4); }
+.coverPreview { display: block; width: auto; height: auto; max-inline-size: 100%; max-block-size: 16rem; border-radius: var(--radius-control); }
 @media (max-width: 780px) {
   .photoDetails { grid-template-columns: minmax(0, 1fr); }
   .photoPreview, .photoPreviewButton { margin-inline: auto; }
