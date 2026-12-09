@@ -9,7 +9,7 @@ import { recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { getSiteSettings } from "@/lib/site";
 import { printOptionsSchema } from "@/lib/prints/validation";
-import { artworkSourceWhere, printPhotoDrivers, printPhotoTypes } from "@/lib/prints/store";
+import { artworkSourceWhere, printPhotoDrivers, printPhotoTypes } from "@/lib/prints/artwork-source";
 import { artworkOffer, publishedOption, studioOffers } from "@/lib/prints/pricing";
 import { encryptWhccKey, localPrintFixturesEnabled, validateWhccTestKey } from "@/lib/prints/whcc";
 import { uploadLibraryAsset } from "@/modules/media/actions";

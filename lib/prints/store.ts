@@ -9,22 +9,9 @@ import { hostedPrintSandboxEnabled } from "./whcc";
 import { artworkOffer, publishedOption, studioOffers } from "./pricing";
 import { printOptionsSchema, quotePrints } from "./validation";
 
-export const printPhotoDrivers = ["SERVER_ASSETS", "S3", "R2"] as const;
-export const printPhotoTypes = ["image/jpeg", "image/png", "image/webp"] as const;
+import { artworkSourceWhere } from "./artwork-source";
+export { artworkSourceWhere } from "./artwork-source";
 
-export function artworkSourceWhere(siteId: string): Prisma.MediaAssetWhereInput {
-  return {
-    siteId, isPrivate: false, deletedAt: null,
-    driver: { in: [...printPhotoDrivers] }, mimeType: { in: [...printPhotoTypes] },
-    clientFiles: { none: {} },
-    purchasedSelections: { none: {} },
-    portfolioItems: { none: { gallery: { OR: [{ clientId: { not: null } }, { visibility: { not: "PUBLIC" } }] } } },
-    OR: [
-      { portfolioItems: { none: {} } },
-      { portfolioItems: { some: { gallery: { siteId, visibility: "PUBLIC", clientId: null, status: "PUBLISHED" } } } }
-    ]
-  };
-}
 export async function storePrintOptions(siteId: string) {
   const pricing = await prisma.printPricing.findUnique({ where: { siteId } });
   const options = new Map<string, import("./validation").PrintOption>();

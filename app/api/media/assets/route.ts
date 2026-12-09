@@ -5,7 +5,7 @@ import { nonEmptyStringArrayFromUnknown } from "@/lib/format";
 import { mediaAssetDisplayUrl } from "@/lib/media";
 import { summarizeMediaTags } from "@/lib/media-tags";
 import { prisma } from "@/lib/prisma";
-import { artworkSourceWhere } from "@/lib/prints/store";
+import { artworkSourceWhere } from "@/lib/prints/artwork-source";
 import { getSiteSettings } from "@/lib/site";
 
 const pageSize = 24;

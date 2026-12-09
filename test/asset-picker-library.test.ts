@@ -8,11 +8,12 @@ import ts from "typescript";
 test("image picker combines folder, tag and search within the authorized library", async () => {
   type Query = { where: { AND?: unknown[]; createdByUserId?: string; siteId?: string }; select: Record<string, boolean>; skip?: number };
   const calls: Record<string, Query> = {};
+  let requestedMedia: Record<string, unknown> = {};
   const scope = { siteId: "site-a", createdByUserId: "owner-a", deletedAt: null, isPrivate: false, mimeType: { startsWith: "image/" } };
   const mocks: Record<string, unknown> = {
     "next/server": { NextResponse: { json: (body: unknown) => body } },
     "@prisma/client": { MediaVariantType: {} },
-    "@/lib/auth": { requireAuthenticatedAdmin: async () => ({ id: "owner-a" }), resolveDataScopeMode: async () => "OWN", getAccessibleMediaWhere: async () => scope },
+    "@/lib/auth": { requireAuthenticatedAdmin: async () => ({ id: "owner-a" }), resolveDataScopeMode: async () => "OWN", getAccessibleMediaWhere: async (_user: unknown, _siteId: string, extra: Record<string, unknown>) => { requestedMedia = extra; return scope; } },
     "@/lib/site": { getSiteSettings: async () => ({ siteId: "site-a" }) },
     "@/lib/format": { nonEmptyStringArrayFromUnknown: (tags: unknown) => tags },
     "@/lib/media": { mediaAssetDisplayUrl: () => "/image" },
@@ -49,4 +50,9 @@ test("image picker combines folder, tag and search within the authorized library
     await exports.GET({ nextUrl: new URL(`https://example.test/api/media/assets?${filter}`) });
     assert(!JSON.stringify(calls.assets.where).includes('"folder":""'), "Search and filters still span folders");
   }
+  await exports.GET({ nextUrl: new URL("https://example.test/api/media/assets?purpose=print-photo") });
+  assert.equal(requestedMedia.isPrivate, false);
+  assert.deepEqual(JSON.parse(JSON.stringify(requestedMedia.printArtworks)), { none: { siteId: "site-a" } });
+  assert.match(JSON.stringify(requestedMedia), /"clientFiles":\{"none":\{\}\}/);
+  assert.match(JSON.stringify(requestedMedia), /"purchasedSelections":\{"none":\{\}\}/);
 });

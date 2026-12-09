@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { isMediaUploadDriverConfigured } from "@/lib/media";
 import { getSiteSettings } from "@/lib/site";
 import { prisma } from "@/lib/prisma";
-import { artworkSourceWhere, printPhotoDrivers } from "@/lib/prints/store";
+import { artworkSourceWhere, printPhotoDrivers } from "@/lib/prints/artwork-source";
 import { catalogPrintOption, studioOffers } from "@/lib/prints/pricing";
 import { printOptionsSchema } from "@/lib/prints/validation";
 import { ArtworkEditor } from "@/modules/prints/artwork-editor";
