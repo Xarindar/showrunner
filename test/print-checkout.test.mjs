@@ -8,6 +8,8 @@ test("a public print uses the server price, charges shipping, and retries one pa
   const db = { printArtwork: {}, printPricing: {}, printCheckout: {}, order: {} };
   const submitted = [];
   let paid = false;
+  let reversed = false;
+  let live = true;
   let saved;
   const offer = { id: crypto.randomUUID(), ref: "framed-print", name: "Framed print", size: "8×10", finish: "Black", selections: { size: "8x10" }, costCents: 1000, fixedCents: null };
   const assignment = { id: offer.id, product: "whcc-framed-print", size: offer.size, finish: offer.finish, priceCents: 1 };
@@ -15,10 +17,16 @@ test("a public print uses the server price, charges shipping, and retries one pa
   db.printPricing.findUnique = async () => ({ offers: [offer], markupBps: 2500 });
   db.printCheckout.create = async ({data}) => saved = { ...data, id: "quote", submissionId: null };
   db.printCheckout.findFirst = async () => saved.submissionId ? null : saved;
-  db.order.findFirst = async () => paid ? { id: "order" } : null;
+  db.order.findFirst = async ({ where }) => {
+    assert.equal(where.payments.some.providerVerifiedLive, true);
+    assert.equal(where.payments.some.confirmedRefundAt, null);
+    assert.equal(where.payments.some.disputedAt, null);
+    return paid && !reversed ? { id: "order" } : null;
+  };
   db.printCheckout.update = async ({data}) => Object.assign(saved, data);
   db.order.update = async () => ({});
-  db.$transaction = (calls) => Promise.all(calls);
+  db.$queryRaw = async () => [];
+  db.$transaction = (fn) => fn(db);
   let attempts = 0;
   const money = (value) => ({ value, code: "USD" });
   const provider = async (_site, path, body, key) => {
@@ -32,7 +40,7 @@ test("a public print uses the server price, charges shipping, and retries one pa
   const substitutes = {
     "server-only": {}, "@/lib/prisma": { prisma: db }, "@/lib/site": { getSiteSettings: async () => ({siteId:"studio", commerceTaxEnabled:true, commerceTaxAppliesToShipping:true, commerceTaxRateBps: 1000}) },
     "./store": { publishedPrintArtworkWhere: () => ({}) }, "./source": { localPrintImageUrl: () => undefined, labImageUrl: () => "https://example.test/art.jpg" },
-    "./provider": { livePrintsEnabled: () => true, whccRequest: provider }, "@/lib/payments/registry": {}, "@/lib/payments/checkout": {},
+    "./provider": { livePrintsEnabled: () => live, whccRequest: provider }, "@/lib/payments/registry": {}, "@/lib/payments/checkout": {},
   };
   loader._load = function(id, ...args) { return Object.hasOwn(substitutes, id) ? substitutes[id] : original.call(this, id, ...args); };
   try {
@@ -56,6 +64,10 @@ test("a public print uses the server price, charges shipping, and retries one pa
     await fulfillPaidPrint("studio","order");
     assert.equal(submitted.length,0);
     paid = true;
+    reversed = true;
+    await fulfillPaidPrint("studio", "order");
+    assert.equal(submitted.length, 0);
+    reversed = false;
     await assert.rejects(fulfillPaidPrint("studio","order"));
     await fulfillPaidPrint("studio","order");
     await fulfillPaidPrint("studio","order");
@@ -64,5 +76,20 @@ test("a public print uses the server price, charges shipping, and retries one pa
     assert.equal(submitted[0].key,"order");
     assert.equal(submitted[0].body.shipping.address.phone, "+1 651-555-0106");
     assert.equal(saved.submissionId,"lab-submission");
+    live = false;
+    const staging = await quoteArtwork("art", offer.id, address);
+    assert.equal(staging.environment, "test");
+    assert.equal(staging.email, "preview@example.invalid");
+    assert.notEqual(staging.submissionBody.shipping.address.addr1, address.addr1);
+    db.printCheckout.findMany = async ({ where }) => {
+      assert.equal(where.orderId, null);
+      assert.ok(where.expiresAt.lte instanceof Date);
+      return [{ id: "expired" }];
+    };
+    let deleted;
+    db.printCheckout.deleteMany = async ({ where }) => { deleted = where; };
+    await require("../lib/prints/checkout").purgeExpiredPrintQuotes();
+    assert.deepEqual(deleted.id.in, ["expired"]);
+    assert.equal(deleted.orderId, null);
   } finally { loader._load = original; }
 });

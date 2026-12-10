@@ -1,6 +1,7 @@
 import "server-only";
 import { PaymentStatus, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { resolvePaymentProviderForSite } from "@/lib/payments/registry";
 import { createPaymentCheckoutSessionForOrder } from "@/lib/payments/checkout";
 import { inspectStripeGalleryCheckout } from "@/lib/commerce/stripe";
 import { inspectPayPalGalleryCheckout } from "@/lib/commerce/paypal";
@@ -39,7 +40,7 @@ function settledResult(purchase: Purchase): Result | null {
   }
   const status = purchaseReleaseStatus(purchase);
   if (status === "RELEASED" || status === "REFUNDED") return result(purchase, status);
-  if (order.payments.some(payment => payment.refundedCents > 0)) return result(purchase, "BLOCKED");
+  if (order.payments.some(payment => payment.refundedCents > 0 || payment.confirmedRefundAt || payment.disputedAt)) return result(purchase, "BLOCKED");
   // A local failure is never proof of a void. Any recorded funds must finish reconciling.
   if (["PAID", "FULFILLED"].includes(order.status) || order.payments.some(payment =>
     payment.status === "PAID" || payment.status === "AUTHORIZED" || payment.providerVerifiedAt !== null)) return result(purchase, "PENDING");
@@ -81,6 +82,7 @@ export async function recoverGalleryCheckout(input: { purchaseId: string; siteId
   const attempt = snapshot.order!.payments[0];
   let inspection: GalleryCheckoutInspection | null = null;
   try {
+    await resolvePaymentProviderForSite(input.siteId, attempt.provider, true);
     if (attempt.externalCheckoutSession) {
       const identity = {
         siteId: input.siteId, orderId: snapshot.orderId!, paymentId: attempt.id,
@@ -149,7 +151,7 @@ export async function recoverGalleryCheckout(input: { purchaseId: string; siteId
     if (prepared.response) return prepared.response;
     // Retry the same persisted payment/idempotency key after a short ambiguous outage.
     // A fresh key is created only after the old provider session was proved terminal.
-    await createPaymentCheckoutSessionForOrder({ orderId: prepared.orderId!, siteId: input.siteId, provider: prepared.provider });
+    await createPaymentCheckoutSessionForOrder({ orderId: prepared.orderId!, siteId: input.siteId, provider: prepared.provider, requireLive: true });
     return await prisma.$transaction(async tx => {
       const current = await lockedPurchase(tx, input);
       const settled = settledResult(current);

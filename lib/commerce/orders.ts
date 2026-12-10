@@ -278,10 +278,12 @@ export async function updateOrderStatus(input: {
   status: OrderStatus;
   siteId?: string;
   providerConfirmed?: boolean;
+  expiredCheckoutId?: string;
 }) {
   const siteId = input.siteId || (await getCurrentSiteId());
   const providerConfirmed = input.providerConfirmed ?? false;
   const result = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${input.orderId} AND "siteId" = ${siteId} FOR UPDATE`;
     const order = await tx.order.findFirst({
       where: { id: input.orderId, siteId },
       include: {
@@ -307,7 +309,7 @@ export async function updateOrderStatus(input: {
     const becameFulfilled = input.status === OrderStatus.FULFILLED && order.status !== OrderStatus.FULFILLED;
 
     if (becamePaid) {
-      await consumeCouponRedemptionForPaidOrder(tx, order);
+      if (!order.couponReservedAt) await consumeCouponRedemptionForPaidOrder(tx, order);
       // Extras select more images from an already purchased package, not new package inventory.
       if (!order.gallerySelectionPurchase) await decrementInventoryForPaidOrder(tx, order);
     }
@@ -319,8 +321,16 @@ export async function updateOrderStatus(input: {
     if (becameCanceled) {
       await restoreGiftCardRedemptionsForCanceledOrder(tx, order.giftCardRedemptions);
     }
+    // Only release once the processor confirms this checkout is no longer payable.
+    const releaseCoupon = input.status === "CANCELED" && order.couponId && order.couponReservedAt &&
+      Boolean(input.expiredCheckoutId && order.payments.some(payment => payment.externalCheckoutSession === input.expiredCheckoutId) &&
+        order.payments.every(payment => payment.status === "FAILED"));
+    if (releaseCoupon) await tx.coupon.updateMany({
+      where: { id: order.couponId!, siteId, redemptionCount: { gt: 0 } },
+      data: { redemptionCount: { decrement: 1 } },
+    });
 
-    const issuedGiftCards = becamePaid && !order.gallerySelectionPurchase ? await issueGiftCardsForPaidOrder(tx, order) : [];
+    const issuedGiftCards = becamePaid && !order.gallerySelectionPurchase && order.payments.some(payment => payment.providerVerifiedLive === true && payment.status === "PAID") && !order.payments.some(payment => payment.confirmedRefundAt || payment.disputedAt) ? await issueGiftCardsForPaidOrder(tx, order) : [];
 
     const updatedOrder = await tx.order.update({
       where: { id: order.id },
@@ -330,6 +340,7 @@ export async function updateOrderStatus(input: {
         fulfillmentTrackingNumber:
           input.status === OrderStatus.FULFILLED ? input.fulfillmentTrackingNumber?.trim() || order.fulfillmentTrackingNumber : undefined,
         status: input.status,
+        ...(releaseCoupon && { couponReservedAt: null, couponId: null }),
         placedAt: input.status === OrderStatus.PAID ? order.placedAt || new Date() : undefined
       },
       include: { payments: true }
@@ -355,7 +366,6 @@ export async function updateOrderStatus(input: {
           actor: null,
           metadata: {
             amountCents: giftCard.amountCents,
-            code: giftCard.code,
             currency: giftCard.currency,
             orderNumber: result.order.orderNumber,
             recipientEmail: giftCard.recipientEmail,
@@ -363,7 +373,7 @@ export async function updateOrderStatus(input: {
           },
           siteId: result.order.siteId,
           targetId: giftCard.giftCardId,
-          targetLabel: giftCard.code,
+          targetLabel: giftCard.giftCardId,
           targetType: "gift_card"
         })
       ),

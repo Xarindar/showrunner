@@ -578,7 +578,7 @@ async function findPayPalBillingPayment(siteId: string, input: { captureId?: str
   });
 }
 
-async function settlePayPalCapture(event: PayPalWebhookEvent, siteId: string, capture: PayPalCapture) {
+async function settlePayPalCapture(event: PayPalWebhookEvent, siteId: string, capture: PayPalCapture, live = false) {
   if (capture.status !== "COMPLETED") return;
   const orderId = capture.supplementary_data?.related_ids?.order_id || "";
   const capturedAmount = amountValueCents(capture.amount?.value || capture.seller_receivable_breakdown?.gross_amount?.value);
@@ -604,6 +604,7 @@ async function settlePayPalCapture(event: PayPalWebhookEvent, siteId: string, ca
         hostedReceiptUrl: capture.links?.find((link) => link.rel === "up")?.href || orderPayment.hostedReceiptUrl,
         rawSummary: payPalEventSummary(event),
         providerVerifiedAt: new Date(),
+        providerVerifiedLive: live,
         status: PaymentStatus.PAID
       }
     });
@@ -640,7 +641,7 @@ async function settlePayPalCapture(event: PayPalWebhookEvent, siteId: string, ca
   });
 }
 
-async function captureApprovedPayPalOrder(event: PayPalWebhookEvent, siteId: string) {
+async function captureApprovedPayPalOrder(event: PayPalWebhookEvent, siteId: string, live: boolean) {
   const orderId = event.resource?.id || "";
   if (!orderId) return;
   const orderPayment = await findPayPalPayment(siteId, { orderId });
@@ -680,7 +681,8 @@ async function captureApprovedPayPalOrder(event: PayPalWebhookEvent, siteId: str
         resource: boundCapture
       },
       siteId,
-      boundCapture
+      boundCapture,
+      live && credentials.environment === "live"
     );
   }
 }
@@ -762,23 +764,27 @@ async function handlePayPalRefund(event: PayPalWebhookEvent, siteId: string) {
     throw new Error("PayPal capture payment not yet recorded for refund; retry the event.");
   }
   if (resource.status !== "COMPLETED") return;
-  await revokeGalleryPurchaseForRefund({ orderId: payment.orderId, siteId: payment.order.siteId,
-    amountCents: amountValueCents(resource.amount?.value), currency: resource.amount?.currency_code || "", paymentCurrency: payment.currency });
+  const amountCents = amountValueCents(resource.amount?.value);
+  await revokeGalleryPurchaseForRefund({ paymentId: payment.id, orderId: payment.orderId, siteId: payment.order.siteId,
+    amountCents, currency: resource.amount?.currency_code || "", paymentCurrency: payment.currency });
+  if (amountCents >= payment.amountCents && ["PAID", "FULFILLED", "REFUNDED"].includes(payment.order.status)) {
+    await updateOrderStatus({ orderId: payment.orderId, siteId, providerConfirmed: true, status: OrderStatus.REFUNDED });
+  }
 }
 
-async function dispatchPayPalEvent(event: PayPalWebhookEvent, siteId: string) {
+async function dispatchPayPalEvent(event: PayPalWebhookEvent, siteId: string, live: boolean) {
   if (event.event_type === "PAYMENT.CAPTURE.REFUNDED") {
     await handlePayPalRefund(event, siteId);
     return;
   }
 
   if (event.event_type === "CHECKOUT.ORDER.APPROVED") {
-    await captureApprovedPayPalOrder(event, siteId);
+    await captureApprovedPayPalOrder(event, siteId, live);
     return;
   }
 
   if (event.event_type === "PAYMENT.CAPTURE.COMPLETED" && event.resource) {
-    await settlePayPalCapture(event, siteId, event.resource);
+    await settlePayPalCapture(event, siteId, event.resource, live);
     return;
   }
 
@@ -791,12 +797,12 @@ async function dispatchPayPalEvent(event: PayPalWebhookEvent, siteId: string) {
   }
 }
 
-export async function handlePayPalWebhookEvent(event: PayPalWebhookEvent, siteId: string) {
+export async function handlePayPalWebhookEvent(event: PayPalWebhookEvent, siteId: string, live = false) {
   const claim = await claimPayPalEvent(event, siteId);
   if (!claim.claimed) return { duplicate: true };
 
   try {
-    await dispatchPayPalEvent(event, siteId);
+    await dispatchPayPalEvent(event, siteId, live);
     await markPayPalEventProcessed(siteId, claim.eventId);
     return { duplicate: false };
   } catch (error) {
@@ -852,14 +858,14 @@ async function refundPayPalGatewayPayment(input: { amountCents?: number; payment
       method: "POST",
       requestId: `paypal_refund_${payment.id}_${amountCents}`
     });
-    if (refund.status === "COMPLETED") await revokeGalleryPurchaseForRefund({ orderId: payment.orderId, siteId: payment.order.siteId,
+    if (refund.status === "COMPLETED") await revokeGalleryPurchaseForRefund({ paymentId: payment.id, orderId: payment.orderId, siteId: payment.order.siteId,
       amountCents: amountValueCents(refund.amount?.value), currency: refund.amount?.currency_code || "", paymentCurrency: payment.currency });
-    const isFullRefund = amountCents >= payment.amountCents;
+    const isFullRefund = refund.status === "COMPLETED" && amountCents >= payment.amountCents;
     await prisma.payment.update({
       where: { id: payment.id },
       data: {
         rawSummary: {
-          refund,
+          refund: { id: refund.id, status: refund.status },
           strategy: "paypal_refund"
         },
         status: isFullRefund ? PaymentStatus.REFUNDED : payment.status
@@ -904,7 +910,7 @@ async function refundPayPalBilling(input: GatewayBillingRefundInput) {
 export const paypalPaymentGateway: PaymentGateway = {
   provider: PaymentProvider.PAYPAL,
   createCheckoutSession: createPayPalGatewayCheckoutSession,
-  handleWebhookEvent: ({ event, siteId }) => handlePayPalWebhookEvent(event as PayPalWebhookEvent, siteId),
+  handleWebhookEvent: ({ event, siteId, environment }) => handlePayPalWebhookEvent(event as PayPalWebhookEvent, siteId, environment === "live"),
   refundBilling: refundPayPalBilling,
   refund: async (input) => refundPayPalGatewayPayment(input),
   supportedWallets: async () => [],

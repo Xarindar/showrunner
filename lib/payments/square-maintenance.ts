@@ -30,7 +30,7 @@ export async function reconcileSquare(siteId: string) {
   const dispatch = async (event: Parameters<typeof handleSquareWebhookEvent>[0] & { event_id: string }) => {
     const key = { siteId, eventId: event.event_id };
     try {
-      const result = await handleSquareWebhookEvent(event, siteId);
+      const result = await handleSquareWebhookEvent(event, siteId, environment === "production");
       if (result?.duplicate && !await prisma.squareWebhookEvent.findFirst({
         where: { eventId: key.eventId, siteId: { in: ["", siteId] }, status: "PROCESSED" }, select: { id: true }
       })) return;
@@ -41,11 +41,11 @@ export async function reconcileSquare(siteId: string) {
     }
   };
   const retry = await prisma.squareReconciliationItem.findMany({
-    where: { siteId }, orderBy: { createdAt: "asc" }, take: 100
+    where: { siteId, payload: { path: ["reconciliationEnvironment"], equals: environment } }, orderBy: { createdAt: "asc" }, take: 100
   });
   for (const item of retry) {
-    const event = item.payload as Parameters<typeof dispatch>[0];
-    if (event.merchant_id !== credential.merchantId) {
+    const event = item.payload as Parameters<typeof dispatch>[0] & { reconciliationEnvironment?: string };
+    if (event.reconciliationEnvironment !== environment || event.merchant_id !== credential.merchantId) {
       console.error("[payments:square] item merchant changed", { siteId });
       continue;
     }
@@ -91,7 +91,7 @@ export async function reconcileSquare(siteId: string) {
         if (kind === "payments" && local.status === "REFUNDED") continue;
         const type = kind === "payments" ? "payment" : "refund";
         const event = {
-          event_id: `sync:${siteId}:${type}:${update.id}:${update.updated_at}`, merchant_id: credential.merchantId,
+          event_id: `sync:${siteId}:${type}:${update.id}:${update.updated_at}`, merchant_id: credential.merchantId, reconciliationEnvironment: environment,
           type: `${type}.updated`, created_at: update.updated_at, data: { object: { [type]: {
             id: update.id, amount_money: update.amount_money, total_money: update.total_money, created_at: update.created_at,
             order_id: update.order_id, payment_id: update.payment_id, status: update.status
@@ -99,7 +99,7 @@ export async function reconcileSquare(siteId: string) {
         };
         const key = { siteId, eventId: event.event_id };
         await prisma.squareReconciliationItem.upsert({
-          where: { siteId_eventId: key }, update: {},
+          where: { siteId_eventId: key }, update: { payload: JSON.parse(JSON.stringify(event)) as Prisma.InputJsonObject },
           create: { ...key, payload: JSON.parse(JSON.stringify(event)) as Prisma.InputJsonObject }
         });
         await dispatch(event);

@@ -80,6 +80,7 @@ model BillingPayment {
   status                  PaymentStatus   @default(PENDING)
   amountCents             Int
   refundedCents           Int             @default(0)
+  disputedAt              DateTime?
   legacyRefundedCents     Int             @default(0)
   refundLedgerStartedAt   DateTime        @default(now())
   captureRejectionReason  String          @default("")

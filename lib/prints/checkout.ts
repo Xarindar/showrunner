@@ -81,7 +81,12 @@ export async function quoteArtwork(artworkId: string, optionId: string, address:
   if (!edited && !direct) throw new Error("This print is unavailable.");
   const ids = edited ? edited.map(item => item.session.providerItemId) : [await buildDirectPrint(siteId, direct!)];
   if (new Set(ids).size !== ids.length) throw new Error("The cart contains a duplicate print.");
-  const { email, phone, ...shipTo } = address;
+  const environment = edited?.[0].session.environment || ((await livePrintsEnabled(siteId)) ? "live" : "test");
+  const destination = environment === "live" ? address : {
+    name: "Print Preview", email: "preview@example.invalid", phone: undefined,
+    addr1: "1600 Pennsylvania Avenue NW", city: "Washington", state: "DC", zip: "20500", country: "US",
+  };
+  const { email, phone, ...shipTo } = destination;
   const submissionBody = { items: ids.map(configuredProductId => ({ configuredProductId, quantity: 1 })),
     shipping: { type: "dropship", priority: "dropship_lowest_cost", address: { ...shipTo, ...(phone ? { phone } : {}) } } };
   const calculated = await whccRequest(siteId, "commerce/submissions/calculate", submissionBody);
@@ -108,8 +113,8 @@ export async function quoteArtwork(artworkId: string, optionId: string, address:
   const taxCents = settings.commerceTaxEnabled ? Math.round((subtotalCents + (settings.commerceTaxAppliesToShipping ? shippingCents : 0)) * settings.commerceTaxRateBps / 10000) : 0;
   const data = {
     siteId, artworkId, offerId: optionId, accountId: calculated.accountId,
-    environment: edited?.[0].session.environment || ((await livePrintsEnabled(siteId)) ? "live" : "test"),
-    submissionBody, email, customerName: address.name, itemName: lines.length === 1 ? lines[0].name : "Print order",
+    environment,
+    submissionBody, email, customerName: destination.name, itemName: lines.length === 1 ? lines[0].name : "Print order",
     editorFingerprint: editedItems ? JSON.stringify(editedItems.map(editorFingerprint)) : null,
     ...(editedItems ? { editorLines: lines } : {}),
     subtotalCents, shippingCents, taxCents, expiresAt: new Date(Date.now() + 15 * 60000),
@@ -152,6 +157,7 @@ export async function payPrintQuote(id: string) {
   const orderId = await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "PrintCheckout" WHERE id = ${id} FOR UPDATE`;
     const locked = await tx.printCheckout.findUniqueOrThrow({ where: { id } });
+    if (locked.expiresAt <= new Date()) throw new Error("The quote expired.");
     if (locked.orderId) return locked.orderId;
     if (edited) {
       await lockFinishedPrints(tx, siteId, edited);
@@ -178,18 +184,37 @@ export async function payPrintQuote(id: string) {
     return order.id;
   });
   const order = await prisma.order.findFirstOrThrow({ where: { id: orderId, siteId, status: "PENDING", payments: { some: { provider, status: "PENDING" } } } });
-  const url = order.checkoutUrl || (await createPaymentCheckoutSessionForOrder({ orderId, siteId, provider })).checkoutUrl;
+  const url = order.checkoutUrl || (await createPaymentCheckoutSessionForOrder({ orderId, siteId, provider, requireLive: true })).checkoutUrl;
   if (!url?.startsWith("https://")) throw new Error("Payment checkout unavailable.");
   return url;
 }
+export async function purgeExpiredPrintQuotes(now = new Date()) {
+  const expired = await prisma.printCheckout.findMany({
+    where: { orderId: null, expiresAt: { lte: now } }, select: { id: true }, orderBy: { expiresAt: "asc" }, take: 500,
+  });
+  if (expired.length) await prisma.printCheckout.deleteMany({
+    where: { id: { in: expired.map(quote => quote.id) }, orderId: null, expiresAt: { lte: now } },
+  });
+}
+
 export async function fulfillPaidPrint(siteId: string, orderId: string) {
-  const quote = await prisma.printCheckout.findFirst({ where: { siteId, orderId, submissionId: null, environment: "live" } });
-  if (!quote || !(await livePrintsEnabled(siteId))) return;
-  const paid = await prisma.order.findFirst({ where: { siteId, id: orderId, status: "PAID", payments: { some: { status: "PAID", providerVerifiedAt: { not: null }, amountCents: quote.subtotalCents + quote.shippingCents + quote.taxCents, currency: "USD" } } } });
-  if (!paid) return;
-  await verifyEditedQuote(quote);
-  const result = await whccRequest(siteId, "commerce/submissions", quote.submissionBody, orderId);
-  const submissionId = z.string().min(1).parse(result.id);
-  if (result.accountId !== quote.accountId) throw new Error("WHCC account mismatch.");
-  await prisma.$transaction([prisma.printCheckout.update({ where: { id: quote.id }, data: { submissionId } }), prisma.order.update({ where: { id: orderId }, data: { printLabReference: submissionId, printLabHandoffAt: new Date() } })]);
+  if (!await livePrintsEnabled(siteId)) return;
+  await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId} AND "siteId" = ${siteId} FOR UPDATE`;
+    const quote = await tx.printCheckout.findFirst({ where: { siteId, orderId, submissionId: null, environment: "live" } });
+    if (!quote) return;
+    const paid = await tx.order.findFirst({ where: { siteId, id: orderId, status: "PAID", payments: {
+      some: { status: "PAID", providerVerifiedAt: { not: null }, providerVerifiedLive: true,
+        refundedCents: 0, confirmedRefundAt: null, disputedAt: null,
+        amountCents: quote.subtotalCents + quote.shippingCents + quote.taxCents, currency: "USD" },
+      none: { OR: [{ refundedCents: { gt: 0 } }, { confirmedRefundAt: { not: null } }, { disputedAt: { not: null } }] },
+    } } });
+    if (!paid) return;
+    await verifyEditedQuote(quote);
+    const result = await whccRequest(siteId, "commerce/submissions", quote.submissionBody, orderId);
+    const submissionId = z.string().min(1).parse(result.id);
+    if (result.accountId !== quote.accountId) throw new Error("WHCC account mismatch.");
+    await tx.printCheckout.update({ where: { id: quote.id }, data: { submissionId } });
+    await tx.order.update({ where: { id: orderId }, data: { printLabReference: submissionId, printLabHandoffAt: new Date() } });
+  }, { timeout: 40_000 });
 }

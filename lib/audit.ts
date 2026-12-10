@@ -86,21 +86,22 @@ export async function recordAuditLog(input: AuditLogInput) {
       }
     });
   } catch (error) {
+    const giftCardAction = input.targetType === "gift_card";
     const requestPayload = serializeAuditPayload(input, requestContext);
     try {
       await prisma.auditLogFailure.create({
         data: {
           action: input.action,
           actorEmail: input.actor?.email || "",
-          error: auditErrorMessage(error).slice(0, 2000),
+          error: giftCardAction ? "Gift card audit record could not be written." : auditErrorMessage(error).slice(0, 2000),
           payload: requestPayload,
           targetId: input.targetId || "",
           targetType: input.targetType
         }
       });
     } catch (fallbackError) {
-      console.error("[audit:write-failed]", input.action, input.targetType, error);
-      console.error("[audit:fallback-write-failed]", fallbackError);
+      console.error("[audit:write-failed]", input.action, input.targetType, giftCardAction ? "" : error);
+      console.error("[audit:fallback-write-failed]", giftCardAction ? "gift_card" : fallbackError);
     }
   }
 }

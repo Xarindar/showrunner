@@ -595,7 +595,7 @@ async function findSquareBillingPayment(payment: SquarePayment, siteId: string) 
   return match;
 }
 
-async function handleSquarePaymentUpdated(event: SquareWebhookEvent, payment: SquarePayment, siteId: string) {
+async function handleSquarePaymentUpdated(event: SquareWebhookEvent, payment: SquarePayment, siteId: string, live: boolean) {
   // A failed card attempt does not close its reusable Square payment link.
   if (payment.status !== "COMPLETED") return;
 
@@ -622,6 +622,7 @@ async function handleSquarePaymentUpdated(event: SquareWebhookEvent, payment: Sq
         hostedReceiptUrl: payment.receipt_url || orderPayment.hostedReceiptUrl,
         rawSummary: orderPayment.order.gallerySelectionPurchase ? { ...squareEventSummary(event), checkoutSession: checkoutIdentity } : squareEventSummary(event),
         providerVerifiedAt: new Date(),
+        providerVerifiedLive: live,
         status: PaymentStatus.PAID
       }
     });
@@ -684,7 +685,7 @@ async function handleSquareRefundUpdated(event: SquareWebhookEvent, refund: Squa
   });
   if (orderPayment) {
     if (refund.status !== "COMPLETED") return;
-    await revokeGalleryPurchaseForRefund({ orderId: orderPayment.orderId, siteId: orderPayment.order.siteId,
+    await revokeGalleryPurchaseForRefund({ paymentId: orderPayment.id, orderId: orderPayment.orderId, siteId: orderPayment.order.siteId,
       amountCents: refund.amount_money?.amount || 0, currency: refund.amount_money?.currency || "", paymentCurrency: orderPayment.currency });
     const isFullRefund = (refund.amount_money?.amount || 0) >= orderPayment.amountCents;
     await prisma.payment.update({
@@ -718,10 +719,10 @@ async function handleSquareRefundUpdated(event: SquareWebhookEvent, refund: Squa
   await recordBillingRefund(siteId, billingPayment.id, refund.payment_id, squareRefundObservation(refund));
 }
 
-async function dispatchSquareEvent(event: SquareWebhookEvent, siteId: string) {
+async function dispatchSquareEvent(event: SquareWebhookEvent, siteId: string, live: boolean) {
   const payment = event.data?.object?.payment;
   if ((event.type === "payment.updated" || event.type === "payment.created") && payment) {
-    await handleSquarePaymentUpdated(event, payment, siteId);
+    await handleSquarePaymentUpdated(event, payment, siteId, live);
     return;
   }
 
@@ -731,12 +732,12 @@ async function dispatchSquareEvent(event: SquareWebhookEvent, siteId: string) {
   }
 }
 
-export async function handleSquareWebhookEvent(event: SquareWebhookEvent, siteId: string) {
+export async function handleSquareWebhookEvent(event: SquareWebhookEvent, siteId: string, live = false) {
   const claim = await claimSquareEvent(event, siteId);
   if (!claim.claimed) return { duplicate: true };
 
   try {
-    await dispatchSquareEvent(event, siteId);
+    await dispatchSquareEvent(event, siteId, live);
     await markSquareEventProcessed(siteId, claim.eventId);
     return { duplicate: false };
   } catch (error) {
@@ -792,14 +793,14 @@ async function refundSquareGatewayPayment(input: { amountCents?: number; payment
       }),
       method: "POST"
     });
-    if (response.refund?.status === "COMPLETED") await revokeGalleryPurchaseForRefund({ orderId: payment.orderId, siteId: payment.order.siteId,
+    if (response.refund?.status === "COMPLETED") await revokeGalleryPurchaseForRefund({ paymentId: payment.id, orderId: payment.orderId, siteId: payment.order.siteId,
       amountCents: response.refund.amount_money?.amount || 0, currency: response.refund.amount_money?.currency || "", paymentCurrency: payment.currency });
-    const isFullRefund = amountCents >= payment.amountCents;
+    const isFullRefund = response.refund?.status === "COMPLETED" && amountCents >= payment.amountCents;
     await prisma.payment.update({
       where: { id: payment.id },
       data: {
         rawSummary: {
-          refund: response.refund || {},
+          refund: { id: response.refund?.id, status: response.refund?.status },
           strategy: "square_refund"
         },
         status: isFullRefund ? PaymentStatus.REFUNDED : payment.status
@@ -844,7 +845,7 @@ async function refundSquareBilling(input: GatewayBillingRefundInput) {
 export const squarePaymentGateway: PaymentGateway = {
   provider: PaymentProvider.SQUARE,
   createCheckoutSession: createSquareGatewayCheckoutSession,
-  handleWebhookEvent: ({ event, siteId }) => handleSquareWebhookEvent(event as SquareWebhookEvent, siteId),
+  handleWebhookEvent: ({ event, siteId, environment }) => handleSquareWebhookEvent(event as SquareWebhookEvent, siteId, environment === "production"),
   refundBilling: refundSquareBilling,
   refund: async (input) => refundSquareGatewayPayment(input),
   supportedWallets: async () => ["APPLE_PAY", "GOOGLE_PAY", "CASH_APP_PAY"] satisfies PaymentWallet[],

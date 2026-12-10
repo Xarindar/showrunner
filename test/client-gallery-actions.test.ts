@@ -404,7 +404,7 @@ test("proof settings link a scoped user-created per-unit add-on rather than acce
 
 test("client workspace completes only finalized selections with cleared payment", async () => {
   const { actions, db } = harness();
-  const payment = { provider: "STRIPE", status: "PAID", amountCents: 800, currency: "USD", refundedCents: 0, providerVerifiedAt: new Date(), externalPaymentId: "verified-payment" };
+  const payment = { provider: "STRIPE", status: "PAID", amountCents: 800, currency: "USD", refundedCents: 0, providerVerifiedAt: new Date(), providerVerifiedLive: true, externalPaymentId: "verified-payment" };
   const order = { siteId: "site-a", clientId: "client-a", status: "PAID", totalCents: 800, currency: "USD", payments: [payment] };
   const purchase = { siteId: "site-a", clientId: "client-a", selectedCount: 2, totalCents: 800, currency: "USD", revokedAt: null, order };
   const purchases = [

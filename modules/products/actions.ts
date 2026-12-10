@@ -1152,7 +1152,7 @@ export async function createGiftCardAction(formData: FormData) {
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      redirect(`/admin/modules/products?error=${encodeURIComponent(`Gift card ${code} already exists.`)}`);
+      redirect(`/admin/modules/products?error=${encodeURIComponent("That gift card code already exists.")}`);
     }
 
     throw error;
@@ -1163,13 +1163,12 @@ export async function createGiftCardAction(formData: FormData) {
     actor: user,
     metadata: {
       amountCents: giftCard.initialAmountCents,
-      code: giftCard.code,
       currency: giftCard.currency,
       expiresAt: giftCard.expiresAt?.toISOString() || ""
     },
     siteId,
     targetId: giftCard.id,
-    targetLabel: giftCard.code,
+    targetLabel: giftCard.id,
     targetType: "gift_card"
   });
 
