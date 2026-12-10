@@ -7,8 +7,9 @@ export async function createPaymentCheckoutSessionForOrder(input: {
   orderId: string;
   provider?: PaymentProvider;
   siteId?: string;
+  requireLive?: boolean;
 }): Promise<OrderCheckoutResult> {
-  const provider = input.siteId ? await resolvePaymentProviderForSite(input.siteId, input.provider) : input.provider || PaymentProvider.STRIPE;
+  const provider = input.siteId ? await resolvePaymentProviderForSite(input.siteId, input.provider, input.requireLive) : input.provider || PaymentProvider.STRIPE;
   const gateway = getPaymentGateway(provider);
   const session = await gateway.createCheckoutSession({
     kind: "order",

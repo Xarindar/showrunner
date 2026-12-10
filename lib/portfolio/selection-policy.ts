@@ -30,7 +30,22 @@ export function sameSelection(a: string[], b: string[]) {
   return a.length === b.length && new Set(a).size === a.length && new Set(b).size === b.length && [...a].sort().every((id, i) => id === [...b].sort()[i]);
 }
 
-type PaymentEvidence = { provider: string; status: string; amountCents: number; currency: string; refundedCents: number; providerVerifiedAt: Date | null; externalPaymentId: string | null };
+export function bookingPhotosPaid(booking: {
+  status: string;
+  billingDocument?: {
+    status: string; totalCents: number; currency: string;
+    payments: Array<{ status: string; amountCents: number; currency: string; refundedCents: number; disputedAt: Date | null }>;
+  } | null;
+}) {
+  if (!["CONFIRMED", "COMPLETED"].includes(booking.status)) return false;
+  const invoice = booking.billingDocument;
+  if (!invoice) return true; // Free and staff-recorded bookings have no online invoice.
+  return invoice.status === "PAID" && invoice.payments
+    .filter(payment => payment.status === "PAID" && payment.currency === invoice.currency && !payment.disputedAt)
+    .reduce((paid, payment) => paid + payment.amountCents - payment.refundedCents, 0) >= invoice.totalCents;
+}
+
+type PaymentEvidence = { provider: string; status: string; amountCents: number; currency: string; refundedCents: number; providerVerifiedAt: Date | null; providerVerifiedLive?: boolean | null; confirmedRefundAt?: Date | null; disputedAt?: Date | null; externalPaymentId: string | null };
 export function purchaseReleaseStatus(input: {
   totalCents: number; currency: string; order: null | { status: string; totalCents: number; currency: string; payments: PaymentEvidence[] };
 }): "RELEASED" | "PENDING" | "FAILED" | "REFUNDED" | "BLOCKED" {
@@ -40,13 +55,13 @@ export function purchaseReleaseStatus(input: {
   if (order.status === "REFUNDED" || order.payments.some(p => p.status === "REFUNDED")) return "REFUNDED";
   // Existing commerce reserves refundedCents before provider confirmation. Hold delivery,
   // but only verified refund handlers permanently revoke the purchase.
-  if (order.payments.some(p => p.refundedCents > 0)) return "BLOCKED";
+  if (order.payments.some(p => p.refundedCents > 0 || p.confirmedRefundAt || p.disputedAt)) return "BLOCKED";
   if (order.status === "CANCELED") return "BLOCKED";
-  const verified = order.payments.some(p => ["STRIPE", "SQUARE", "PAYPAL"].includes(p.provider) && p.status === "PAID" && p.providerVerifiedAt !== null && Boolean(p.externalPaymentId) && p.amountCents === input.totalCents && p.currency === input.currency);
+  const verified = order.payments.some(p => ["STRIPE", "SQUARE", "PAYPAL"].includes(p.provider) && p.status === "PAID" && p.providerVerifiedAt !== null && p.providerVerifiedLive === true && Boolean(p.externalPaymentId) && p.amountCents === input.totalCents && p.currency === input.currency);
   if (verified && ["PAID", "FULFILLED"].includes(order.status)) return "RELEASED";
   // Payment attempts are ordered newest first; an earlier failure does not cancel a fresh attempt.
   if (order.payments[0]?.status === "FAILED") return "FAILED";
-  return "PENDING";
+  return ["PAID", "FULFILLED"].includes(order.status) ? "BLOCKED" : "PENDING";
 }
 
 /** A late verified payment may settle its own canceled gallery order, never arbitrary canceled orders. */

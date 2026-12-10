@@ -3,21 +3,35 @@ import { prisma } from "@/lib/prisma";
 
 /** Called only with verified provider refund evidence, never client input. */
 export async function revokeGalleryPurchaseForRefund(input: {
-  orderId: string; siteId: string; amountCents: number; currency: string; paymentCurrency: string;
+  paymentId?: string; orderId: string; siteId: string; amountCents: number; currency: string; paymentCurrency: string;
 }) {
   if (!Number.isSafeInteger(input.amountCents) || input.amountCents <= 0) return;
   const purchase = await prisma.portfolioSelectionPurchase.findFirst({
     where: { orderId: input.orderId, siteId: input.siteId }, select: { id: true }
   });
-  if (!purchase) return; // Do not change refund behavior for unrelated commerce orders.
+  if (!purchase && !input.paymentId) return;
   if (!input.currency || input.currency.toUpperCase() !== input.paymentCurrency.toUpperCase()) {
     throw new Error("Gallery refund currency does not match the payment.");
   }
   // A first confirmed partial refund permanently revokes delivery. Replays and
   // later paid events cannot reset the timestamp, including concurrent events.
-  await prisma.portfolioSelectionPurchase.updateMany({
-    where: { orderId: input.orderId, siteId: input.siteId, revokedAt: null },
-    data: { revokedAt: new Date() }
+  const where = { orderId: input.orderId, siteId: input.siteId, revokedAt: null };
+  const now = new Date();
+  if (!input.paymentId) {
+    await prisma.portfolioSelectionPurchase.updateMany({ where, data: { revokedAt: now } });
+    return;
+  }
+  await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${input.orderId} AND "siteId" = ${input.siteId} FOR UPDATE`;
+    await tx.payment.updateMany({
+      where: { id: input.paymentId, orderId: input.orderId, order: { siteId: input.siteId }, confirmedRefundAt: null },
+      data: { confirmedRefundAt: now },
+    });
+    await tx.giftCard.updateMany({
+      where: { siteId: input.siteId, saleOrderItem: { orderId: input.orderId }, status: "ACTIVE" },
+      data: { status: "DISABLED" },
+    });
+    if (purchase) await tx.portfolioSelectionPurchase.updateMany({ where, data: { revokedAt: now } });
   });
 }
 

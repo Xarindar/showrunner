@@ -3,6 +3,7 @@ import { closePayPalBookingCheckout } from "@/lib/commerce/paypal";
 import { closeSquareBookingCheckout } from "@/lib/commerce/square";
 import { closeStripeBookingCheckout } from "@/lib/commerce/stripe";
 import { prisma } from "@/lib/prisma";
+import { purgeExpiredPrintQuotes } from "@/lib/prints/checkout";
 import { createPaymentCheckoutSessionForBillingDocument } from "@/lib/payments/checkout";
 import { processBillingRefunds } from "@/lib/payments/billing-refunds";
 import { releaseUnpaidBookingHolds } from "./payment";
@@ -72,7 +73,7 @@ export function startBookingPaymentMaintenance() {
     if (running) return;
     running = true;
     await Promise.allSettled([
-      processExpiredBookingCheckouts(), processBookingPaymentNotifications(), processBillingRefunds()
+      processExpiredBookingCheckouts(), processBookingPaymentNotifications(), processBillingRefunds(), purgeExpiredPrintQuotes()
     ]).then((results) => {
       if (results.some(({ status }) => status === "rejected")) console.error("[booking-payment] maintenance unavailable");
       running = false;

@@ -528,7 +528,7 @@ export default async function BillingPage({ searchParams }: BillingPageProps) {
 
                   return (
                     <tr key={payment.id}>
-                          <td>{enumLabel(payment.status)}</td>
+                          <td>{payment.disputedAt ? "Disputed · review required" : enumLabel(payment.status)}</td>
                           <td>
                             {formatMoney(payment.amountCents, payment.currency)}
                             {payment.refundedCents > 0 ?

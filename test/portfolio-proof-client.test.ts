@@ -117,7 +117,7 @@ test("proof API exposes intended service errors but never internal details", asy
 
 test("private proof and media URLs bypass attribution and send no-referrer", () => {
   const { proxy } = mockedModule("proxy.ts", {}) as { proxy: (request: NextRequest) => Response };
-  for (const path of ["/proofs/private-test-token", "/proofs/legacy-token.jpg", "/proofs/payment-return?checkout=success", "/api/portfolio/proofs/private-test-token", "/api/portfolio/galleries/gallery/media/photo?access=private-test-token"]) {
+  for (const path of ["/proofs/private-test-token", "/proofs/legacy-token.jpg", "/proofs/payment-return?checkout=success", "/api/portfolio/proofs/private-test-token", "/api/portfolio/galleries/gallery/media/photo?access=private-test-token", "/api/prints/source/photo?signature=fixture", "/api/prints/editor-return?token=fixture", "/api/public/v1/content/prints/editor?design=fixture", "/prints/checkout/photo?option=fixture"]) {
     const response = proxy(new NextRequest(`${origin}${path}`));
     assert.equal(response.headers.get("set-cookie"), null);
     assert.equal(response.headers.get("referrer-policy"), "no-referrer");

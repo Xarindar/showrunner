@@ -6,6 +6,9 @@ export function isSensitiveCapabilityPath(pathname: string) {
     || pathname === "/proofs"
     || pathname.startsWith("/proofs/")
     || pathname.startsWith("/api/portfolio/")
+    || pathname.startsWith("/api/prints/")
+    || pathname.startsWith("/api/public/v1/content/prints/editor")
+    || pathname.startsWith("/prints/checkout/")
     || pathname === "/billing"
     || pathname.startsWith("/billing/")
     || pathname === "/api/calendar/booking.ics";
@@ -16,8 +19,8 @@ export function safeAttributionUrl(value = "") {
   try {
     const url = new URL(value, "https://attribution.invalid");
     if (isSensitiveCapabilityPath(decodeURIComponent(url.pathname))) return "";
-    for (const param of url.searchParams.values()) {
-      if (/\/billing(?:\/|$)|\/api\/calendar\/booking\.ics/i.test(param)) return "";
+    for (const [key, param] of url.searchParams) {
+      if (/^(token|signature|access|design|cart)$/i.test(key) || /\/(?:billing|proofs|api\/prints|prints\/checkout)(?:\/|$)|\/api\/calendar\/booking\.ics/i.test(param)) return "";
     }
     return value;
   } catch {

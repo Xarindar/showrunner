@@ -193,7 +193,7 @@ export async function createPublicCommerceCheckout(input: {
       };
     }
 
-    const checkoutOrder = await createPaymentCheckoutSessionForOrder({ orderId: order.id, siteId: input.siteId });
+    const checkoutOrder = await createPaymentCheckoutSessionForOrder({ orderId: order.id, siteId: input.siteId, requireLive: true });
     await queueOrderCheckoutEmail(checkoutOrder);
     if (!checkoutOrder.checkoutUrl) throw new EmbedRequestError("Hosted checkout is not available.", 502);
 
@@ -211,6 +211,7 @@ export async function createPublicCommerceCheckout(input: {
     };
   } catch (error) {
     if (error instanceof EmbedRequestError) throw error;
-    throw new EmbedRequestError(error instanceof Error ? error.message : "Could not prepare checkout.", 400);
+    console.error("[commerce:checkout] preparation failed", { siteId: input.siteId });
+    throw new EmbedRequestError("Could not prepare checkout. Try again or contact the studio.", 503);
   }
 }

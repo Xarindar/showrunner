@@ -430,6 +430,7 @@ model Order {
   shippingCents Int         @default(0)
   giftCardCreditCents Int   @default(0)
   totalCents    Int         @default(0)
+  couponReservedAt DateTime?
   couponId      String?
   coupon        Coupon?     @relation(fields: [couponId], references: [id], onDelete: SetNull)
   giftCardId    String?
@@ -493,6 +494,7 @@ model OrderItem {
   quantity       Int             @default(1)
   unitPriceCents Int
   lineTotalCents Int
+  photoSelectionAllowance Int?
   giftCardRecipientName String    @default("")
   giftCardRecipientEmail String   @default("")
   giftCardMessage String          @default("")
@@ -511,6 +513,9 @@ model Payment {
   status                  PaymentStatus   @default(PENDING)
   amountCents             Int
   providerVerifiedAt DateTime?
+  providerVerifiedLive Boolean?
+  confirmedRefundAt DateTime?
+  disputedAt DateTime?
   refundedCents           Int             @default(0)
   currency                String          @default("USD")
   externalPaymentId       String?

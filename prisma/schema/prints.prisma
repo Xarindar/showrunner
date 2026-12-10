@@ -84,6 +84,7 @@ model PrintCheckout {
   editorLines    Json?
   createdAt      DateTime @default(now())
   @@index([siteId, orderId])
+  @@index([orderId, expiresAt])
 }
 
 model PrintEditorSession {

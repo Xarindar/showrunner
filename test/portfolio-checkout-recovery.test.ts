@@ -48,6 +48,7 @@ function recoveryHarness(options: { provider?: string; inspection?: any; noSessi
   const inspector = async () => { calls.push("inspect"); if (inspect instanceof Error) throw inspect; return inspect; };
   const api = load("lib/portfolio/checkout-recovery.ts", {
     "@/lib/prisma": { prisma: db }, "./selection-policy": policy,
+    "@/lib/payments/registry": { resolvePaymentProviderForSite: async () => "STRIPE" },
     "@/lib/commerce/stripe": { inspectStripeGalleryCheckout: inspector },
     "@/lib/commerce/paypal": { inspectPayPalGalleryCheckout: inspector },
     "@/lib/commerce/square": { inspectSquareGalleryCheckout: inspector },

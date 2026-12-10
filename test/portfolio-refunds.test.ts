@@ -13,21 +13,26 @@ function load(file: string, mocks: Record<string, unknown>, extra = "") {
   runInNewContext(source, { exports, console, Date, URL, Buffer, process, require: (name: string) => name in mocks ? mocks[name] : name === "server-only" || name.startsWith("@/") || name === "./orders" ? {} : realRequire(name) });
   return exports;
 }
-function harness(provider: string) {
+function harness(provider: string, gallery = true) {
+  const blocked: any[] = [];
+  const frozen: any[] = [];
   const writes: any[] = [];
   const lookups: any[] = [];
-  const payment = { id: "payment", orderId: "extras-order", currency: "USD", amountCents: 1000, status: "PAID", order: { siteId: "site", orderNumber: "order" } };
+  const payment = { id: "payment", orderId: "extras-order", currency: "USD", amountCents: 1000, status: "PAID", order: { siteId: "site", orderNumber: "order", status: "PAID" } };
   let revokedAt: Date | null = null;
-  const db = {
-    portfolioSelectionPurchase: { findFirst: async () => ({ id: "purchase" }), updateMany: async (query: any) => { writes.push(query); if (revokedAt === null) revokedAt = query.data.revokedAt; return { count: 1 }; } },
-    payment: { findFirst: async (query: any) => { lookups.push(query); return payment; }, update: async () => payment },
+  const db: any = {
+    $queryRaw: async () => [],
+    $transaction: async (fn: (client: unknown) => unknown) => fn(db),
+    giftCard: { updateMany: async (query: any) => frozen.push(query) },
+    portfolioSelectionPurchase: { findFirst: async () => gallery ? { id: "purchase" } : null, updateMany: async (query: any) => { writes.push(query); if (revokedAt === null) revokedAt = query.data.revokedAt; return { count: 1 }; } },
+    payment: { findFirst: async (query: any) => { lookups.push(query); return payment; }, update: async () => payment, updateMany: async (query: any) => blocked.push(query) },
     billingPayment: { findFirst: async () => null }
   };
   const helpers = load("lib/portfolio/refunds.ts", { "@/lib/prisma": { prisma: db } });
   const api = load(`lib/commerce/${provider}.ts`, { "@/lib/prisma": { prisma: db }, "@/lib/portfolio/refunds": helpers, "./orders": { updateOrderStatus: async () => {} } }, `\nexports.dispatch = dispatch${provider === "stripe" ? "Stripe" : provider === "square" ? "Square" : "PayPal"}Event;`);
   const dispatch = api.dispatch;
   api.dispatch = (event: unknown) => dispatch(event, "site");
-  return { api, helpers, writes, lookups, get revokedAt() { return revokedAt; } };
+  return { api, helpers, writes, lookups, blocked, frozen, get revokedAt() { return revokedAt; } };
 }
 
 test("Stripe confirmed partial/full refunds permanently revoke exact extras order; pending/failed refunds do not", async () => {
@@ -88,4 +93,28 @@ test("gallery refund helper leaves unrelated commerce orders unchanged", async (
   const helpers = load("lib/portfolio/refunds.ts", { "@/lib/prisma": { prisma: { portfolioSelectionPurchase: { findFirst: async () => null, updateMany: async () => { writes++; } } } } });
   await helpers.revokeGalleryPurchaseForRefund({ orderId: "ordinary-order", siteId: "site", amountCents: 10, currency: "", paymentCurrency: "USD" });
   assert.equal(writes, 0);
+});
+
+test("a confirmed PayPal refund blocks an ordinary print and freezes issued gift cards", async () => {
+  const h = harness("paypal", false);
+  const event = { event_type: "PAYMENT.CAPTURE.REFUNDED", resource: { id: "REFUND123", status: "COMPLETED",
+    amount: { value: "1.00", currency_code: "USD" }, supplementary_data: { related_ids: { capture_id: "CAPTURE123" } } } };
+  await h.api.dispatch(event);
+  await h.api.dispatch(event);
+  assert.equal(h.writes.length, 0);
+  assert.equal(h.blocked[0].where.confirmedRefundAt, null);
+  assert.equal(h.blocked[0].where.id, "payment");
+  assert.equal(h.frozen[0].where.saleOrderItem.orderId, "extras-order");
+  assert.equal(h.frozen[0].data.status, "DISABLED");
+});
+
+test("a live Stripe dispute places a hold on the matching order and issued gift cards", async () => {
+  const h = harness("stripe", false);
+  const event = { type: "charge.dispute.created", data: { object: { object: "dispute", payment_intent: "pi" } } };
+  await h.api.dispatch({ ...event, livemode: false });
+  assert.equal(h.blocked.length, 0);
+  await h.api.dispatch({ ...event, livemode: true });
+  assert.equal(h.blocked[0].where.id, "payment");
+  assert.ok(h.blocked[0].data.disputedAt instanceof Date);
+  assert.equal(h.frozen[0].data.status, "DISABLED");
 });

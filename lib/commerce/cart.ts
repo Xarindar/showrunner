@@ -620,11 +620,29 @@ export async function createCheckoutOrderFromCart(input: { cartId: string; custo
       throw new Error("This cart has already been prepared for checkout.");
     }
 
-    const { cart } = await repriceCart(tx, input.cartId, {
+    const submittedCart = await tx.cart.findUniqueOrThrow({ where: { id: input.cartId }, select: { couponId: true } });
+    if (submittedCart.couponId) {
+      await tx.$queryRaw`SELECT id FROM "Coupon" WHERE id = ${submittedCart.couponId} AND "siteId" = ${siteId} FOR UPDATE`;
+    }
+    const { cart, warnings } = await repriceCart(tx, input.cartId, {
       allowedStatuses: [CartStatus.CHECKED_OUT],
       siteId
     });
     if (!cart.items.length) throw new Error("Add at least one item before preparing checkout.");
+    if (warnings.some(warning => warning.code === "coupon_removed")) {
+      throw new Error("The coupon is no longer available. Refresh your cart.");
+    }
+    const couponReservedAt = cart.couponId && cart.discountCents > 0 ? new Date() : null;
+    if (couponReservedAt) {
+      const reserved = await tx.$executeRaw`
+        UPDATE "Coupon" SET "redemptionCount" = "redemptionCount" + 1, "updatedAt" = CURRENT_TIMESTAMP
+        WHERE id = ${cart.couponId} AND "siteId" = ${siteId} AND "isActive"
+          AND ("startsAt" IS NULL OR "startsAt" <= ${couponReservedAt})
+          AND ("endsAt" IS NULL OR "endsAt" > ${couponReservedAt})
+          AND ("maxRedemptions" IS NULL OR "redemptionCount" < "maxRedemptions")
+      `;
+      if (reserved !== 1) throw new Error("The coupon is no longer available. Refresh your cart.");
+    }
 
     let redeemedGiftCard:
       | {
@@ -684,7 +702,8 @@ export async function createCheckoutOrderFromCart(input: { cartId: string; custo
         shippingCents: cart.shippingCents,
         giftCardCreditCents: cart.giftCardCreditCents,
         totalCents: cart.totalCents,
-        couponId: cart.couponId,
+        couponId: couponReservedAt ? cart.couponId : null,
+        couponReservedAt,
         giftCardId: cart.giftCardId,
         notes: "Order prepared from public cart. Hosted checkout URL and payment webhook confirmation are still pending.",
         placedAt: new Date(),
@@ -702,6 +721,7 @@ export async function createCheckoutOrderFromCart(input: { cartId: string; custo
             giftCardRecipientName: item.giftCardRecipientName,
             quantity: item.quantity,
             unitPriceCents: item.unitPriceCents,
+            photoSelectionAllowance: item.product.photoSelectionAllowance,
             lineTotalCents: item.lineTotalCents
           }))
         },
@@ -752,13 +772,12 @@ export async function createCheckoutOrderFromCart(input: { cartId: string; custo
       actor: null,
       metadata: {
         amountCents: result.redeemedGiftCard.amountCents,
-        code: result.redeemedGiftCard.code,
         currency: result.order.currency,
         orderNumber: result.order.orderNumber
       },
       siteId: result.order.siteId,
       targetId: result.redeemedGiftCard.giftCardId,
-      targetLabel: result.redeemedGiftCard.code,
+      targetLabel: result.redeemedGiftCard.giftCardId,
       targetType: "gift_card"
     });
   }

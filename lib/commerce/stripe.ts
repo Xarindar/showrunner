@@ -297,7 +297,7 @@ export async function createStripeCheckoutSessionForOrder(orderId: string, siteI
     },
     success_url: publicOrderUrl(order.orderNumber, "success", Boolean(order.gallerySelectionPurchase)),
     cancel_url: publicOrderUrl(order.orderNumber, "cancel", Boolean(order.gallerySelectionPurchase))
-  }, order.gallerySelectionPurchase ? `gallery_${order.id}_${payment.id}` : order.printLabName === "WHCC" ? `whcc_${order.id}_${payment.id}` : undefined);
+  }, order.gallerySelectionPurchase ? `gallery_${order.id}_${payment.id}` : order.printLabName === "WHCC" ? `whcc_${order.id}_${payment.id}` : order.couponReservedAt ? `coupon_${order.id}_${payment.id}` : undefined);
 
   if (!session.url) throw new Error("Stripe did not return a hosted Checkout URL.");
 
@@ -698,6 +698,7 @@ async function handleCheckoutSessionCompleted(event: Stripe.Event, siteId: strin
       externalPaymentId: typeof session.payment_intent === "string" ? session.payment_intent : payment.externalPaymentId,
       rawSummary: stripeEventSummary(event),
       providerVerifiedAt: new Date(),
+      providerVerifiedLive: event.livemode,
       status: PaymentStatus.PAID
     }
   });
@@ -808,10 +809,13 @@ async function handleCheckoutSessionFailure(event: Stripe.Event, siteId: string,
   }
 
   const galleryPurchase = payment.order.gallerySelectionPurchase;
-  if (!galleryPurchase && (payment.order.status === OrderStatus.DRAFT || payment.order.status === OrderStatus.PENDING)) {
+  const expiredCheckoutId = event.type === "checkout.session.expired" && session.id === payment.externalCheckoutSession ? session.id : undefined;
+  if (!galleryPurchase && (payment.order.status === OrderStatus.DRAFT || payment.order.status === OrderStatus.PENDING ||
+    (payment.order.status === OrderStatus.CANCELED && expiredCheckoutId && payment.order.couponReservedAt))) {
     await updateOrderStatus({
       orderId: payment.orderId,
       siteId: payment.order.siteId,
+      expiredCheckoutId,
       status: OrderStatus.CANCELED
     });
   }
@@ -894,7 +898,7 @@ async function handleRefundEvent(event: Stripe.Event, siteId: string) {
 
   if (object.object === "refund" && object.status !== "succeeded") return;
   if ((object.object === "charge" && object.amount_refunded > 0) || (object.object === "refund" && object.status === "succeeded" && object.amount > 0)) {
-    await revokeGalleryPurchaseForRefund({ orderId: payment.orderId, siteId: payment.order.siteId,
+    await revokeGalleryPurchaseForRefund({ paymentId: payment.id, orderId: payment.orderId, siteId: payment.order.siteId,
       amountCents: object.object === "charge" ? object.amount_refunded : object.amount,
       currency: object.currency, paymentCurrency: payment.currency });
   }
@@ -920,8 +924,33 @@ async function handleRefundEvent(event: Stripe.Event, siteId: string) {
   }
 }
 
+async function holdStripeDispute(event: Stripe.Event, siteId: string, dispute: Stripe.Dispute) {
+  const capture = typeof dispute.payment_intent === "string" ? dispute.payment_intent : dispute.payment_intent?.id;
+  if (!event.livemode || !capture) return;
+  const payment = await findStripePayment(siteId, { paymentIntentId: capture });
+  if (payment) {
+    await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${payment.orderId} AND "siteId" = ${siteId} FOR UPDATE`;
+      await tx.payment.updateMany({ where: { id: payment.id, disputedAt: null }, data: { disputedAt: new Date() } });
+      await tx.giftCard.updateMany({
+        where: { siteId, saleOrderItem: { orderId: payment.orderId }, status: "ACTIVE" },
+        data: { status: "DISABLED" },
+      });
+    });
+    return;
+  }
+  const billingPayment = await findStripeBillingPayment(siteId, { paymentIntentId: capture });
+  if (!billingPayment) throw new Error("Disputed Stripe payment has not been reconciled.");
+  await prisma.billingPayment.updateMany({ where: { id: billingPayment.id, disputedAt: null }, data: { disputedAt: new Date() } });
+}
+
 async function dispatchStripeEvent(event: Stripe.Event, siteId: string) {
   const object = event.data.object;
+
+  if (event.type === "charge.dispute.created" && object.object === "dispute") {
+    await holdStripeDispute(event, siteId, object);
+    return;
+  }
 
   if (event.type === "checkout.session.completed" && object.object === "checkout.session") {
     await handleCheckoutSessionCompleted(event, siteId, object);
@@ -1012,9 +1041,9 @@ async function refundStripeGatewayPayment(input: { amountCents?: number; payment
       amount: input.amountCents,
       payment_intent: payment.externalPaymentId
     });
-    if (refund.status === "succeeded") await revokeGalleryPurchaseForRefund({ orderId: payment.orderId, siteId: payment.order.siteId,
+    if (refund.status === "succeeded") await revokeGalleryPurchaseForRefund({ paymentId: payment.id, orderId: payment.orderId, siteId: payment.order.siteId,
       amountCents: refund.amount, currency: refund.currency, paymentCurrency: payment.currency });
-    const isFullRefund = !input.amountCents || input.amountCents >= payment.amountCents;
+    const isFullRefund = refund.status === "succeeded" && refund.amount >= payment.amountCents;
 
     await prisma.payment.update({
       where: { id: payment.id },

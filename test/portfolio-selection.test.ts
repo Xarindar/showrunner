@@ -15,12 +15,12 @@ test("finalized IDs ignore order but reject changed or duplicate images", () => 
   assert.equal(sameSelection(["a", "a"], ["a", "a"]), false);
 });
 
-const evidence = { provider: "STRIPE", status: "PAID", amountCents: 1000, currency: "USD", refundedCents: 0, providerVerifiedAt: new Date(), externalPaymentId: "pi_test" };
+const evidence = { provider: "STRIPE", status: "PAID", amountCents: 1000, currency: "USD", refundedCents: 0, providerVerifiedAt: new Date(), providerVerifiedLive: true, externalPaymentId: "pi_test" };
 const paid = { totalCents: 1000, currency: "USD", order: { status: "PAID", totalCents: 1000, currency: "USD", payments: [evidence] } };
 test("included selection releases with no payment; extras need exact verified provider evidence", () => {
   assert.equal(purchaseReleaseStatus({ totalCents: 0, currency: "USD", order: null }), "RELEASED");
   assert.equal(purchaseReleaseStatus(paid), "RELEASED");
-  for (const patch of [{ status: "PENDING" }, { providerVerifiedAt: null }, { amountCents: 999 }, { currency: "EUR" }, { provider: "MANUAL" }, { externalPaymentId: null }]) {
+  for (const patch of [{ status: "PENDING" }, { providerVerifiedAt: null }, { providerVerifiedLive: false }, { providerVerifiedLive: null }, { disputedAt: new Date() }, { confirmedRefundAt: new Date() }, { amountCents: 999 }, { currency: "EUR" }, { provider: "MANUAL" }, { externalPaymentId: null }]) {
     assert.notEqual(purchaseReleaseStatus({ ...paid, order: { ...paid.order, payments: [{ ...evidence, ...patch }] } }), "RELEASED");
   }
 });
