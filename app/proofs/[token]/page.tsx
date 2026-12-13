@@ -37,13 +37,9 @@ export default async function ProofPage({ params }: { params: Promise<{ token: s
     </main>;
   }
   const jazzr = await prisma.siteDomain.findFirst({ where: { siteId: settings.siteId, hostname: "admin.jazzrphotography.com" }, select: { id: true } });
-  const client = jazzr && access.clientId && await prisma.client.findFirst({
-    where: { id: access.clientId, siteId: settings.siteId }, select: { name: true }
-  });
-  const firstName = client ? client.name.trim().split(/\s+/)[0] : undefined;
   const canShop = jazzr && await livePrintsEnabled(settings.siteId) &&
     await resolvePaymentProviderForSite(settings.siteId, undefined, true).catch(() => null);
   return <>{jazzr && <link rel="stylesheet" href="/proof-delivery/jazzr-fonts.css" />}
-    <ProofClient brand={{ name: settings.businessName, logoUrl: settings.logoImageUrl, theme: jazzr ? "jazzr" : undefined, firstName }} initialView={selection} token={token}
+    <ProofClient brand={{ name: settings.businessName, logoUrl: settings.logoImageUrl, theme: jazzr ? "jazzr" : undefined }} initialView={selection} token={token}
       prints={jazzr ? null : await galleryPrintView(token)} printShopHref={canShop ? `/api/portfolio/proofs/${encodeURIComponent(token)}/print-shop` : undefined} /></>;
 }
