@@ -18,6 +18,18 @@ export async function whccRequest(siteId: string, path: string, body?: unknown, 
     if (!connection || connection.mocked) throw new Error("Connect a WHCC account.");
     key = decryptWhccKey(connection.encryptedKey, siteId);
   }
+  return request(live, key, path, body, idempotencyKey);
+}
+
+export async function liveWhccClient(siteId: string) {
+  if (!await livePrintsEnabled(siteId)) return null;
+  const connection = await prisma.whccLiveConnection.findUnique({ where: { siteId } });
+  if (!connection) return null;
+  const key = decryptWhccKey(connection.encryptedKey, siteId);
+  return { request: (path: string, body?: unknown) => request(true, key, path, body) };
+}
+
+async function request(live: boolean, key: string, path: string, body?: unknown, idempotencyKey?: string) {
   const response = await fetch((live ? "https://apis.whcc.com" : "https://apis-stage.whcc.com") + "/api/v1/" + path, {
     method: body ? "POST" : "GET", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000),
     headers: { Authorization: "Bearer " + key, "WHCC-API-Version": WHCC_API_VERSION, "Content-Type": "application/json", ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}) },

@@ -1,21 +1,18 @@
 "use client";
 import { type ReactNode, startTransition, useActionState, useEffect, useRef, useState } from "react";
+import { MapPin } from "lucide-react";
 import { preparePrint, startPrintPayment } from "./checkout-actions";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
 import { SkeletonLine } from "@/clients/print-preview/print-skeletons";
+import { printShippingRegions } from "@/lib/prints/shipping-address";
 import "@/clients/print-preview/checkout-skeleton.css";
 import styles from "@/app/prints/checkout/[artworkId]/checkout.module.css";
 const format = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
-const regionCodes: Record<string, string[]> = {
-  US: "AA AE AK AL AP AR AS AZ CA CO CT DC DE FL GA GU HI IA ID IL IN KS KY LA MA MD ME MI MN MO MP MS MT NC ND NE NH NJ NM NV NY OH OK OR PA PR RI SC SD TN TX UT VA VI VT WA WI WV WY".split(" "),
-  CA: "AB BC MB NB NL NS NT NU ON PE QC SK YT".split(" "),
-};
 const fields = [
   ["name", "Name", "name"], ["email", "Email", "email"], ["phone", "Phone", "tel"],
-  ["addr1", "Street address", "address-line1"],
-  ["addr2", "Apartment or suite", "address-line2"],
 ];
+type AddressSuggestion = { label: string; address: string; city: string; state: string; zip: string };
 export function ShippingQuote({ artworkId, optionId, printCount, countries, children }: {
   artworkId: string;
   optionId: string;
@@ -27,27 +24,107 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, chil
   const [paid, pay, opening] = useActionState(startPrintPayment.bind(null, state.quote?.id || ""), {});
   const [editing, setEditing] = useState(false);
   const [country, setCountry] = useState("US");
-  const regions = regionCodes[country];
+  const [query, setQuery] = useState("");
+  const [lookup, setLookup] = useState<{ query: string; country: string; suggestions: AddressSuggestion[] | null }>();
+  const regions = printShippingRegions[country];
   const q = editing || pending ? undefined : state.quote;
   const quoteId = q?.id;
   const summaryHeading = useRef<HTMLHeadingElement>(null);
+  const addressLookup = useRef<HTMLDivElement>(null);
+  const searching = query.length >= 3 && !q && !pending;
+  const result = lookup?.query === query && lookup.country === country ? lookup : undefined;
+  const suggestions = result?.suggestions ?? [];
+  useEffect(() => {
+    if (query.length < 3 || quoteId || pending) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await fetch("/api/prints/address-suggestions", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query, country }), signal: controller.signal,
+        });
+        const suggestions = response.ok ? (await response.json()).suggestions : null;
+        if (!controller.signal.aborted) setLookup({ query, country, suggestions });
+      } catch {
+        if (!controller.signal.aborted) setLookup({ query, country, suggestions: null });
+      }
+    }, 450);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, country, pending, quoteId]);
   useEffect(() => {
     if (!quoteId) return;
     const heading = summaryHeading.current;
     heading?.focus({ preventScroll: true });
     if (window.matchMedia("(max-width: 920px)").matches) heading?.scrollIntoView({ block: "start" });
   }, [quoteId]);
+
+  function selectAddress(match: AddressSuggestion) {
+    const input = addressLookup.current?.querySelector("input");
+    if (!input) return;
+    input.value = match.address;
+    for (const name of ["city", "state", "zip"] as const) {
+      const field = input.form?.elements.namedItem(name);
+      if (field instanceof HTMLInputElement || field instanceof HTMLSelectElement) field.value = match[name];
+    }
+    setQuery("");
+    input.focus({ preventScroll: true });
+  }
+
   return <div className={styles.checkoutLayout}>
     <section className={styles.checkoutDetails} aria-labelledby="shipping-details">
-      <h2 id="shipping-details">Shipping details</h2>
       <form id="shipping-address" method="post" aria-busy={pending} className={styles.addressForm} onSubmit={event => {
         event.preventDefault();
         if (q || pending) return;
         const address = new FormData(event.currentTarget);
+        setQuery("");
         setEditing(false);
         startTransition(() => action(address));
       }}>
-        {fields.map(([key, label, auto]) => <Field key={key} label={label}><Input name={key} type={key === "email" || key === "phone" ? auto : "text"} autoComplete={auto} required={key !== "addr2" && key !== "phone"} readOnly={Boolean(q)} maxLength={key === "phone" ? 40 : 100} /></Field>)}
+        {fields.map(([key, label, auto]) => <Field key={key} label={label}><Input name={key} type={key === "name" ? "text" : auto} autoComplete={auto} required={key !== "phone"} readOnly={Boolean(q)} maxLength={key === "phone" ? 40 : 100} /></Field>)}
+        <Field label="Country"><Select name="country" autoComplete="country" value={country} disabled={Boolean(q)}
+          onChange={event => setCountry(event.currentTarget.value)} required>
+          {countries.map(({ code, label }) => <option key={code} value={code}>{label}</option>)}
+        </Select></Field>
+        <div className={styles.addressLookup} ref={addressLookup} onKeyDown={event => {
+          if (!searching) return;
+          if (event.key === "Escape") {
+            event.preventDefault();
+            setQuery("");
+            event.currentTarget.querySelector("input")?.focus({ preventScroll: true });
+          }
+          if (event.key === "ArrowDown" && event.target instanceof HTMLInputElement && suggestions.length) {
+            event.preventDefault();
+            event.currentTarget.querySelector("button")?.focus();
+          }
+        }}>
+          <Field label="Street address"><Input name="addr1" autoComplete="address-line1"
+            required readOnly={Boolean(q)} maxLength={100} onChange={event => setQuery(event.currentTarget.value.trim())} /></Field>
+          {searching && <div className={styles.addressSuggestions}>
+            <p className={suggestions.length ? "skeleton-status" : styles.addressSearchStatus} role="status">
+              {!result ? "Finding addresses…" : !result.suggestions ? "Address search is unavailable. You can enter it manually."
+                : suggestions.length ? `${suggestions.length} address suggestions` : "No matches. You can enter the address manually."}
+            </p>
+            {!result && <div className={styles.addressSuggestionRow} aria-hidden="true">
+              <span className={styles.addressPin}><MapPin size={16} /></span>
+              <span className={styles.addressSuggestionText}><SkeletonLine width="10rem" /><SkeletonLine width="6rem" /></span>
+            </div>}
+            {suggestions.length > 0 && <ul aria-label="Address suggestions">
+              {suggestions.map(match => <li key={match.label}>
+                <button className={styles.addressSuggestionRow} type="button" onClick={() => selectAddress(match)}>
+                  <span className={styles.addressPin}><MapPin size={16} aria-hidden="true" /></span>
+                  <span className={styles.addressSuggestionText}>
+                    <strong>{match.address}</strong>
+                    <span>{[match.city, match.state, match.zip].filter(Boolean).join(" · ")}</span>
+                  </span>
+                </button>
+              </li>)}
+            </ul>}
+          </div>}
+        </div>
+        <Field label="Apartment or suite"><Input name="addr2" autoComplete="address-line2" readOnly={Boolean(q)} maxLength={100} /></Field>
         <div className={styles.addressLocality}>
           <Field label="City"><Input name="city" autoComplete="address-level2" readOnly={Boolean(q)} maxLength={100} required /></Field>
           <Field label={country === "CA" ? "Province" : country === "US" ? "State" : "Region"}>
@@ -58,10 +135,6 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, chil
           </Field>
           <Field label={country === "US" ? "ZIP" : "Postal code"}><Input name="zip" autoComplete="postal-code" readOnly={Boolean(q)} maxLength={100} required /></Field>
         </div>
-        <Field label="Country"><Select name="country" autoComplete="country" value={country} disabled={Boolean(q)}
-          onChange={event => setCountry(event.target.value)} required>
-          {countries.map(({ code, label }) => <option key={code} value={code}>{label}</option>)}
-        </Select></Field>
       </form>
     </section>
     <section className={styles.checkoutSummary} aria-labelledby="shipping-summary" data-quoted={Boolean(q)} data-calculating={pending} aria-busy={pending}>

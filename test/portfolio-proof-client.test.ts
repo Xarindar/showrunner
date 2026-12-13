@@ -149,15 +149,24 @@ const initialView: ProofSelectionView = {
   items: [{ id: "photo-1", title: "Portrait one", altText: "Portrait" }, { id: "photo-2", title: "Portrait two", altText: null }], purchase: null
 };
 
-function clientMarkup(view: ProofSelectionView) {
+function clientMarkup(view: ProofSelectionView, brand?: { name: string; logoUrl: string; theme: "jazzr" }) {
   const button = ({ children, ...props }: Record<string, unknown>) => createElement("button", props, children as string);
   const anchor = ({ children, ...props }: Record<string, unknown>) => createElement("a", props, children as string);
   const loaded = mockedModule("modules/portfolio/proof-client.tsx", {
     "@/modules/prints/gallery-print-picker": { GalleryPrintPicker: () => null },
     "./proof-client.module.css": {}, "@/components/ui/button": { Button: button, ButtonAnchor: anchor }, "@/components/ui/modal": { Modal: () => null }
   });
-  return renderToStaticMarkup(createElement(loaded.ProofClient as ComponentType<{ initialView: ProofSelectionView; token: string }>, { initialView: view, token: "private-test-token" }));
+  return renderToStaticMarkup(createElement(loaded.ProofClient as ComponentType<{ initialView: ProofSelectionView; token: string; brand?: typeof brand }>, { initialView: view, token: "private-test-token", brand }));
 }
+
+test("Jazzr proofs show the photo-selection steps and omit photo names", () => {
+  const html = clientMarkup(initialView, { name: "Jazzr", logoUrl: "", theme: "jazzr" });
+  assert.match(html, /aria-label="Selection progress"/);
+  assert.match(html, /aria-current="step">Downloads/);
+  assert.match(html, /role="progressbar".*Choose 2 more photos/);
+  assert.match(html, /aria-label="Select Photo 1"/);
+  assert.doesNotMatch(html, /Portrait one|Portrait two|variant=DOWNLOAD/);
+});
 
 test("proof UI uses watermarked media routes without originals before finalization", () => {
   const html = clientMarkup(initialView);

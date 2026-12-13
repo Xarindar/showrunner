@@ -5,9 +5,11 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { assignedOffer, configureProduct } from "./configure";
 import { configuredPrintPrice } from "./pricing";
-import { livePrintsEnabled, whccRequest } from "./provider";
+import { livePrintsEnabled, liveWhccClient, whccRequest } from "./provider";
 import { labImageUrl, localPrintImageUrl } from "./source";
 import { hostedPrintSandboxEnabled, localPrintFixturesEnabled } from "./whcc";
+import { galleryPrintLabAsset } from "@/lib/portfolio/purchases";
+import { assignedGalleryPrint, galleryPrintImagePath, galleryPrintOffer, gallerySourceSchema } from "./gallery-shop";
 import { MAX_PRINT_CART_ITEMS, printFinishLabel } from "@/clients/print-preview/catalog";
 
 const uuid = z.string().uuid();
@@ -31,41 +33,49 @@ export async function printEditorEnvironment(siteId: string) {
   return null;
 }
 
-export async function openPrintEditor(siteId: string, artworkId: string, offerId: string, origin: string, returnPath: string, selections?: Record<string, string>) {
-  if (!["/prints", "/jazz/prints"].includes(returnPath) || !uuid.safeParse(offerId).success) return null;
+export async function openPrintEditor(siteId: string, artworkId: string, offerId: string, origin: string, returnPath: string, selections?: Record<string, string>, galleryGrant?: string) {
+  const galleryPreview = ["/prints?gallery-print", "/jazz/prints?gallery-print"].includes(returnPath);
+  if (!galleryPreview && !["/prints", "/jazz/prints"].includes(returnPath)) return null;
+  const environment = await printEditorEnvironment(siteId);
   const callbackOrigin = editorCallbackOrigin();
-  if (!callbackOrigin) return null;
-  const [environment, item] = await Promise.all([
-    printEditorEnvironment(siteId),
-    assignedOffer(siteId, artworkId, offerId),
-  ]);
-  if (!environment || !item?.offer.dynamic) return null;
+  if (!environment || !callbackOrigin || !uuid.safeParse(offerId).success) return null;
+  if (galleryGrant && (!galleryPreview || environment !== "live")) return null;
+  if (galleryPreview && !galleryGrant && (environment !== "test" || !/^http:\/\/(?:localhost|127\.0\.0\.1):\d+$/.test(origin))) return null;
+  const gallery = galleryGrant ? await assignedGalleryPrint(siteId, galleryGrant, artworkId, offerId) : null;
+  const item = galleryGrant ? gallery : await assignedOffer(siteId, artworkId, offerId);
+  if (!item?.offer.dynamic) return null;
+  const galleryLab = gallery ? await liveWhccClient(siteId) : null;
+  if (gallery && !galleryLab) return null;
+  const request = galleryLab?.request ?? ((path: string, body?: unknown) => whccRequest(siteId, path, body));
   const options = await configureProduct(siteId, item.offer, item.markupBps, selections ?? item.offer.selections);
   if (!options.ready) return null;
-  const sample = localPrintImageUrl(item.art.mediaAssetId);
-  const image = {
+  const sample = gallery ? undefined : localPrintImageUrl(item.art.mediaAssetId);
+  const image = gallery ? {
+    url: new URL(await galleryPrintImagePath(gallery.source, true), process.env.NEXT_PUBLIC_APP_URL).href,
+    printUrl: new URL(await galleryPrintImagePath(gallery.source, false), process.env.NEXT_PUBLIC_APP_URL).href,
+  } : {
     url: sample || labImageUrl(siteId, item.art.id, true, 24 * hour),
     printUrl: sample || labImageUrl(siteId, item.art.id, false, 10 * 24 * hour),
   };
-  const built = await whccRequest(siteId, "commerce/configured-products", {
+  const built = await request("commerce/configured-products", {
     configuredProducts: [{ productId: item.offer.ref, selections: options.effective, images: [image] }],
   });
   const configured = z.object({ configuredProductId: trim, productId: trim, status: z.enum(["ready", "processing"]) }).parse(built.items?.[0]);
-  const configPath = "commerce/configured-products";
-  const configuredId = encodeURIComponent(configured.configuredProductId);
-  let status: string | undefined = configured.status;
   // The editor snapshots the artwork when the link is created.
+  let status: string | undefined = configured.status;
   for (const delay of [2500, 3000, 4000, 5000, 7500]) {
     if (status !== "processing") break;
     await new Promise(resolve => setTimeout(resolve, delay));
-    const progress = await whccRequest(siteId, configPath + "?ids=" + configuredId);
+    const progress = await request("commerce/configured-products?ids=" + encodeURIComponent(configured.configuredProductId));
     status = progress.items?.find((row: { configuredProductId: string }) => row.configuredProductId === configured.configuredProductId)?.status;
   }
   if (status !== "ready") throw new Error("The photo could not be prepared for editing.");
+
   const token = randomBytes(32).toString("hex");
   await prisma.printEditorSession.deleteMany({ where: { siteId, expiresAt: { lte: new Date() } } });
   const session = await prisma.printEditorSession.create({ data: {
     siteId, artworkId, offerId, environment, providerItemId: configured.configuredProductId, providerProductId: configured.productId,
+    ...(gallery ? { gallerySource: { ...gallery.source, title: gallery.art.title } } : {}),
     returnUrl: new URL(returnPath, origin).href, returnTokenHash: hash(token), expiresAt: new Date(Date.now() + 24 * hour),
   } });
   return printEditLink(session, callbackOrigin, token, false);
@@ -148,8 +158,10 @@ export async function acceptPrintEditorReturn(params: URLSearchParams) {
   } });
   if (consumed.count !== 1) return null;
   const url = new URL(session.returnUrl);
-  if (!canceled) url.searchParams.set("design", session.id);
-  else if (params.get("cart") === "1") url.searchParams.set("cart", "");
+  if (!canceled) {
+    url.searchParams.set("design", session.id);
+    if (url.searchParams.has("gallery-print")) url.searchParams.set("photo", session.artworkId);
+  } else if (params.get("cart") === "1") url.searchParams.set("cart", "");
   else url.searchParams.set("photo", session.artworkId);
   return url;
 }
@@ -160,9 +172,12 @@ async function loadPrintEditor(siteId: string, design: string, artworkId?: strin
     id: design, siteId, artworkId, completedAt: finished ? { not: null } : undefined, expiresAt: { gt: new Date() },
   } });
   if (!session || session.environment !== await printEditorEnvironment(siteId)) return null;
-  const item = await assignedOffer(siteId, session.artworkId, session.offerId);
+  const gallery = session.gallerySource == null ? null : gallerySourceSchema.extend({ title: trim }).safeParse(session.gallerySource).data;
+  if (session.gallerySource != null && (!gallery || gallery.siteId !== siteId || gallery.itemId !== session.artworkId || !await galleryPrintLabAsset(gallery))) return null;
+  const item = gallery ? await galleryPrintOffer(gallery, session.offerId, gallery.title) : await assignedOffer(siteId, session.artworkId, session.offerId);
   if (!item?.offer.dynamic) return null;
-  return { ...item, session };
+  const clientPhoto = Boolean(gallery) || new URL(session.returnUrl).searchParams.has("gallery-print");
+  return { ...item, session, clientPhoto };
 }
 
 export function finishedPrintEditor(siteId: string, design: string, artworkId?: string) {
@@ -217,7 +232,7 @@ export async function printEditorCartReview(siteId: string, designs: string[]) {
   return selections.map((item, index) => ({
     design: designs[index],
     editable: Boolean(item) && !ordered.has(designs[index]),
-    editing: item && !item.session.completedAt ? { title: item.art.title } : null,
+    editing: item && !item.session.completedAt ? { title: item.clientPhoto ? "Photo print" : item.art.title } : null,
     print: item?.session.completedAt ? reviewEditorItem(item, basket?.items?.find((row: { configuredProductId: string }) => row.configuredProductId === item.session.providerItemId)) : null,
   }));
 }
@@ -228,7 +243,9 @@ function reviewEditorItem(item: NonNullable<Awaited<ReturnType<typeof finishedPr
   const { priceCents, upgradeCents } = configuredPrintPrice(offer, Math.round(Number(row.unitPrice.value) * 100), item.markupBps);
   if (priceCents === null) return null;
   return {
-    artworkId: session.artworkId, title: item.art.title, product: row.primaryDisplayName || offer.name, priceCents, upgradeCents,
+    artworkId: session.artworkId,
+    title: item.clientPhoto ? row.primaryDisplayName || offer.name : item.art.title,
+    clientPhoto: item.clientPhoto, product: row.primaryDisplayName || offer.name, priceCents, upgradeCents,
     previewUrl: row.previewUrl?.startsWith("https://") ? row.previewUrl : null,
     selections: row.selectionsSummary.filter(field => field.id !== "size" && field.id !== "printing_material")
       .map(({ name, description }) => ({

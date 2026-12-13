@@ -104,7 +104,7 @@ export async function quoteArtwork(artworkId: string, optionId: string, address:
     const { priceCents: cents } = configuredPrintPrice(offer, money(items[index].unitPrice), markupBps);
     if (!cents) throw new Error("Studio pricing is unavailable.");
     const name = editedItems
-      ? [art.title, editedItems[index].primaryDisplayName || offer.name].join(" · ")
+      ? [edited?.[index].clientPhoto ? "" : art.title, editedItems[index].primaryDisplayName || offer.name].filter(Boolean).join(" · ")
       : [art.title, offer.name, offer.size, printFinishLabel(offer.finish)].join(" · ");
     return { offerId: offer.id, name, cents };
   });
