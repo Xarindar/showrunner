@@ -168,9 +168,23 @@ export async function getReleasedProofBundle(token: string, siteId: string) {
     !purchase || purchase.siteId !== siteId || purchase.clientId !== access.clientId || releaseStatus(purchase) !== "RELEASED" || !await hasFundedSelection(prisma, access.gallery)) return null;
   const assets = releasedAssets(purchase, access.galleryId, siteId);
   if (!assets) return null;
-  return { accessId: access.id, purchaseId: purchase.id, assets };
+  return { accessId: access.id, galleryId: access.galleryId, purchaseId: purchase.id, assets };
 }
 
+export async function getReleasedGalleryPrintLink(siteId: string, galleryId: string, accessId: string) {
+  const link = await prisma.portfolioGalleryAccess.findFirst({ where: { id: accessId, siteId, galleryId, status: "ACTIVE" }, select: { accessToken: true } });
+  const bundle = link && await getReleasedProofBundle(link.accessToken, siteId);
+  return link && bundle ? { accessToken: link.accessToken, bundle } : null;
+}
+
+export async function getReleasedGalleryPrints(siteId: string, galleryId: string, accessId: string) {
+  return (await getReleasedGalleryPrintLink(siteId, galleryId, accessId))?.bundle ?? null;
+}
+
+export async function galleryPrintLabAsset(input: { siteId: string; galleryId: string; itemId: string; accessId: string; assetId: string }) {
+  const bundle = await getReleasedGalleryPrints(input.siteId, input.galleryId, input.accessId);
+  return bundle?.assets.find(row => row.itemId === input.itemId && row.asset.id === input.assetId)?.asset ?? null;
+}
 
 /** Called by the authenticated send flow inside its gallery-locking transaction. */
 export async function releaseAllSessionPhotos(tx: Tx, token: string, siteId: string) {

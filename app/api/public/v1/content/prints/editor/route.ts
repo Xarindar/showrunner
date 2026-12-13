@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { authorizeEmbedRequest, embedError, embedJson, EmbedRequestError, handleEmbedPreflight, type EmbedContext } from "@/lib/embed/gateway";
 import { openPrintEditor, parsePrintCart, printEditorCartReview, printEditorReview, reopenPrintEditor } from "@/lib/prints/editor";
 import { selectionsSchema } from "@/lib/prints/configure";
+import { galleryPrintHeader } from "@/lib/prints/gallery-shop";
 
 export const maxDuration = 60;
 export async function OPTIONS(request: NextRequest) { return handleEmbedPreflight(request); }
@@ -23,7 +24,7 @@ export async function POST(request: NextRequest) {
     }
     const url = design !== null
       ? await reopenPrintEditor(context.siteId, design, context.origin)
-      : await openPrintEditor(context.siteId, artwork, params.get("offer") || "", context.origin, params.get("returnPath") || "", choices);
+      : await openPrintEditor(context.siteId, artwork, params.get("offer") || "", context.origin, params.get("returnPath") || "", choices, request.headers.get(galleryPrintHeader) ?? undefined);
     if (!url) throw new EmbedRequestError("This print cannot be opened in the editor.", 404);
     const response = embedJson({ url }, context);
     response.headers.set("Cache-Control", "no-store");

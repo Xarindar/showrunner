@@ -8,6 +8,8 @@ import { prisma } from "@/lib/prisma";
 import { getSiteSettings } from "@/lib/site";
 import { ProofClient } from "@/modules/portfolio/proof-client";
 import { galleryPrintView } from "@/lib/prints/store";
+import { livePrintsEnabled } from "@/lib/prints/provider";
+import { resolvePaymentProviderForSite } from "@/lib/payments/registry";
 import { proofTokenSchema } from "@/modules/portfolio/api/proof-request";
 
 export const dynamic = "force-dynamic";
@@ -39,6 +41,9 @@ export default async function ProofPage({ params }: { params: Promise<{ token: s
     where: { id: access.clientId, siteId: settings.siteId }, select: { name: true }
   });
   const firstName = client ? client.name.trim().split(/\s+/)[0] : undefined;
+  const canShop = jazzr && await livePrintsEnabled(settings.siteId) &&
+    await resolvePaymentProviderForSite(settings.siteId, undefined, true).catch(() => null);
   return <>{jazzr && <link rel="stylesheet" href="/proof-delivery/jazzr-fonts.css" />}
-    <ProofClient brand={{ name: settings.businessName, logoUrl: settings.logoImageUrl, theme: jazzr ? "jazzr" : undefined, firstName }} initialView={selection} token={token} prints={await galleryPrintView(token)} /></>;
+    <ProofClient brand={{ name: settings.businessName, logoUrl: settings.logoImageUrl, theme: jazzr ? "jazzr" : undefined, firstName }} initialView={selection} token={token}
+      prints={jazzr ? null : await galleryPrintView(token)} printShopHref={canShop ? `/api/portfolio/proofs/${encodeURIComponent(token)}/print-shop` : undefined} /></>;
 }

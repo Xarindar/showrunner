@@ -97,6 +97,7 @@ model PrintEditorSession {
   environment       String
   returnUrl         String
   returnTokenHash   String?
+  gallerySource     Json?
   completedAt       DateTime?
   expiresAt         DateTime
   @@index([siteId, expiresAt])

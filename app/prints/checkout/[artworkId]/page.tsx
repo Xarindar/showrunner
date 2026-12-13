@@ -33,12 +33,13 @@ export default async function PrintCheckout({ params, searchParams }: { params: 
     </header>
     <main className={styles.checkoutBody}>
       <div className={styles.checkoutHeading}>
-        <h1>{selections && selections.length > 1 ? "Shipping for your prints" : first.art.title}</h1>
+        <h1 id="shipping-details">Shipping Details</h1>
         {cartUrl && <a href={cartUrl.href}>Back to cart</a>}
       </div>
       <ShippingQuote artworkId={artworkId} optionId={option} printCount={selections?.length ?? 1} countries={shippingCountries}>
-        {selections && selections.length > 1 ? <ul>{selections.map(({ art, session, offer }) => <li key={session.id}>{art.title} · {offer.name}</li>)}</ul>
-          : <p>{direct ? `${direct.offer.size} · ${direct.offer.name} · ${printFinishLabel(direct.offer.finish)}` : first.offer.name}</p>}
+        {selections && selections.length > 1 ? <ul>{selections.map(({ art, session, offer, clientPhoto }) => <li key={session.id}>{clientPhoto ? offer.name : `${art.title} · ${offer.name}`}</li>)}</ul>
+          : <p>{!selections?.[0].clientPhoto && <>{first.art.title} · </>}
+            {direct ? `${direct.offer.size} · ${direct.offer.name} · ${printFinishLabel(direct.offer.finish)}` : first.offer.name}</p>}
       </ShippingQuote>
     </main>
   </div>;

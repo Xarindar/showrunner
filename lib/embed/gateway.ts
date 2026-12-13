@@ -24,7 +24,7 @@ export class EmbedRequestError extends Error {
 }
 
 const ALLOW_METHODS = "GET,POST,OPTIONS";
-const ALLOW_HEADERS = "Content-Type, Authorization, X-Showrunner-Key";
+const ALLOW_HEADERS = "Content-Type, Authorization, X-Showrunner-Key, X-Showrunner-Gallery";
 const PREFLIGHT_MAX_AGE = "600";
 
 export type EmbedContext = {
