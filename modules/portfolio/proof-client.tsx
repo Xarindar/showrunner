@@ -65,17 +65,18 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
   const selectedIds = purchase?.selectedItemIds || selection;
   const selected = useMemo(() => new Set(selectedIds), [selectedIds]);
   const includedCount = purchase?.includedCount ?? view.includedCount;
+  const jazzrProof = brand.theme === "jazzr";
+  const requiredCount = jazzrProof ? Math.min(includedCount, view.items.filter(item => !failedImages.includes(item.id)).length) : includedCount;
   const extraPrice = purchase?.extraImagePriceCents ?? view.extraImagePriceCents;
   const extraCount = purchase?.extraCount ?? Math.max(0, selection.length - includedCount);
-  const remainingCount = Math.max(0, includedCount - selectedIds.length);
+  const remainingCount = Math.max(0, requiredCount - selectedIds.length);
   const total = purchase?.totalCents ?? extraCount * extraPrice;
   const currency = purchase?.currency || view.currency;
   const previewIndex = view.items.findIndex((item) => item.id === previewId);
   const preview = view.items[previewIndex];
-  const jazzrProof = brand.theme === "jazzr";
   const readyToReview = selectedIds.length > 0 && remainingCount === 0;
   const reviewingDownloads = jazzrProof && reviewing && readyToReview;
-  const shownProgress = includedCount ? Math.min(1, selectedIds.length / includedCount) : Number(readyToReview);
+  const shownProgress = requiredCount ? Math.min(1, selectedIds.length / requiredCount) : Number(readyToReview);
   const displayed = view.items.filter((item) => (!reviewingDownloads && filter === "all") || selected.has(item.id));
 
   function changeReview(next: boolean) {
@@ -469,8 +470,8 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
               setReviewedTermsVersion(view.termsVersion);
               setConfirmOpen(true);
             }}>{reviewingDownloads ? "Confirm selections" : "Continue"}</Button>
-              : <div role="progressbar" aria-label="Download selection" aria-valuenow={Math.min(selectedIds.length, includedCount)}
-                aria-valuemax={Math.max(1, includedCount)}>{remainingCount ? `Choose ${remainingCount} more ${remainingCount === 1 ? "photo" : "photos"}` : "Choose photos"}</div>}
+              : <div role="progressbar" aria-label="Download selection" aria-valuenow={Math.min(selectedIds.length, requiredCount)}
+                aria-valuemax={Math.max(1, requiredCount)}>{remainingCount ? `Choose ${remainingCount} more ${remainingCount === 1 ? "photo" : "photos"}` : "Choose photos"}</div>}
           </div> : <>
             <div aria-live="polite" aria-atomic="true"><strong>Select {remainingCount} {remainingCount === 1 ? "Photo" : "Photos"}</strong></div>
             <Button disabled={!selectedIds.length || submitting} onClick={() => { setReviewedTermsVersion(view.termsVersion); setConfirmOpen(true); }} type="button">{extraCount ? `Review cart · ${money(total, currency)}` : "Next"}</Button>

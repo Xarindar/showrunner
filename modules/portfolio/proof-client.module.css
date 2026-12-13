@@ -203,7 +203,8 @@
 .jazzrProof .photoOpen img { border-radius: 6px; }
 .reviewHeading { padding-block: clamp(18px, 3vw, 32px); }
 .reviewHeading p { margin: 6px 0 0; color: var(--proof-muted); }
-.jazzrProof .selectPhoto, .jazzrViewer .selectPhoto {
+html:has(.jazzrProof) { scrollbar-gutter: stable; }
+:is(.jazzrProof, .jazzrViewer) :is(.selectPhoto, .selectPhoto:has(input:checked)) {
   inset-inline: 4px auto;
   width: 44px;
   padding: 0;
