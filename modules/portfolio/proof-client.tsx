@@ -76,6 +76,8 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
   const preview = view.items[previewIndex];
   const readyToReview = selectedIds.length > 0 && remainingCount === 0;
   const reviewingDownloads = jazzrProof && reviewing && readyToReview;
+  const viewerItems = useMemo(() => reviewingDownloads ? view.items.filter(item => selected.has(item.id)) : view.items,
+    [reviewingDownloads, view.items, selected]);
   const shownProgress = requiredCount ? Math.min(1, selectedIds.length / requiredCount) : Number(readyToReview);
   const displayed = view.items.filter((item) => (!reviewingDownloads && filter === "all") || selected.has(item.id));
 
@@ -245,6 +247,7 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
       setPendingExtraId(itemId);
       return;
     }
+    if (reviewingDownloads && selected.has(itemId) && selectedIds.length <= Math.max(1, requiredCount)) changeReview(false);
     setSelection(current => current.includes(itemId) ? current.filter(id => id !== itemId) : [...current, itemId]);
     setError("");
     setNotice("");
@@ -313,11 +316,11 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
   }
 
   const navigatePreview = useCallback((direction: number) => {
-    const index = view.items.findIndex(item => item.id === previewId);
-    const nextId = view.items[(index + direction + view.items.length) % view.items.length]?.id || null;
+    const index = viewerItems.findIndex(item => item.id === previewId);
+    const nextId = viewerItems[(index + direction + viewerItems.length) % viewerItems.length]?.id || null;
     window.history.replaceState({ ...window.history.state, proofGallery: { id: view.gallery.id, filter, previewId: nextId } }, "");
     setPreviewId(nextId);
-  }, [view.items, view.gallery.id, filter, previewId]);
+  }, [viewerItems, view.gallery.id, filter, previewId]);
 
   useEffect(() => {
     if (!previewId || confirmOpen || pendingExtraId) return;
@@ -498,7 +501,7 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
 
       <Dialog aria-label="Photo proof" className={`${styles.viewer}${jazzrProof ? ` ${styles.jazzrViewer}` : ""}`} fullScreen onClose={closePreview} open={Boolean(preview)}>
         {preview ? <>
-          <header className={styles.viewerHeader} onClick={event => { if (event.target === event.currentTarget) closePreview(); }}><button aria-label="Close photo proof" className={styles.viewerControl} onClick={closePreview} type="button"><X size={24} /></button><span>{previewIndex + 1} / {view.items.length}</span></header>
+          <header className={styles.viewerHeader} onClick={event => { if (event.target === event.currentTarget) closePreview(); }}><button aria-label="Close photo proof" className={styles.viewerControl} onClick={closePreview} type="button"><X size={24} /></button><span>{viewerItems.findIndex(item => item.id === preview.id) + 1} / {viewerItems.length}</span></header>
           <div className={styles.viewerImage} onClick={event => { const moved = swiped.current; swiped.current = false; if (event.target === event.currentTarget && !moved) closePreview(); }} onContextMenu={event => event.preventDefault()} onCopy={event => event.preventDefault()} onTouchStart={event => { swiped.current = false; const point = event.touches[0]; swipeStart.current = { x: point.clientX, y: point.clientY }; }} onTouchEnd={event => { const start = swipeStart.current; swipeStart.current = null; const end = event.changedTouches[0]; swiped.current = Boolean(start && (Math.abs(end.clientX - start.x) > 10 || Math.abs(end.clientY - start.y) > 10)); if (start && Math.abs(end.clientX - start.x) > 50 && Math.abs(end.clientX - start.x) > Math.abs(end.clientY - start.y)) navigatePreview(end.clientX < start.x ? 1 : -1); }}>
             <div className={`${styles.viewerPhoto} ${selected.has(preview.id) ? styles.selected : ""}`}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -506,9 +509,9 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
             </div>
           </div>
           <nav aria-label="Photo navigation" className={styles.viewerNavigation} onClick={event => { if (event.target === event.currentTarget) closePreview(); }}>
-          <button aria-label="Previous photo" className={styles.viewerControl} disabled={view.items.length < 2} onClick={() => navigatePreview(-1)} type="button"><ChevronLeft size={28} /></button>
+          <button aria-label="Previous photo" className={styles.viewerControl} disabled={viewerItems.length < 2} onClick={() => navigatePreview(-1)} type="button"><ChevronLeft size={28} /></button>
           {selectionControl(preview, previewIndex)}
-          <button aria-label="Next photo" className={styles.viewerControl} disabled={view.items.length < 2} onClick={() => navigatePreview(1)} type="button"><ChevronRight size={28} /></button>
+          <button aria-label="Next photo" className={styles.viewerControl} disabled={viewerItems.length < 2} onClick={() => navigatePreview(1)} type="button"><ChevronRight size={28} /></button>
           </nav>
         </> : null}
       </Dialog>
