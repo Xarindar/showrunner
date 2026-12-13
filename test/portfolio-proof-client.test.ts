@@ -162,7 +162,7 @@ function clientMarkup(view: ProofSelectionView, brand?: { name: string; logoUrl:
 test("Jazzr proofs show the photo-selection steps and omit photo names", () => {
   const html = clientMarkup(initialView, { name: "Jazzr", logoUrl: "", theme: "jazzr" });
   assert.match(html, /aria-label="Selection progress"/);
-  assert.match(html, /aria-current="step">Downloads/);
+  assert.match(html, /aria-current="step">Photos/);
   assert.match(html, /role="progressbar".*Choose 2 more photos/);
   assert.match(html, /aria-label="Select Photo 1"/);
   assert.doesNotMatch(html, /Portrait one|Portrait two|variant=DOWNLOAD/);
