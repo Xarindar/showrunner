@@ -1,6 +1,4 @@
-import type { ServiceLibraryItem } from "@/lib/scheduling/service-library";
 import { z } from "zod";
-import { supportsPhotoCurrency } from "@/lib/portfolio/selection-policy";
 
 export const clientGalleryUploadMaxBytes = 25 * 1024 * 1024;
 export const clientGalleryUploadBatchMaxBytes = 250 * 1024 * 1024;
@@ -27,10 +25,7 @@ const packageGalleryCreateSchema = z.object({
   sessionDate: z.iso.date().optional(),
   packageProductId: id,
   purchasedOrderId: id,
-  selectionAllowance: wholeNumber.pipe(z.number().int().min(0).max(10000)),
-  extraPhotoPrice: z.string().trim().regex(/^\d+(\.\d{1,2})?$/, "Enter the extra-photo price, including cents if needed.")
-    .transform((value) => Math.round(Number(value) * 100)).pipe(z.number().int().min(0).max(2147483647)),
-  selectionCurrency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "Enter a three-letter currency code.").refine(supportsPhotoCurrency, "Use a supported two-decimal currency, such as USD, EUR, or GBP.")
+  selectionAllowance: wholeNumber.pipe(z.number().int().min(0).max(10000))
 });
 
 export const clientGalleryCreateSchema = z.union([
@@ -53,8 +48,6 @@ export type ClientGalleryPackage = {
   name: string;
   orderNumber: string;
   allowance: number | null;
-  extraPhotoPriceCents: number | null;
-  currency: string;
 };
 
 export type ClientShootGallery = {
@@ -70,9 +63,6 @@ export type ClientShootGallery = {
   allPhotosIncluded?: boolean;
   photosSent?: boolean;
   packageName: string;
-  extraPhotoAddOnId?: string | null;
-  extraPhotoAddOnName?: string | null;
-  extraPhotoAddOn?: ServiceLibraryItem | null;
   selectionAllowance: number | null;
   extraPhotoPriceCents: number | null;
   selectionCurrency: string | null;

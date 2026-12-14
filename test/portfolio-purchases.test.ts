@@ -25,7 +25,7 @@ function load(db: object, siteId = "site-a") {
   const output = ts.transpileModule(readFileSync(file, "utf8"), { fileName: file, compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const exports: Record<string, (...args: any[]) => Promise<any>> = {}; // Mock boundary intentionally accepts multiple exported service signatures.
   const require = createRequire(import.meta.url);
-  const mocks: Record<string, unknown> = { "server-only": {}, "@/lib/prisma": { prisma: client }, "@/lib/scheduling/session-offering": require("../lib/scheduling/session-offering"), "@/lib/site": { getSiteSettings: async () => ({ siteId, enabledModuleIds: ["portfolio"] }) }, "@/lib/payments/checkout": { createPaymentCheckoutSessionForOrder: async () => { throw new Error("No real provider calls in tests"); } }, "@/lib/payments/registry": { resolvePaymentProviderForSite: async () => "STRIPE" }, "./checkout-recovery": { recoverGalleryCheckout: async () => { throw new Error("No real checkout calls"); }, GalleryCheckoutRecoveryError: class extends Error {} }, "./selection-policy": policy };
+  const mocks: Record<string, unknown> = { "server-only": {}, "@/lib/prisma": { prisma: client }, "@/lib/scheduling/session-offering": require("../lib/scheduling/session-offering"), "@/lib/site": { getSiteSettings: async () => ({ siteId, enabledModuleIds: ["portfolio"] }) }, "@/lib/payments/checkout": { createPaymentCheckoutSessionForOrder: async () => { throw new Error("No real provider calls in tests"); } }, "@/lib/payments/registry": { resolvePaymentProviderForSite: async () => "STRIPE" }, "./checkout-recovery": { recoverGalleryCheckout: async () => { throw new Error("No real checkout calls"); }, GalleryCheckoutRecoveryError: class extends Error {} }, "./selection-policy": policy, "./download-pricing": { getGalleryDownloadPrice: async (_siteId: string, db: any) => db.studioDownloadPrice ?? policy.defaultGalleryDownloadPriceCents } };
   runInNewContext(output, { exports, console, Date, URL, encodeURIComponent, require: (name: string) => name in mocks ? mocks[name] : require(name) });
   return exports;
 }
@@ -175,22 +175,78 @@ test("legacy unconfigured links show preparation and cannot authorize individual
 });
 
 
-test("session proof pricing follows the selected user-created add-on and detects price changes", async () => {
+test("open session galleries use studio pricing instead of a linked booking add-on", async () => {
   const f = fixture();
   Object.assign(f.gallery, { packageProductId: null, purchasedOrder: null, purchasedOrderId: null, packageProduct: null, purchase: null,
     extraPhotoAddOnId: "user-addon", bookingId: "booking-a", booking: { siteId: "site-a", clientId: "client-a", status: "CONFIRMED" },
     extraPhotoAddOn: { id: "user-addon", siteId: "site-a", name: "My own label", deliverables: { finalPhotos: 1 }, pricingType: "PER_UNIT", priceCents: 1350, commerceProductId: "digital-product", commerceProduct: { siteId: "site-a", currency: "USD", type: "DIGITAL", status: "ACTIVE" } } });
-  const db = { portfolioGalleryAccess: { findFirst: async () => f.access } };
+  const db = { studioDownloadPrice: 1850, portfolioGalleryAccess: { findFirst: async () => f.access } };
   const api = load(db);
   const first = await api.getProofSelection("token-a");
-  assert.equal(first.extraImagePriceCents, 1350);
+  assert.equal(first.extraImagePriceCents, 1850);
   (f.gallery as any).extraPhotoAddOn.priceCents = 2250;
+  assert.equal((await api.getProofSelection("token-a")).extraImagePriceCents, 1850);
+  db.studioDownloadPrice = 2000;
   const next = await api.getProofSelection("token-a");
-  assert.equal(next.extraImagePriceCents, 2250);
+  assert.equal(next.extraImagePriceCents, 2000);
   assert.notEqual(first.termsVersion, next.termsVersion);
   assert.equal(await api.authorizeGalleryOriginal(request), false, "No unfinalized originals leak through the old direct delivery path");
   (f.gallery as any).extraPhotoAddOn.siteId = "other-site";
-  assert.equal(await api.getProofSelection("token-a"), null);
+  assert.equal((await api.getProofSelection("token-a")).extraImagePriceCents, 2000);
+});
+
+test("session links quote and sell extra downloads without a booking add-on, then release the selected photos to Print Shop", async () => {
+  const f = fixture();
+  const asset = { ...f.asset, id: "asset-b" };
+  const item = { ...f.item, id: "item-b", mediaAssetId: asset.id, mediaAsset: asset };
+  Object.assign(f.gallery, { proofingEnabled: false, selectionAllowance: null, extraPhotoPriceCents: null, selectionCurrency: null,
+    packageProductId: null, packageProduct: null, purchasedOrderId: null, purchasedOrder: null, extraPhotoAddOnId: null,
+    bookingId: "booking-a", purchase: null, items: [f.item, item],
+    booking: { siteId: "site-a", clientId: "client-a", status: "CONFIRMED", packageSnapshot: {
+      tierId: "one-off", name: "Session", durationMinutes: 60, priceCents: 0, coverage: [], extras: [], deliverables: { finalPhotos: 1 }
+    } }
+  });
+  let productQuery: any;
+  let createdOrder: any;
+  const db: any = {
+    $queryRaw: async () => [],
+    portfolioGallery: { update: async ({ data }: any) => Object.assign(f.gallery, data) },
+    portfolioGalleryAccess: { findFirst: async () => f.access, updateMany: async () => ({ count: 1 }) },
+    product: {
+      createMany: async (query: any) => { productQuery = query; },
+      findUniqueOrThrow: async () => ({ id: "gallery-download", type: "DIGITAL", status: "DRAFT", externalReference: "gallery-extra-download", currency: "USD" })
+    },
+    client: { findFirst: async () => ({ id: "client-a", name: "Test client", email: "gallery@example.test" }) },
+    order: { create: async ({ data }: any) => { createdOrder = data; return { id: "order-extra" }; } },
+    portfolioSelectionPurchase: { create: async ({ data }: any) => {
+      f.gallery.purchase = { ...f.purchase, ...data, selections: [f.item, item].map(photo => ({
+        itemId: photo.id, mediaAssetId: photo.mediaAssetId, mediaAsset: photo.mediaAsset, item: photo
+      })) };
+      return f.gallery.purchase;
+    } }
+  };
+  db.$transaction = (action: (tx: any) => unknown) => action(db);
+  const api = load(db);
+  const view = await api.getProofSelection("token-a");
+  assert.equal(view.includedCount, 1);
+  assert.equal(view.extraImagePriceCents, policy.defaultGalleryDownloadPriceCents);
+  await assert.rejects(api.finalizeProofSelection({
+    token: "token-a", itemIds: [f.item.id, item.id], expectedTermsVersion: view.termsVersion
+  }), /No real checkout calls/);
+  assert.equal(productQuery.data.siteId, "site-a");
+  assert.equal(productQuery.data.status, "DRAFT");
+  assert.equal(productQuery.skipDuplicates, true);
+  assert.equal(createdOrder.items.create.productId, "gallery-download");
+  assert.equal(createdOrder.items.create.unitPriceCents, policy.defaultGalleryDownloadPriceCents);
+  assert.equal(createdOrder.totalCents, policy.defaultGalleryDownloadPriceCents);
+  assert.equal(await api.getReleasedGalleryPrintLink("site-a", "gallery-a", "access-a"), null);
+  Object.assign(f.gallery.purchase!, { order: {
+    siteId: "site-a", clientId: "client-a", status: "PAID", currency: "USD", totalCents: createdOrder.totalCents,
+    payments: [{ provider: "STRIPE", status: "PAID", currency: "USD", amountCents: createdOrder.totalCents,
+      providerVerifiedAt: new Date(), providerVerifiedLive: true, externalPaymentId: "pi_test", refundedCents: 0 }]
+  } });
+  const printLink = await api.getReleasedGalleryPrintLink("site-a", "gallery-a", "access-a");
+  assert.deepEqual(Array.from(printLink.bundle.assets.map((entry: any) => entry.itemId)), [f.item.id, item.id]);
 });
 
 

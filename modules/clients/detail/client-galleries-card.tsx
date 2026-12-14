@@ -13,13 +13,11 @@ import { SkeletonBlock } from "@/components/ui/states";
 import { Dialog } from "@/components/ui/dialog";
 import { Modal } from "@/components/ui/modal";
 import {
-  addClientGalleryMediaAction, browseClientGalleryMediaAction, createClientGalleryAction, createClientGalleryLinkAction, configureClientGalleryProofingAction,
+  addClientGalleryMediaAction, browseClientGalleryMediaAction, createClientGalleryAction, createClientGalleryLinkAction,
   getClientGalleryWorkspace, sendClientGalleryEmailAction, uploadClientGalleryPhotoAction
 } from "@/modules/portfolio/client-actions";
 import { clientGalleryLocalImageStatus, clientGalleryBatchError, clientGalleryPageSize, clientGalleryImageTypes, clientGalleryUploadMaxBytes, type ClientGalleryPhotoPage, type ClientGalleryWorkspace } from "@/modules/portfolio/client-gallery-validation";
 import styles from "./client-galleries.module.css";
-import { ServiceLibraryPicker } from "@/modules/scheduling/components/service-library-picker";
-import type { ServiceLibraryItem } from "@/lib/scheduling/service-library";
 import mediaStyles from "@/modules/media/media-library.module.css";
 
 type UploadRow = { file: File; status: "ready" | "uploading" | "done" | "failed"; error?: string };
@@ -43,15 +41,9 @@ export function ClientSessionDetail({ clientId, initialWorkspace, initialGallery
   const [uploadTargetId, setUploadTargetId] = useState(openUpload ? initialGalleryId : "");
   const [packageKey, setPackageKey] = useState("");
   const [allowance, setAllowance] = useState("");
-  const [extraPrice, setExtraPrice] = useState("");
-  const [currency, setCurrency] = useState("");
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
-  const [proofSettingsOpen, setProofSettingsOpen] = useState(false);
-  const [addOnPicker, setAddOnPicker] = useState(false);
-  const [editingProofAddOn, setEditingProofAddOn] = useState(false);
-  const [proofAddOn, setProofAddOn] = useState<ServiceLibraryItem | null>(null);
   const [sendRequestId, setSendRequestId] = useState(() => crypto.randomUUID());
   const [emailNotice, setEmailNotice] = useState("");
   const notify = useNotify();
@@ -84,7 +76,6 @@ export function ClientSessionDetail({ clientId, initialWorkspace, initialGallery
   const processingImages = imageStatus === "Images processing";
   const finishedUploads = uploads.filter(row => row.status === "done" || row.status === "failed").length;
   const showGallerySkeleton = !pickerOpen && (photosLoading || processingImages);
-  const selectedProofAddOn = proofAddOn || gallery?.extraPhotoAddOn;
   const selectedPackage = workspace.packages.find((item) => `${item.orderId}:${item.productId}` === packageKey);
 
   const scopeWorkspace = useCallback((next: ClientGalleryWorkspace): ClientGalleryWorkspace => ({
@@ -132,7 +123,7 @@ export function ClientSessionDetail({ clientId, initialWorkspace, initialGallery
     setPhotoSource("upload");
     setUploadTargetId(targetGalleryId);
     if (targetGalleryId) setGalleryId(targetGalleryId);
-    setUploads([]); setBookingId(sessionId); setRequestId(crypto.randomUUID()); setPackageKey(""); setAllowance(""); setExtraPrice(""); setCurrency("");
+    setUploads([]); setBookingId(sessionId); setRequestId(crypto.randomUUID()); setPackageKey(""); setAllowance("");
     setCreating(true);
   }
 
@@ -140,8 +131,6 @@ export function ClientSessionDetail({ clientId, initialWorkspace, initialGallery
     const item = workspace.packages.find((entry) => `${entry.orderId}:${entry.productId}` === key);
     setPackageKey(key);
     setAllowance(item?.allowance === null || item?.allowance === undefined ? "" : String(item.allowance));
-    setExtraPrice(item?.extraPhotoPriceCents === null || item?.extraPhotoPriceCents === undefined ? "" : (item.extraPhotoPriceCents / 100).toFixed(2));
-    setCurrency(item?.currency || "");
   }
 
   async function createGallery(event: FormEvent<HTMLFormElement>) {
@@ -160,7 +149,7 @@ export function ClientSessionDetail({ clientId, initialWorkspace, initialGallery
         clientId, requestId, bookingId, title: String(form.get("title") || ""),
         description: String(form.get("description") || ""), sessionDate: String(form.get("sessionDate") || ""),
         ...(selectedPackage ? { packageProductId: selectedPackage.productId, purchasedOrderId: selectedPackage.orderId,
-          selectionAllowance: allowance, extraPhotoPrice: extraPrice, selectionCurrency: currency } : {})
+          selectionAllowance: allowance } : {})
       });
       if (!result.ok) { notify(result.error, "danger"); return; }
       await reload(); setGalleryId(result.data.galleryId); resetBrowse(); setCreating(false);
@@ -236,18 +225,6 @@ export function ClientSessionDetail({ clientId, initialWorkspace, initialGallery
       if (!result.ok) { notify(result.error, "danger"); return; }
       await reload(); notify("Client access link created.");
     } catch { notify("The private link could not be created. Please try again.", "danger"); }
-    finally { setBusy(false); }
-  }
-
-  async function saveProofSettings(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    setBusy(true);
-    try {
-      const result = await configureClientGalleryProofingAction({ clientId, galleryId, includedCount: Number(form.get("includedCount")), addOnId: proofAddOn?.id || gallery?.extraPhotoAddOnId, currency: String(form.get("currency")) });
-      if (!result.ok) { notify(result.error, "danger"); return; }
-      await reload(); setProofSettingsOpen(false); setSendOpen(true); notify("Photo selection settings saved.");
-    } catch { notify("Selection settings could not be saved. Try again.", "danger"); }
     finally { setBusy(false); }
   }
 
@@ -327,7 +304,7 @@ export function ClientSessionDetail({ clientId, initialWorkspace, initialGallery
       <AdminMobileHeaderSlot backHref={`/admin/clients/${clientId}`} title={sessionTitle} />
       <header className={`page-header clients-detail-header ${styles.sessionHeader}`}><div className={`clients-detail-heading ${styles.sessionHeading}`}><BackLink href={`/admin/clients/${clientId}`} size="sm" variant="ghost"><ArrowLeft aria-hidden="true" size={15} /><span className={styles.clientBackName}>{workspace.clientName || "Client"}</span><span className={styles.mobileBackLabel}>Back</span></BackLink><h1 title={sessionTitle}>{sessionTitle}</h1></div><div className={styles.headerActions}>
         <Button aria-label="Upload photos" disabled={busy || uploading || sending || (!workspace.canUpload && !workspace.canManageMedia)} onClick={() => openCreate(initialBookingId, gallery?.id || "")} size="sm" type="button" variant="secondary"><Upload aria-hidden="true" size={15} /><span className={styles.headerActionLabel}>Upload</span></Button>
-        <Button aria-label="Send to client" disabled={!gallery || busy || uploading || sending || imageStatus !== "Ready"} onClick={() => { if (!gallery?.selectionReady) setProofSettingsOpen(true); else setSendOpen(true); }} size="sm" type="button"><Mail aria-hidden="true" size={15} /><span className={styles.headerActionLabel}>Send</span></Button>
+        <Button aria-label="Send to client" disabled={!gallery || busy || uploading || sending || imageStatus !== "Ready"} onClick={() => setSendOpen(true)} size="sm" type="button"><Mail aria-hidden="true" size={15} /><span className={styles.headerActionLabel}>Send</span></Button>
       </div></header>
       {processingImages ? <aside className={`ui-card ${styles.processingNotice}`}>
         <p role="status">Client Images Processing</p>
@@ -343,25 +320,14 @@ export function ClientSessionDetail({ clientId, initialWorkspace, initialGallery
             <p className={styles.help}>{gallery.photoCount} photos · Private gallery link</p>
             {gallery.allPhotosIncluded ? <p className={styles.help}>All photos in this gallery are included. The client goes straight to downloads.</p> : gallery.selectionAllowance !== null ? <p className={styles.help}>{gallery.packageName}: {gallery.selectionAllowance} included photos / {currencyAmount(gallery.extraPhotoPriceCents, gallery.selectionCurrency)} per extra photo</p> : null}
             <p className={styles.help}>Only share this link with the client. Photos are viewed in the gallery, not attached to the email.</p>
-            {!gallery.allPhotosIncluded && gallery.bookingId && (gallery.selectionAllowance === null || gallery.extraPhotoAddOnId) ? <Button disabled={busy || sending || uploading} onClick={() => { setSendOpen(false); setProofAddOn(null); setProofSettingsOpen(true); }} size="sm" type="button" variant="secondary">Photo selection settings</Button> : null}
-            <div className={styles.actions}>
+            {!gallery.selectionReady ? <p className={styles.help}>Photo selection is unavailable for this session.</p> : <div className={styles.actions}>
               {gallery.accessPath ? <><Button disabled={busy || uploading || sending} onClick={copyLink} size="sm" type="button" variant="secondary"><Copy aria-hidden="true" size={15} />Copy client link</Button><a className={styles.openLink} href={gallery.accessPath} rel="noreferrer" target="_blank">Preview gallery <ExternalLink aria-hidden="true" size={14} /></a></> : <Button disabled={busy || uploading || sending} onClick={createLink} size="sm" type="button" variant="secondary">Create client link</Button>}
-            </div>
+            </div>}
             {imageStatus !== "Ready" ? <p className={styles.help}>Email becomes available once all session images are ready.</p> : !workspace.canSendEmail ? <p className={styles.help}>Email delivery requires Communications and a valid client email.</p> : null}
           </> : null}
-          <footer className="module-modal-actions"><Button disabled={sending || busy} onClick={() => setSendOpen(false)} type="button" variant="secondary">Cancel</Button><Button disabled={sending || busy || uploading || !workspace.canSendEmail || imageStatus !== "Ready"} onClick={sendEmail} type="button"><Mail aria-hidden="true" size={15} />{sending ? "Queuing…" : "Send email"}</Button></footer>
+          <footer className="module-modal-actions"><Button disabled={sending || busy} onClick={() => setSendOpen(false)} type="button" variant="secondary">Cancel</Button><Button disabled={!gallery?.selectionReady || sending || busy || uploading || !workspace.canSendEmail || imageStatus !== "Ready"} onClick={sendEmail} type="button"><Mail aria-hidden="true" size={15} />{sending ? "Queuing…" : "Send email"}</Button></footer>
         </div>
       </Modal>
-      <Modal open={proofSettingsOpen} title="Photo selection settings" onClose={() => { if (!busy) setProofSettingsOpen(false); }}>
-        <form className={styles.createForm} onSubmit={saveProofSettings}>
-          <label className={styles.field}><span>Included photos</span><input defaultValue={gallery?.selectionAllowance ?? workspace.sessions.find(session => session.id === initialBookingId)?.includedPhotos ?? ""} min={0} max={10000} name="includedCount" required type="number" /></label>
-          <div className={styles.field}><span>Extra-photo pricing add-on</span><Button onClick={() => { setEditingProofAddOn(false); setAddOnPicker(true); }} type="button" variant="secondary">{proofAddOn?.name || gallery?.extraPhotoAddOnName || "Choose a per-unit add-on"}</Button>{selectedProofAddOn ? <Button onClick={() => { setEditingProofAddOn(true); setAddOnPicker(true); }} size="sm" type="button" variant="ghost">Edit add-on</Button> : null}</div>
-          <p className={styles.help}>{proofAddOn?.priceCents != null ? `${currencyAmount(proofAddOn.priceCents, gallery?.selectionCurrency || "USD")} per extra photo.` : "Choose or create a per-unit add-on that adds one photo. Its saved price is used for each extra photo."}</p>
-          <label className={styles.field}><span>Currency</span><input defaultValue={gallery?.selectionCurrency || "USD"} maxLength={3} name="currency" pattern="[A-Za-z]{3}" required /></label>
-          <footer className="module-modal-actions"><Button disabled={busy} onClick={() => setProofSettingsOpen(false)} type="button" variant="secondary">Cancel</Button><Button disabled={busy || !(proofAddOn?.id || gallery?.extraPhotoAddOnId)} type="submit">{busy ? "Saving…" : "Save settings"}</Button></footer>
-        </form>
-      </Modal>
-      {addOnPicker ? <ServiceLibraryPicker optional editingItem={editingProofAddOn && selectedProofAddOn ? { ...selectedProofAddOn, libraryItemId: selectedProofAddOn.id } : undefined} rates={[]} onRateSaved={() => {}} selectedItems={[]} onChoose={items => { if (items.length !== 1 || items[0].pricingType !== "PER_UNIT" || items[0].priceCents === null) { notify("Choose one per-unit add-on with a saved price.", "danger"); return; } setProofAddOn(items[0]); setAddOnPicker(false); }} onClose={() => setAddOnPicker(false)} /> : null}
       <section aria-label="Session photos" className={styles.galleryWorkspace}>
         <div className={styles.galleryToolbar}>
           <span className={styles.help}>{gallery ? `${gallery.photoCount} photos` : "No photos yet"}</span>
@@ -380,12 +346,8 @@ export function ClientSessionDetail({ clientId, initialWorkspace, initialGallery
             <label className={styles.field}><span>Session name</span><input autoFocus defaultValue={workspace.sessions.find(session => session.id === bookingId)?.name || ""} disabled={busy} maxLength={160} name="title" placeholder="e.g. Wedding Shoot" required /></label>
             <label className={styles.field}><span>Description (optional)</span><textarea disabled={busy} maxLength={4000} name="description" rows={3} /></label>
             <label className={styles.field}><span>Date</span><input defaultValue={workspace.today} disabled={busy} name="sessionDate" required type="date" /></label>
-            {workspace.packages.length ? <label className={styles.field}><span>Photo-selection package (optional)</span><select disabled={busy} onChange={event => choosePackage(event.target.value)} value={packageKey}><option value="">Deliver all session photos</option>{workspace.packages.map(item => <option key={`${item.orderId}:${item.productId}`} value={`${item.orderId}:${item.productId}`}>{item.name} · Order {item.orderNumber}</option>)}</select></label> : null}
-            {selectedPackage ? <div className={styles.termsFields}>
-              <label className={styles.field}><span>Included photos</span><input disabled={busy} min={0} max={10000} onChange={event => setAllowance(event.target.value)} required step={1} type="number" value={allowance} /></label>
-              <label className={styles.field}><span>Price per extra photo</span><input disabled={busy} min={0} onChange={event => setExtraPrice(event.target.value)} required step="0.01" type="number" value={extraPrice} /></label>
-              <label className={styles.field}><span>Currency</span><input disabled={busy} maxLength={3} onChange={event => setCurrency(event.target.value.toUpperCase())} pattern="[A-Za-z]{3}" required value={currency} /></label>
-            </div> : null}
+            {workspace.packages.length ? <label className={styles.field}><span>Photo-selection package (optional)</span><select disabled={busy} onChange={event => choosePackage(event.target.value)} value={packageKey}><option value="">Use booked session allowance</option>{workspace.packages.map(item => <option key={`${item.orderId}:${item.productId}`} value={`${item.orderId}:${item.productId}`}>{item.name} · Order {item.orderNumber}</option>)}</select></label> : null}
+            {selectedPackage ? <label className={styles.field}><span>Included photos</span><input disabled={busy} min={0} max={10000} onChange={event => setAllowance(event.target.value)} required step={1} type="number" value={allowance} /></label> : null}
             </> : null}
             {uploadTarget && workspace.canManageMedia ? <Button disabled={busy} onClick={() => { setCreating(false); resetBrowse(); setPickerOpen(true); }} size="sm" type="button" variant="secondary"><ImagePlus aria-hidden="true" size={16} />Choose from Media</Button> : null}
             {!uploadTarget && workspace.canManageMedia ? <label className={styles.field}><span>Photo source</span><select disabled={busy} value={photoSource} onChange={event => { setPhotoSource(event.target.value as "upload" | "media"); setUploads([]); }}><option value="upload">Upload new photos</option><option value="media">Choose from Media</option></select></label> : null}
@@ -420,7 +382,7 @@ export function ClientSessionDetail({ clientId, initialWorkspace, initialGallery
             <span className={styles.viewerName} title={previewPhoto?.filename}>{previewPhoto?.filename || "Photo preview"}</span>
             <div className={styles.viewerActions}>
               {previewPhoto ? <ButtonAnchor aria-label="Download photo" download={previewPhoto.filename} href={previewPhoto.downloadUrl} size="sm" variant="ghost"><Download aria-hidden="true" size={18} /></ButtonAnchor> : null}
-              <Button aria-label="Send session to client" disabled={busy || uploading || sending || imageStatus !== "Ready"} onClick={() => { setPreviewIndex(null); if (!gallery?.selectionReady) setProofSettingsOpen(true); else setSendOpen(true); }} size="sm" type="button" variant="ghost"><Mail aria-hidden="true" size={18} /></Button>
+              <Button aria-label="Send session to client" disabled={busy || uploading || sending || imageStatus !== "Ready"} onClick={() => { setPreviewIndex(null); setSendOpen(true); }} size="sm" type="button" variant="ghost"><Mail aria-hidden="true" size={18} /></Button>
               <Button aria-label="Close photo preview" onClick={() => setPreviewIndex(null)} size="sm" type="button" variant="ghost"><X aria-hidden="true" size={20} /></Button>
             </div>
           </header>
