@@ -6,7 +6,8 @@ import { getSiteSettings } from "@/lib/site";
 import { GalleryCheckoutRecoveryError, recoverGalleryCheckout } from "./checkout-recovery";
 import { resolvePaymentProviderForSite } from "@/lib/payments/registry";
 import { sessionPackageSnapshotSchema } from "@/lib/scheduling/session-offering";
-import { bookingPhotosPaid, hasAllPhotosDelivery, purchaseReleaseStatus, sameSelection, selectionQuote } from "./selection-policy";
+import { getGalleryDownloadPrice } from "./download-pricing";
+import { bookingPhotosPaid, gallerySessionDownloadTerms, hasAllPhotosDelivery, purchaseReleaseStatus, sameSelection, selectionQuote, studioGalleryDownloadTerms } from "./selection-policy";
 
 export const proofArchivePrefix = "proof-zips/v2/";
 
@@ -41,7 +42,8 @@ async function activeAccess(db: Tx, token: string, siteId: string) {
 }
 function validAccess(access: Awaited<ReturnType<typeof activeAccess>>) {
   if (access?.clientId === access?.gallery.clientId && access && hasAllPhotosDelivery(access.gallery)) return true;
-  return Boolean(access && access.clientId && access.clientId === access.gallery.clientId && access.gallery.proofingEnabled && access.gallery.selectionAllowance !== null && access.gallery.extraPhotoPriceCents !== null && access.gallery.selectionCurrency && (access.gallery.packageProductId || access.gallery.extraPhotoAddOnId));
+  return Boolean(access && access.clientId && access.clientId === access.gallery.clientId &&
+    (studioGalleryDownloadTerms(access.gallery) || access.gallery.proofingEnabled && access.gallery.selectionAllowance !== null && access.gallery.extraPhotoPriceCents !== null && access.gallery.selectionCurrency && (access.gallery.packageProductId || access.gallery.extraPhotoAddOnId)));
 }
 function directSessionDelivery(access: Awaited<ReturnType<typeof activeAccess>>) {
   const gallery = access?.gallery;
@@ -65,6 +67,8 @@ type Gallery = NonNullable<Awaited<ReturnType<typeof activeAccess>>>["gallery"];
 
 function validPackage(gallery: Gallery) {
   if (hasAllPhotosDelivery(gallery)) return Boolean(gallery.booking && bookingPhotosPaid(gallery.booking) && gallery.purchase && gallery.purchase.totalCents === 0 && !gallery.purchase.orderId && !gallery.purchase.packageProductId && !gallery.purchase.extraPhotoAddOnId);
+  if (gallerySessionDownloadTerms(gallery)) return Boolean(gallery.booking && bookingPhotosPaid(gallery.booking) &&
+    (!gallery.purchase || gallery.proofingEnabled && !gallery.purchase.packageProductId && !gallery.purchase.extraPhotoAddOnId));
   if (gallery.extraPhotoAddOnId) {
     const addon = gallery.extraPhotoAddOn;
     return Boolean(!gallery.packageProductId && !gallery.purchasedOrderId && gallery.bookingId && gallery.booking?.siteId === gallery.siteId && gallery.booking.clientId === gallery.clientId && bookingPhotosPaid(gallery.booking) &&
@@ -112,8 +116,32 @@ async function hasFundedSelection(db: Tx, gallery: Gallery) {
     purchase.selectedCount - purchase.extraCount <= await remainingPhotos(db, gallery));
 }
 
-function termsVersion(gallery: { selectionAllowance: number | null; extraPhotoPriceCents: number | null; selectionCurrency: string | null; packageProductId: string | null; purchasedOrderId?: string | null; extraPhotoAddOnId?: string | null }, allowance: number) {
-  return createHash("sha256").update(JSON.stringify([allowance, gallery.extraPhotoPriceCents, gallery.selectionCurrency, gallery.packageProductId, gallery.purchasedOrderId, ...(gallery.extraPhotoAddOnId ? [gallery.extraPhotoAddOnId] : [])])).digest("hex");
+async function selectionTerms(db: Tx, gallery: Gallery) {
+  const studioTerms = studioGalleryDownloadTerms(gallery);
+  if (studioTerms) {
+    return { ...studioTerms, extraPriceCents: gallery.purchase?.extraPriceCents ?? await getGalleryDownloadPrice(gallery.siteId, db), studio: true };
+  }
+  return { allowance: gallery.selectionAllowance!, extraPriceCents: gallery.extraPhotoPriceCents!, currency: gallery.selectionCurrency!, studio: false };
+}
+
+function termsVersion(gallery: Gallery, allowance: number, terms: Awaited<ReturnType<typeof selectionTerms>>) {
+  return createHash("sha256").update(JSON.stringify([allowance, terms.extraPriceCents, terms.currency, gallery.packageProductId, gallery.purchasedOrderId, ...(!terms.studio && gallery.extraPhotoAddOnId ? [gallery.extraPhotoAddOnId] : [])])).digest("hex");
+}
+
+async function galleryDownloadProductId(tx: Tx, siteId: string, terms: { currency: string; extraPriceCents: number }) {
+  const slug = `internal-gallery-download-${terms.currency.toLowerCase()}`;
+  await tx.product.createMany({
+    data: { siteId, slug, name: "Extra digital download", type: "DIGITAL", status: "DRAFT", basePriceCents: terms.extraPriceCents, currency: terms.currency, externalReference: "gallery-extra-download" },
+    skipDuplicates: true
+  });
+  const product = await tx.product.findUniqueOrThrow({
+    where: { siteId_slug: { siteId, slug } },
+    select: { id: true, type: true, status: true, externalReference: true, currency: true }
+  });
+  if (product.type !== "DIGITAL" || product.status !== "DRAFT" || product.externalReference !== "gallery-extra-download" || product.currency !== terms.currency) {
+    throw new ProofSelectionError("Gallery checkout is unavailable. Contact your photographer.", 409);
+  }
+  return product.id;
 }
 function releaseStatus(purchase: Prisma.PortfolioSelectionPurchaseGetPayload<{ include: typeof purchaseInclude }>) {
   if (purchase.revokedAt) return "REFUNDED";
@@ -129,7 +157,8 @@ export async function getProofSelection(token: string): Promise<ProofSelectionVi
   if (!validAccess(access) || !access || !validPackage(access.gallery)) return null;
   const gallery = access.gallery;
   const purchase = gallery.purchase;
-  const allowance = purchase?.allowance ?? Math.min(gallery.selectionAllowance!, await remainingPhotos(prisma, gallery));
+  const terms = await selectionTerms(prisma, gallery);
+  const allowance = purchase?.allowance ?? Math.min(terms.allowance, await remainingPhotos(prisma, gallery));
   let status = purchase && purchase.clientId === access.clientId && purchase.siteId === settings.siteId ? releaseStatus(purchase) : "BLOCKED";
   const funded = !purchase || await hasFundedSelection(prisma, gallery);
   if (!funded) status = "BLOCKED";
@@ -139,8 +168,8 @@ export async function getProofSelection(token: string): Promise<ProofSelectionVi
   const staleArchive = bundle?.state === "READY" && !bundle.key?.startsWith(proofArchivePrefix);
   return {
     gallery: { id: gallery.id, slug: gallery.slug, title: gallery.title, description: gallery.description },
-    termsVersion: termsVersion(gallery, allowance),
-    includedCount: allowance, extraImagePriceCents: purchase?.extraPriceCents ?? gallery.extraPhotoPriceCents!, currency: purchase?.currency ?? gallery.selectionCurrency!,
+    termsVersion: termsVersion(gallery, allowance, terms),
+    includedCount: allowance, extraImagePriceCents: purchase?.extraPriceCents ?? terms.extraPriceCents, currency: purchase?.currency ?? terms.currency,
     items: gallery.items.filter(item => item.type === "IMAGE" && item.isDownloadable && item.mediaAsset?.isPrivate && !item.mediaAsset.deletedAt && item.mediaAsset.siteId === settings.siteId && ["S3", "R2", "SERVER_ASSETS"].includes(item.mediaAsset.driver)).map(item => ({ id: item.id, title: item.title, altText: item.altText })),
     purchase: purchase ? {
       id: purchase.id, status, downloadExpiresAt: downloadExpiresAt(purchase).toISOString(), downloadExpiresLabel: new Intl.DateTimeFormat("en-US", { year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit", hour12: true, timeZone: settings.timezone, timeZoneName: "short" }).format(downloadExpiresAt(purchase)), selectedItemIds: purchase.selections.map(s => s.itemId), includedCount: purchase.allowance, extraCount: purchase.extraCount, extraImagePriceCents: purchase.extraPriceCents, totalCents: purchase.totalCents, currency: purchase.currency,
@@ -225,7 +254,7 @@ export async function finalizeProofSelection(input: { token: string; itemIds: st
     await tx.$queryRaw`SELECT id FROM "PortfolioGallery" WHERE id = ${access.galleryId} FOR UPDATE`;
     access = await activeAccess(tx, input.token, settings.siteId);
     if (!access || !validAccess(access) || !validPackage(access.gallery)) throw new ProofSelectionError("Gallery package is unavailable. Contact your photographer.", 409);
-    const gallery = access.gallery;
+    let gallery = access.gallery;
     if (gallery.purchase) {
       if (gallery.purchase.siteId !== settings.siteId || gallery.purchase.clientId !== access.clientId) throw new ProofSelectionError("This selection is unavailable for this client.", 404);
       if (!sameSelection(gallery.purchase.selections.map(s => s.itemId), input.itemIds)) throw new ProofSelectionError("This gallery already has a finalized selection. Refresh to view it.", 409);
@@ -240,23 +269,27 @@ export async function finalizeProofSelection(input: { token: string; itemIds: st
     }
     access = await activeAccess(tx, input.token, settings.siteId);
     if (!access || !validAccess(access) || !validPackage(access.gallery)) throw new ProofSelectionError("Gallery package is unavailable. Contact your photographer.", 409);
-    const allowance = Math.min(access.gallery.selectionAllowance!, await remainingPhotos(tx, access.gallery));
-    if (input.expectedTermsVersion !== termsVersion(access.gallery, allowance)) throw new ProofSelectionError("Package terms changed. Refresh and review the updated price before confirming.", 409);
+    gallery = access.gallery;
+    const terms = await selectionTerms(tx, gallery);
+    const allowance = Math.min(terms.allowance, await remainingPhotos(tx, gallery));
+    if (input.expectedTermsVersion !== termsVersion(gallery, allowance, terms)) throw new ProofSelectionError("Package terms changed. Refresh and review the updated price before confirming.", 409);
     const selected = input.itemIds.map(id => gallery.items.find(item => item.id === id));
     if (selected.some(item => !item || item.type !== "IMAGE" || !item.isDownloadable || !item.mediaAsset?.isPrivate || item.mediaAsset.deletedAt || item.mediaAsset.siteId !== settings.siteId || !["S3", "R2", "SERVER_ASSETS"].includes(item.mediaAsset.driver))) throw new ProofSelectionError("One or more selected photos are unavailable.", 409);
     let quote;
-    try { quote = selectionQuote(selected.length, allowance, gallery.extraPhotoPriceCents!, gallery.selectionCurrency!); } catch (error) { throw new ProofSelectionError(error instanceof Error ? error.message : "Invalid package.", 409); }
+    try { quote = selectionQuote(selected.length, allowance, terms.extraPriceCents, terms.currency); } catch (error) { throw new ProofSelectionError(error instanceof Error ? error.message : "Invalid package.", 409); }
     if (quote.extraCount > 0 && quote.totalCents === 0) throw new ProofSelectionError("Extra photos are unavailable. Contact your photographer.", 409);
     const client = await tx.client.findFirst({ where: { id: access.clientId!, siteId: settings.siteId } });
     if (!client) throw new ProofSelectionError("Client unavailable.", 404);
     const provider = quote.totalCents > 0 ? await resolvePaymentProviderForSite(settings.siteId, undefined, true) : null;
     if (provider && !["STRIPE", "SQUARE", "PAYPAL"].includes(provider)) throw new ProofSelectionError("Online payment is unavailable.", 503);
+    const addOn = terms.studio ? null : gallery.extraPhotoAddOn;
     const order = quote.totalCents > 0 ? await tx.order.create({ data: {
-      siteId: settings.siteId, clientId: client.id, orderNumber: `PHOTO-${randomUUID()}`, customerName: client.name, customerEmail: client.email, status: "PENDING", currency: gallery.selectionCurrency!, subtotalCents: quote.totalCents, totalCents: quote.totalCents,
-      items: { create: { productId: gallery.extraPhotoAddOn?.commerceProductId || gallery.packageProductId!, name: gallery.extraPhotoAddOn?.name || `${gallery.title}: extra selected photos`, quantity: quote.extraCount, unitPriceCents: gallery.extraPhotoPriceCents!, lineTotalCents: quote.totalCents } },
-      payments: { create: { provider: provider!, status: "PENDING", amountCents: quote.totalCents, currency: gallery.selectionCurrency! } }
+      siteId: settings.siteId, clientId: client.id, orderNumber: `PHOTO-${randomUUID()}`, customerName: client.name, customerEmail: client.email, status: "PENDING", currency: terms.currency, subtotalCents: quote.totalCents, totalCents: quote.totalCents,
+      items: { create: { productId: addOn?.commerceProductId || gallery.packageProductId || await galleryDownloadProductId(tx, settings.siteId, terms), name: addOn?.name || `${gallery.title}: extra selected photos`, quantity: quote.extraCount, unitPriceCents: terms.extraPriceCents, lineTotalCents: quote.totalCents } },
+      payments: { create: { provider: provider!, status: "PENDING", amountCents: quote.totalCents, currency: terms.currency } }
     } }) : null;
-    const created = await tx.portfolioSelectionPurchase.create({ data: { galleryId: gallery.id, siteId: settings.siteId, clientId: client.id, packageProductId: gallery.packageProductId, extraPhotoAddOnId: gallery.extraPhotoAddOnId, packageName: gallery.extraPhotoAddOn?.name || gallery.packageProduct!.name, allowance, extraPriceCents: gallery.extraPhotoPriceCents!, currency: gallery.selectionCurrency!, ...quote, selectedCount: selected.length, orderId: order?.id, selections: { create: selected.map(item => ({ itemId: item!.id, mediaAssetId: item!.mediaAssetId! })) } }, include: purchaseInclude });
+    if (!gallery.proofingEnabled) await tx.portfolioGallery.update({ where: { id: gallery.id }, data: { proofingEnabled: true } });
+    const created = await tx.portfolioSelectionPurchase.create({ data: { galleryId: gallery.id, siteId: settings.siteId, clientId: client.id, packageProductId: gallery.packageProductId, extraPhotoAddOnId: addOn?.id, packageName: addOn?.name || gallery.packageProduct?.name || "Session photos", allowance, extraPriceCents: terms.extraPriceCents, currency: terms.currency, ...quote, selectedCount: selected.length, orderId: order?.id, selections: { create: selected.map(item => ({ itemId: item!.id, mediaAssetId: item!.mediaAssetId! })) } }, include: purchaseInclude });
     await tx.portfolioGalleryAccess.updateMany({
       where: { siteId: settings.siteId, galleryId: gallery.id, clientId: client.id, status: "ACTIVE", OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
       data: { expiresAt: downloadExpiresAt(created) }

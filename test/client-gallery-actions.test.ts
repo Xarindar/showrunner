@@ -9,7 +9,7 @@ import * as validation from "../modules/portfolio/client-gallery-validation";
 
 const createInput = {
   clientId: "client-a", requestId: "347bdb75-0e4d-4da4-8508-632389f85249", title: "Family shoot",
-  packageProductId: "package-a", purchasedOrderId: "order-a", selectionAllowance: "12", extraPhotoPrice: "8.75", selectionCurrency: "USD"
+  packageProductId: "package-a", purchasedOrderId: "order-a", selectionAllowance: "12"
 };
 
 // Mock database inputs intentionally cover several Prisma delegates with different shapes.
@@ -33,8 +33,6 @@ function harness(overrides: { client?: boolean; package?: boolean; printPackage?
     portfolioGalleryItem: { findMany: record("items", overrides.existing || []), createMany: record("addItems", { count: assets.length }) },
     portfolioGalleryAccess: { findFirst: record("access", { accessToken: "private-token" }) },
     emailOutbox: { findFirst: record("outbox", { status: "QUEUED" }), findMany: record("sentEmails", []) },
-    serviceLibraryItem: { updateMany: record("lockAddon", { count: 1 }), findFirst: record("addon", { id: "custom-addon", siteId: "site-a", name: "User created name", pricingType: "PER_UNIT", priceCents: 1234, deliverables: { finalPhotos: 1 }, commerceProduct: null }), update: record("linkProduct", {}) },
-    product: { upsert: record("product", { id: "internal-digital-product" }) },
     mediaAsset: { findMany: record("assets", assets), groupBy: record("folderGroups", [{ folder: "Shoots/Autumn" }]), count: record("assetCount", 100) }
   };
   db.$transaction = async (action: (tx: Query) => unknown) => action(db);
@@ -49,6 +47,7 @@ function harness(overrides: { client?: boolean; package?: boolean; printPackage?
       getAccessibleMediaWhere: async (_user: unknown, siteId: string, extra: unknown) => ({ AND: [{ siteId }, extra, { uploadedByStaffId: "staff-a" }] }),
       getOwnerStaffIds: async () => ["staff-a"], resolveDataScopeMode: async () => "OWN", hasAdminPermission: () => true
     },
+    "@/lib/portfolio/download-pricing": { getGalleryDownloadPrice: async () => 1500 },
     "@/lib/portfolio/purchases": { releaseAllSessionPhotos: async (_tx: unknown, token: string, siteId: string) => { calls.push({ name: "releaseAll", query: {token,siteId} }); } },
     "@/lib/email": { queueEmail: record("email", undefined) },
     "@/lib/env": { publicAppBaseUrl: () => "https://admin.example.test" },
@@ -73,15 +72,12 @@ function harness(overrides: { client?: boolean; package?: boolean; printPackage?
   return { actions: exported, calls, db };
 }
 
-test("shoot terms are explicit, normalized, integer-safe, and never silently defaulted", () => {
+test("purchased gallery allowances must be explicit whole numbers and pricing is inherited from the studio", () => {
   const parsed = validation.clientGalleryCreateSchema.parse(createInput);
   assert("selectionAllowance" in parsed);
   assert.equal(parsed.selectionAllowance, 12);
-  assert.equal(parsed.extraPhotoPrice, 875);
-  const european = validation.clientGalleryCreateSchema.parse({ ...createInput, extraPhotoPrice: "0", selectionAllowance: "0", selectionCurrency: "eur" });
-  assert("selectionCurrency" in european);
-  assert.equal(european.selectionCurrency, "EUR");
-  for (const patch of [{ selectionAllowance: "" }, { selectionAllowance: "1.5" }, { extraPhotoPrice: "" }, { extraPhotoPrice: "-1" }, { extraPhotoPrice: "0.001" }, { selectionCurrency: "" }, { packageProductId: "" }, { purchasedOrderId: "" }]) {
+  assert.equal("extraPhotoPrice" in validation.clientGalleryCreateSchema.parse({ ...createInput, extraPhotoPrice: "0" }), false);
+  for (const patch of [{ selectionAllowance: "" }, { selectionAllowance: "1.5" }, { packageProductId: "" }, { purchasedOrderId: "" }]) {
     assert.equal(validation.clientGalleryCreateSchema.safeParse({ ...createInput, ...patch }).success, false);
   }
 });
@@ -116,7 +112,7 @@ test("creation requires client access and a paid client-owned SERVICE_PACKAGE or
   const data = calls.find((call) => call.name === "createGallery")!.query.data;
   assert.equal(data.visibility, "PRIVATE"); assert.equal(data.status, "PUBLISHED");
   assert.equal(data.clientId, "client-a"); assert.equal(data.purchasedOrderId, "order-a");
-  assert.equal(data.selectionAllowance, 12); assert.equal(data.extraPhotoPriceCents, 875);
+  assert.equal(data.selectionAllowance, 12); assert.equal(data.extraPhotoPriceCents, undefined);
   assert.equal(data.downloadEnabled, true); assert.equal(data.proofingEnabled, true);
   assert.equal(data.accesses.create.clientId, "client-a");
   assert.equal(data.accesses.create.recipientEmail, "client@example.test");
@@ -388,19 +384,16 @@ test("new session uploads receive safe client/date names without changing bytes 
 });
 
 
-test("proof settings link a scoped user-created per-unit add-on rather than accepting a browser price", async () => {
+test("a booked session can be shared and emailed without configuring any add-on", async () => {
   const { actions, calls, db } = harness();
-  const input = { clientId: "client-a", galleryId: "gallery-a", includedCount: 2, addOnId: "custom-addon", currency: "USD", priceCents: 1 };
-  assert.equal((await actions.configureClientGalleryProofingAction(input)).ok, true);
-  const addon = calls.find(call => call.name === "addon")!.query.where;
-  assert.equal(addon.siteId, "site-a"); assert.equal(addon.pricingType, "PER_UNIT");
-  const saved = calls.find(call => call.name === "saveGallery")!.query.data;
-  assert.equal(saved.selectionAllowance, 2); assert.equal(saved.extraPhotoAddOnId, "custom-addon"); assert.equal(saved.extraPhotoPriceCents, 1234);
-  assert.equal(calls.find(call => call.name === "product")!.query.create.status, "DRAFT", "Internal checkout product is not published in the store");
-  db.serviceLibraryItem.findFirst = async () => ({ id: "custom-addon", priceCents: 10, deliverables: { finalPhotos: 5 } });
-  assert.equal((await actions.configureClientGalleryProofingAction(input)).ok, false, "Five-photo bundles cannot be silently priced as individual proofs");
+  db.portfolioGallery.findFirst = async () => ({ id: "gallery-a", title: "Session photos", siteId: "site-a",
+    clientId: "client-a", bookingId: "booking-a", downloadEnabled: true, _count: { items: 6 },
+    booking: { siteId: "site-a", clientId: "client-a", status: "CONFIRMED" } });
+  const input = { clientId: "client-a", galleryId: "gallery-a", requestId: createInput.requestId };
+  assert.equal((await actions.createClientGalleryLinkAction(input)).ok, true);
+  assert.equal((await actions.sendClientGalleryEmailAction(input)).ok, true);
+  assert.equal(calls.filter(call => call.name === "email").length, 1);
 });
-
 
 test("client workspace completes only finalized selections with cleared payment", async () => {
   const { actions, db } = harness();
@@ -472,7 +465,7 @@ test("sharing and emailing a gallery require configured selection terms", async 
   const input = { clientId: "client-a", galleryId: "gallery-a", requestId: createInput.requestId };
   for (const action of [actions.createClientGalleryLinkAction, actions.sendClientGalleryEmailAction]) {
     const result = await action(input);
-    assert.equal(result.ok, false); assert.match(result.error, /Photo selection settings/);
+    assert.equal(result.ok, false); assert.match(result.error, /Photo selection is unavailable/);
   }
   assert.equal(calls.some(call => call.name === "email" || call.name === "access"), false);
 });

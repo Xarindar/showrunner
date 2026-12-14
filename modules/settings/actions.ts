@@ -28,6 +28,7 @@ import { getSiteSettings, resolveCurrentSite } from "@/lib/site";
 import { normalizeThemePreset } from "@/lib/theme/tokens";
 import { emailBrandProfiles } from "@/lib/email/brand-profiles";
 import { publicEmailImage } from "@/lib/email/customer-brand";
+import { galleryDownloadPriceSchema, saveGalleryDownloadPrice } from "@/lib/portfolio/download-pricing";
 
 function refreshSettings() {
   revalidatePath("/", "layout");
@@ -292,6 +293,32 @@ export async function updateClientVipSettingsAction(formData: FormData) {
   revalidatePath("/admin/modules/settings/modules");
   revalidatePath("/admin/modules/clients");
   redirect("/admin/modules/settings/modules?saved=clients-vip");
+}
+
+export async function updateGalleryDownloadPriceAction(formData: FormData) {
+  const user = await requireAdmin("settings:update");
+  const settings = await getSiteSettings();
+  const page = "/admin/modules/settings/modules";
+  if (!settings.enabledModuleIds.includes("portfolio")) redirect(`${page}?error=Enable%20Portfolio%20before%20setting%20gallery%20pricing.`);
+  const price = galleryDownloadPriceSchema.safeParse(formData.get("extraDownloadPrice"));
+  if (!price.success) redirect(`${page}?error=${encodeURIComponent("Enter a price of at least $0.01 with no more than two decimal places.")}`);
+  try {
+    await saveGalleryDownloadPrice(settings.siteId, price.data);
+  } catch (error) {
+    console.error("Could not update gallery download pricing", error);
+    redirect(`${page}?error=Gallery%20download%20pricing%20could%20not%20be%20saved.`);
+  }
+  await recordAuditLog({
+    action: "settings.gallery_download_price.updated",
+    actor: user,
+    metadata: { priceCents: price.data, currency: "USD" },
+    siteId: settings.siteId,
+    targetId: settings.siteId,
+    targetLabel: "Extra download price",
+    targetType: "module_setting"
+  });
+  revalidatePath(page);
+  redirect(`${page}?saved=gallery-download-price`);
 }
 
 export async function createSiteApiKeyAction(formData: FormData) {

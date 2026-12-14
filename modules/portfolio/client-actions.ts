@@ -9,9 +9,9 @@ import { galleryProofResponse, isMediaUploadDriverConfigured, mediaAssetDisplayU
 import { prisma } from "@/lib/prisma";
 import { getSiteSettings } from "@/lib/site";
 import { getZonedDateKey } from "@/lib/timezone";
-import { serviceLibraryItemSchema } from "@/lib/scheduling/service-library";
-import { sessionPackageSnapshotSchema, sessionDeliverablesSchema } from "@/lib/scheduling/session-offering";
-import { hasAllPhotosDelivery, hasPhotoSelectionTerms, purchaseReleaseStatus, supportsPhotoCurrency } from "@/lib/portfolio/selection-policy";
+import { sessionPackageSnapshotSchema } from "@/lib/scheduling/session-offering";
+import { hasAllPhotosDelivery, hasPhotoSelectionTerms, purchaseReleaseStatus, studioGalleryDownloadTerms } from "@/lib/portfolio/selection-policy";
+import { getGalleryDownloadPrice } from "@/lib/portfolio/download-pricing";
 import { releaseAllSessionPhotos } from "@/lib/portfolio/purchases";
 import { slugify } from "@/lib/slug";
 import { packagePrintTerms } from "@/lib/prints/validation";
@@ -67,7 +67,7 @@ function refresh(clientId: string) {
 export async function getClientGalleryWorkspace(clientId: string): Promise<ClientGalleryWorkspace> {
   const ctx = await context();
   const client = await accessibleClient(ctx, clientId);
-  const [galleries, orderItems, bookings, sentEmails] = await Promise.all([
+  const [galleries, orderItems, bookings, sentEmails, downloadPrice] = await Promise.all([
     prisma.portfolioGallery.findMany({
       where: await getAccessibleGalleryWhere(ctx.user, ctx.siteId, { clientId, visibility: PortfolioGalleryVisibility.PRIVATE, status: PortfolioGalleryStatus.PUBLISHED }),
       include: {
@@ -90,8 +90,8 @@ export async function getClientGalleryWorkspace(clientId: string): Promise<Clien
       },
       select: {
         productId: true, orderId: true, name: true,
-        order: { select: { orderNumber: true, currency: true } },
-        product: { select: { photoSelectionAllowance: true, extraPhotoPriceCents: true, currency: true } }
+        order: { select: { orderNumber: true } },
+        product: { select: { photoSelectionAllowance: true } }
       },
       orderBy: { createdAt: "desc" }
     }),
@@ -103,7 +103,8 @@ export async function getClientGalleryWorkspace(clientId: string): Promise<Clien
     prisma.emailOutbox.findMany({
       where: { siteId: ctx.siteId, relatedType: "client", relatedId: clientId, templateKey: "portfolio.session.ready", status: "SENT", idempotencyKey: { startsWith: "gallery-ready:" } },
       select: { idempotencyKey: true }
-    })
+    }),
+    getGalleryDownloadPrice(ctx.siteId)
   ]);
   const canManageMedia = hasAdminPermission(ctx.user, "media:manage") && ctx.settings.enabledModuleIds.includes("media");
   const seen = new Set<string>();
@@ -115,6 +116,8 @@ export async function getClientGalleryWorkspace(clientId: string): Promise<Clien
     sessions: bookings.map(booking => ({ id: booking.id, name: booking.sessionName || booking.service.name, date: getZonedDateKey(booking.startsAt, ctx.settings.timezone), includedPhotos: sessionPackageSnapshotSchema.safeParse(booking.packageSnapshot).data?.deliverables?.finalPhotos })),
     galleries: galleries.map((gallery) => {
       const purchase = gallery.purchase;
+      const sessionTerms = studioGalleryDownloadTerms(gallery, downloadPrice);
+      const allPhotosIncluded = hasAllPhotosDelivery(gallery);
       const selectionComplete = Boolean(purchase && purchase.selectedCount > 0 && !purchase.revokedAt &&
         purchase.siteId === ctx.siteId && purchase.clientId === clientId &&
         (!purchase.order || purchase.order.siteId === ctx.siteId && purchase.order.clientId === clientId) &&
@@ -124,8 +127,10 @@ export async function getClientGalleryWorkspace(clientId: string): Promise<Clien
         imageStatus: clientGalleryImageStatus({ ...gallery, photoCount: gallery._count.items }),
         selectionComplete,
         photosSent: sentEmails.some(email => email.idempotencyKey.startsWith(`gallery-ready:${gallery.id}:`)),
-        extraPhotoAddOnId: gallery.extraPhotoAddOnId, extraPhotoAddOnName: gallery.extraPhotoAddOn?.name || null, extraPhotoAddOn: gallery.extraPhotoAddOn ? serviceLibraryItemSchema.parse(gallery.extraPhotoAddOn) : null,
-        allPhotosIncluded: hasAllPhotosDelivery(gallery), selectionReady: hasPhotoSelectionTerms(gallery) || hasAllPhotosDelivery(gallery), selectionAllowance: gallery.selectionAllowance, extraPhotoPriceCents: gallery.extraPhotoAddOn?.priceCents ?? gallery.extraPhotoPriceCents, selectionCurrency: gallery.extraPhotoAddOn?.commerceProduct?.currency || gallery.selectionCurrency,
+        allPhotosIncluded, selectionReady: Boolean(sessionTerms) || hasPhotoSelectionTerms(gallery) || allPhotosIncluded,
+        selectionAllowance: sessionTerms?.allowance ?? gallery.selectionAllowance,
+        extraPhotoPriceCents: purchase?.extraPriceCents ?? sessionTerms?.extraPriceCents ?? gallery.extraPhotoAddOn?.priceCents ?? gallery.extraPhotoPriceCents,
+        selectionCurrency: purchase?.currency ?? sessionTerms?.currency ?? gallery.extraPhotoAddOn?.commerceProduct?.currency ?? gallery.selectionCurrency,
         accessPath: gallery.accesses[0] ? `/proofs/${encodeURIComponent(gallery.accesses[0].accessToken)}` : null
       };
     }),
@@ -136,7 +141,7 @@ export async function getClientGalleryWorkspace(clientId: string): Promise<Clien
       return true;
     }).map((item) => ({
       productId: item.productId, orderId: item.orderId, name: item.name, orderNumber: item.order.orderNumber,
-      allowance: item.product.photoSelectionAllowance, extraPhotoPriceCents: item.product.extraPhotoPriceCents, currency: item.product.currency
+      allowance: item.product.photoSelectionAllowance
     })),
     canManageMedia,
     canUpload: canManageMedia && supportsPrivateMediaDriver(ctx.settings.mediaDriver) && isMediaUploadDriverConfigured(ctx.settings.mediaDriver)
@@ -182,7 +187,6 @@ export async function createClientGalleryAction(raw: unknown): Promise<ClientGal
     }) : null;
     if (packageInput && !purchasedPackage) throw new GalleryInputError("Choose a service package from a paid or fulfilled order belonging to this client.");
     const printTerms = packagePrintTerms(purchasedPackage?.product?.attributes);
-    if (printTerms && packageInput?.selectionCurrency !== "USD") throw new GalleryInputError("Print packages currently require USD pricing.");
     const ownerIds = await getOwnerStaffIds(ctx.user, ctx.siteId);
     if ((await resolveDataScopeMode(ctx.user, ctx.siteId, "portfolio")) === "OWN" && !ownerIds.length) {
       throw new GalleryInputError("Link your admin account to an active staff profile before creating a gallery.");
@@ -192,7 +196,6 @@ export async function createClientGalleryAction(raw: unknown): Promise<ClientGal
       id: input.requestId, clientId: client.id, title: input.title, description: input.description,
       bookingId: input.bookingId || null, shotAt: new Date(`${sessionDate}T00:00:00Z`), packageProductId: packageInput?.packageProductId ?? null,
       purchasedOrderId: packageInput?.purchasedOrderId ?? null, selectionAllowance: packageInput?.selectionAllowance ?? null,
-      extraPhotoPriceCents: packageInput?.extraPhotoPrice ?? null, selectionCurrency: packageInput?.selectionCurrency ?? null,
       visibility: PortfolioGalleryVisibility.PRIVATE, status: PortfolioGalleryStatus.PUBLISHED
     });
     const previous = await prisma.portfolioGallery.findFirst({ where: requestWhere });
@@ -206,7 +209,7 @@ export async function createClientGalleryAction(raw: unknown): Promise<ClientGal
         description: input.description, shotAt: new Date(`${sessionDate}T00:00:00Z`), mediaFolderId: folder.id, photographerId: ownerIds[0], title: input.title,
         slug: `${slugify(input.title).slice(0, 80) || "shoot"}-${randomUUID()}`,
         packageProductId: packageInput?.packageProductId ?? null, purchasedOrderId: packageInput?.purchasedOrderId ?? null,
-        selectionAllowance: packageInput?.selectionAllowance ?? null, extraPhotoPriceCents: packageInput?.extraPhotoPrice ?? null, selectionCurrency: packageInput?.selectionCurrency ?? null,
+        selectionAllowance: packageInput?.selectionAllowance ?? null,
         visibility: PortfolioGalleryVisibility.PRIVATE, status: PortfolioGalleryStatus.PUBLISHED,
         proofingEnabled: Boolean(packageInput), downloadEnabled: true, publishedAt: new Date(),
         ...(printTerms ? { printPlan: { create: { siteId: ctx.siteId, packageLabel: purchasedPackage!.product.name, ...printTerms } } } : {}),
@@ -381,7 +384,7 @@ export async function createClientGalleryLinkAction(raw: unknown): Promise<Clien
     const client = await accessibleClient(ctx, input.clientId);
     const { gallery, where } = await accessibleGallery(ctx, input.clientId, input.galleryId);
     if (!z.email().safeParse(client.email).success) throw new GalleryInputError("Add a valid client email before creating a private access link.");
-    if (!hasPhotoSelectionTerms(gallery) && !hasAllPhotosDelivery(gallery)) throw new GalleryInputError("Set the included-photo count and extra-photo pricing in Photo selection settings before sharing this gallery.");
+    if (!studioGalleryDownloadTerms(gallery) && !hasPhotoSelectionTerms(gallery) && !hasAllPhotosDelivery(gallery)) throw new GalleryInputError("Photo selection is unavailable for this session. Check its booking and delivery settings.");
     const access = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const locked = await tx.portfolioGallery.updateMany({ where, data: { updatedAt: new Date() } });
       if (!locked.count) throw new GalleryInputError("The gallery is no longer available.");
@@ -425,35 +428,5 @@ export async function sendClientGalleryEmailAction(raw: unknown): Promise<Client
     if (!queued || !["QUEUED", "SENDING", "SENT"].includes(queued.status)) throw new GalleryInputError(queued?.status === "SUPPRESSED" ? "Email is blocked for this client. Check Communications before retrying." : "The email could not be queued. Check Communications for details, then try again.");
     refresh(client.id);
     return { ok: true, data: { recipientEmail: client.email } };
-  } catch (error) { return failure(error); }
-}
-
-export async function configureClientGalleryProofingAction(raw: unknown): Promise<ClientGalleryResult<{ galleryId: string }>> {
-  const ctx = await context();
-  try {
-    const input = clientGalleryTargetSchema.extend({ includedCount: z.number().int().min(0).max(10000), addOnId: z.string().trim().min(1).max(100), currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/) }).parse(raw);
-    const { gallery, where } = await accessibleGallery(ctx, input.clientId, input.galleryId);
-    const booking = gallery.bookingId && await prisma.booking.findFirst({ where: await getAccessibleBookingWhere(ctx.user, ctx.siteId, { id: gallery.bookingId, clientId: input.clientId, status: { notIn: ["CANCELED"] } }), select: { id: true } });
-    if (!booking) throw new GalleryInputError("Choose an active session for this client before enabling photo selection.");
-    await prisma.$transaction(async tx => {
-      const locked = await tx.portfolioGallery.updateMany({ where, data: { updatedAt: new Date() } });
-      if (!locked.count) throw new GalleryInputError("This gallery is no longer available.");
-      const current = await tx.portfolioGallery.findFirst({ where, select: { purchasedOrderId: true, packageProductId: true, purchase: { select: { id: true } } } });
-      if (!current || current.purchase || current.purchasedOrderId || current.packageProductId) throw new GalleryInputError("Finalized or purchased package terms cannot be replaced here.");
-      await tx.serviceLibraryItem.updateMany({ where: { id: input.addOnId, siteId: ctx.siteId }, data: { updatedAt: new Date() } });
-      const addon = await tx.serviceLibraryItem.findFirst({ where: { id: input.addOnId, siteId: ctx.siteId, pricingType: "PER_UNIT", priceCents: { not: null } }, include: { commerceProduct: true } });
-      if (!addon || addon.priceCents === null) throw new GalleryInputError("Choose a per-unit add-on with a saved price from this business.");
-      const increases = sessionDeliverablesSchema.safeParse(addon.deliverables);
-      if (!increases.success || increases.data.finalPhotos !== 1 || (increases.data.locations || 0) || (increases.data.outfitChanges || 0)) throw new GalleryInputError("For proof extras, choose a per-unit add-on that adds one photo and no locations or outfit changes.");
-      if (!supportsPhotoCurrency(input.currency)) throw new GalleryInputError("Use a supported two-decimal currency, such as USD, EUR, or GBP.");
-      if (addon.commerceProduct && (addon.commerceProduct.siteId !== ctx.siteId || addon.commerceProduct.type !== "DIGITAL")) throw new GalleryInputError("This add-on is outside your business.");
-      const product = await tx.product.upsert({ where: { id: addon.commerceProductId || randomUUID() },
-        create: { siteId: ctx.siteId, name: addon.name, type: "DIGITAL", status: "DRAFT", basePriceCents: addon.priceCents, currency: input.currency, requiresShipping: false },
-        update: { name: addon.name, basePriceCents: addon.priceCents, currency: input.currency } });
-      if (!addon.commerceProductId) await tx.serviceLibraryItem.update({ where: { id: addon.id }, data: { commerceProductId: product.id } });
-      await tx.portfolioGallery.update({ where: { id: gallery.id }, data: { extraPhotoAddOnId: addon.id, selectionAllowance: input.includedCount, extraPhotoPriceCents: addon.priceCents, selectionCurrency: input.currency, proofingEnabled: true } });
-    });
-    refresh(input.clientId);
-    return { ok: true, data: { galleryId: gallery.id } };
   } catch (error) { return failure(error); }
 }
