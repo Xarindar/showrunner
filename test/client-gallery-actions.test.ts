@@ -56,11 +56,13 @@ function harness(overrides: { client?: boolean; package?: boolean; printPackage?
     "@/lib/site": { getSiteSettings: async () => ({ businessName: "Photo Studio", timezone: "America/Chicago", siteId: "site-a", mediaDriver: "S3", enabledModuleIds: ["portfolio", "media", "communications"] }) },
     "@/lib/slug": { slugify: (value: string) => value.toLowerCase().replaceAll(" ", "-") },
     "@/lib/media": {
+      fetchMediaAssetSource: async (asset: Query) => { calls.push({ name: "readSource", query: asset }); return new Response("public-photo"); },
+      deleteMediaAsset: async (id: string) => { calls.push({ name: "cleanup", query: { id } }); },
       supportsPrivateMediaDriver: () => overrides.upload !== false, isMediaUploadDriverConfigured: () => true,
       galleryProofResponse: async (asset: Query, variant: string) => { calls.push({ name: "proof", query: { assetId: asset.id, variant } }); return { ok: overrides.proof !== false }; },
       mediaAssetDisplayUrl: (asset: Query, variant: string) => `signed-${variant.toLowerCase()}/${asset.id}`,
       uploadMedia: async (file: File, metadata: Query, driver: string, siteId: string, options: Query) => {
-        calls.push({ name: "upload", query: { file, metadata, driver, siteId, options } }); if (overrides.uploadError) throw new Error("Storage failed"); return { id: "asset-a" };
+        calls.push({ name: "upload", query: { file, metadata, driver, siteId, options } }); if (overrides.uploadError) throw new Error("Storage failed"); return { id: "asset-a", isPrivate: true, filename: file.name, url: "/api/media/assets/asset-a" };
       }
     },
     "next/cache": { revalidatePath: (path: string) => calls.push({ name: "refresh", query: { path } }) },
@@ -158,7 +160,7 @@ test("visual media search spans all pages and enforces tenant, owner, private-im
   assert.equal(wrongClient.calls.some((call) => call.name === "assets"), false);
 });
 
-test("batch selection rejects unavailable/public assets and does not duplicate existing gallery photos", async () => {
+test("batch selection rejects unavailable assets and does not duplicate existing gallery photos", async () => {
   const missing = harness({ assets: [] });
   assert.equal((await missing.actions.addClientGalleryMediaAction({ clientId: "client-a", galleryId: "gallery-a", assetIds: ["public-asset"] })).ok, false);
   assert.equal(missing.calls.some((call) => call.name === "addItems"), false);
@@ -167,6 +169,28 @@ test("batch selection rejects unavailable/public assets and does not duplicate e
   assert.equal(result.ok, true); assert.equal(result.data.added, 0);
   assert.equal(duplicate.calls.some((call) => call.name === "lockGallery"), true);
   assert.equal(duplicate.calls.some((call) => call.name === "addItems"), false);
+});
+
+test("public library photos get private copies, and retries do not duplicate them", async () => {
+  const source = { id: "public", isPrivate: false, filename: "public.jpg", mimeType: "image/jpeg", folder: "Portfolio", url: "/portfolio.jpg" };
+  const input = { clientId: "client-a", galleryId: "gallery-a", assetIds: [source.id] };
+  const { actions, calls } = harness({ assets: [source] });
+  assert.equal((await actions.addClientGalleryMediaAction(input)).data.added, 1);
+  const upload = calls.find(call => call.name === "upload")!.query;
+  assert.equal(upload.metadata.isPrivate, true);
+  assert.equal(upload.metadata.folder, "Clients/Example client/Family shoot 11-11-2026");
+  assert.equal(upload.metadata.uploadedByStaffId, "staff-a");
+  const saved = calls.find(call => call.name === "addItems")!.query.data[0];
+  assert.equal(saved.mediaAssetId, "asset-a");
+  assert.equal(saved.imageUrl, "/api/media/assets/asset-a");
+  assert.equal(source.isPrivate, false);
+  const retry = harness({ assets: [source], existing: [saved] });
+  assert.equal((await retry.actions.addClientGalleryMediaAction(input)).data.added, 0);
+  assert.equal(retry.calls.some(call => call.name === "upload"), false);
+  const failed = harness({ assets: [source], proof: false });
+  assert.equal((await failed.actions.addClientGalleryMediaAction(input)).ok, false);
+  assert.equal(failed.calls.find(call => call.name === "cleanup")?.query.id, "asset-a");
+  assert.equal(failed.calls.some(call => call.name === "addItems"), false);
 });
 
 test("uploads use shared private Media with image-only validation and an independent per-file size cap", async () => {

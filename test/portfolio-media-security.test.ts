@@ -24,15 +24,18 @@ function loadMocked(file: string, mocks: Record<string, unknown>, globals: Recor
 
 const asset = { id: "asset-a", deletedAt: null, driver: "SERVER_ASSETS", filename: "portrait.jpg", isPrivate: true, key: "sites/site-a/original.jpg", mimeType: "image/jpeg", storageProviderId: "", url: "/api/media/assets/asset-a?variant=FULL" };
 function request(query = "") { return { nextUrl: new URL(`https://studio.example/api/portfolio/galleries/session/media/item-a?${query}`) }; }
-function routeHarness(overrides: { access?: boolean; accessClientId?: string | null; entitled?: boolean; publicGallery?: boolean; clientId?: string | null; privateAsset?: boolean; downloadable?: boolean; downloadEnabled?: boolean; privateUsage?: boolean; deleted?: boolean; noAsset?: boolean } = {}) {
-  const calls = { proof: 0, original: 0, public: 0, entitlement: [] as unknown[], queries: [] as Record<string, unknown>[] };
+function routeHarness(overrides: { cover?: boolean; access?: boolean; accessClientId?: string | null; entitled?: boolean; publicGallery?: boolean; clientId?: string | null; privateAsset?: boolean; downloadable?: boolean; downloadEnabled?: boolean; privateUsage?: boolean; deleted?: boolean; noAsset?: boolean } = {}) {
+  const calls = { proof: 0, variant: "", original: 0, public: 0, entitlement: [] as unknown[], queries: [] as Record<string, unknown>[] };
   const gallery = { id: "gallery-a", visibility: overrides.publicGallery ? "PUBLIC" : "PRIVATE", clientId: overrides.clientId === undefined ? "client-a" : overrides.clientId, downloadEnabled: overrides.downloadEnabled !== false };
   const item = { id: "item-a", gallery, mediaAssetId: "asset-a", isDownloadable: overrides.downloadable !== false, isWatermarked: false };
   const api = loadMocked("modules/portfolio/api/media.ts", {
     "next/server": {},
     "@/lib/site": { getSiteSettings: async () => ({ siteId: "site-a", enabledModuleIds: ["portfolio"] }) },
     "@/lib/prisma": { prisma: {
-      portfolioGalleryItem: { findFirst: async (query: Record<string, unknown>) => { calls.queries.push(query); return "mediaAssetId" in (query.where as object) ? overrides.privateUsage ? { id: "other-private-item" } : null : item; } },
+      portfolioGalleryItem: { findMany: async (query: Record<string, unknown>) => {
+        calls.queries.push(query);
+        return [{ id: overrides.cover ? item.id : "another-item", mediaAssetId: asset.id }];
+      }, findFirst: async (query: Record<string, unknown>) => { calls.queries.push(query); return "mediaAssetId" in (query.where as object) ? overrides.privateUsage ? { id: "other-private-item" } : null : item; } },
       mediaAsset: { findFirst: async () => overrides.noAsset ? null : { ...asset, isPrivate: overrides.privateAsset !== false, deletedAt: overrides.deleted ? new Date() : null } }
     } },
     "@/lib/portfolio/access": { findActiveGalleryAccess: async () => overrides.access === false ? null : { id: "access-a", clientId: overrides.accessClientId === undefined ? "client-a" : overrides.accessClientId } },
@@ -40,7 +43,7 @@ function routeHarness(overrides: { access?: boolean; accessClientId?: string | n
     "@/lib/public-rate-limit": { publicRateLimitMessage: async () => "" },
     "@/lib/media": {
       normalizeMediaVariantType: (value: string | null) => ["THUMBNAIL", "CARD", "HERO", "FULL", "SOCIAL", "DOWNLOAD"].includes((value || "").toUpperCase()) ? value!.toUpperCase() : "FULL",
-      galleryProofResponse: async () => { calls.proof++; return new Response("burned-in-proof"); },
+      galleryProofResponse: async (_asset: unknown, variant: string) => { calls.variant = variant; calls.proof++; return new Response("burned-in-proof"); },
       galleryOriginalDeliveryResponse: async () => { calls.original++; return new Response("original"); },
       mediaDeliveryResponse: async () => { calls.public++; return new Response("public"); }
     }
@@ -56,6 +59,23 @@ test("every private display variant is a burned-in proof even with watermark fla
     assert.equal(route.calls.original, 0);
     assert.equal(route.calls.public, 0);
   }
+});
+
+test("only the first eight authorized Jazzr images can use the reduced intro variant", async () => {
+  const allowed = routeHarness({ cover: true });
+  assert.equal((await allowed.get("access=valid&variant=INTRO")).status, 200);
+  assert.equal(allowed.calls.variant, "INTRO");
+  assert.equal(allowed.calls.queries[1].take, 8);
+  assert.match(JSON.stringify(allowed.calls.queries[1].where), /admin.jazzrphotography.com/);
+  assert.deepEqual(JSON.parse(JSON.stringify(allowed.calls.queries[1].orderBy)), [{ sortOrder: "asc" }, { id: "asc" }]);
+  for (const options of [{ cover: false }, { access: false }, { accessClientId: "other" }, { privateAsset: false }, { publicGallery: true }, { clientId: null }]) {
+    const denied = routeHarness({ cover: true, ...options });
+    assert.equal((await denied.get("access=valid&variant=INTRO&offset=100")).status, 404);
+    assert.equal(denied.calls.proof + denied.calls.public + denied.calls.original, 0);
+  }
+  assert.equal((await allowed.get("access=valid&variant=INTRO&download=1")).status, 404);
+  assert.equal((await allowed.get("access=valid&variant=DESKTOP")).status, 200);
+  assert.equal(allowed.calls.variant, "DESKTOP");
 });
 
 test("private DOWNLOAD and download flags cannot bypass exact paid entitlement", async () => {
@@ -127,6 +147,15 @@ test("actual proofs shrink pixels, burn visible marks into every quadrant, strip
   const thumbnail = await renderGalleryProof(original, "thumbnail");
   assert.equal(thumbnail.info.width, 320);
   assert.equal(thumbnail.info.height, 240);
+  const desktop = await renderGalleryProof(original, "desktop");
+  assert.equal(desktop.info.width, 480);
+  const marked = await sharp(desktop.data).stats();
+  assert.ok(marked.channels[0].max - marked.channels[0].min > 60);
+  const intro = await renderGalleryProof(original, "intro");
+  assert.equal(intro.info.width, 560);
+  assert.equal((await sharp(intro.data).metadata()).exif, undefined);
+  const clean = await sharp(intro.data).stats();
+  assert.ok(clean.channels[0].max - clean.channels[0].min < 5, "no lettering on the intro");
   const portrait = await sharp({ create: { width: 2400, height: 3600, channels: 3, background: "gray" } }).jpeg().toBuffer();
   const portraitProof = await renderGalleryProof(portrait);
   assert.equal(portraitProof.info.height, 560);
@@ -172,6 +201,11 @@ test("real private proof delivery caches separately and never returns the source
     assert.equal((await sharp(bytes).metadata()).width, 560);
     assert.deepEqual(await readFile(path.join(directory, "original.jpg")), original);
     assert.deepEqual(await readFile(path.join(directory, galleryProofObjectKey(source, "preview"))), bytes);
+    const intro = await media.galleryProofResponse(source, "INTRO") as Response;
+    assert.equal(intro.headers.get("x-media-variant"), "GALLERY_INTRO");
+    const introBytes = Buffer.from(await intro.arrayBuffer());
+    assert.notDeepEqual(introBytes, bytes);
+    assert.deepEqual(await readFile(path.join(directory, galleryProofObjectKey(source, "intro"))), introBytes);
     const cached = await media.galleryProofResponse(source, "CARD") as Response;
     assert.deepEqual(Buffer.from(await cached.arrayBuffer()), bytes);
     for (const invalid of [{ ...source, isPrivate: false }, { ...source, driver: "REPO" }, { ...source, mimeType: "application/pdf" }, { ...source, deletedAt: new Date() }, { ...source, key: "missing.jpg" }]) {

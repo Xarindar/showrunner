@@ -2,6 +2,7 @@
 
 import { ArrowRight, Pause, Play } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { desktopGalleryMedia, galleryIntroLimit, mobileIntroLimit } from "@/lib/portfolio/proof-images";
 import { Dialog } from "@/components/ui/dialog";
 import styles from "./proof-client.module.css";
 
@@ -23,7 +24,8 @@ export const guideInstructionId = "proof-tutorial-instruction";
 function IntroCollage({ photos }: { photos: string[] }) {
   const [paused, setPaused] = useState(false);
   const [ratios, setRatios] = useState<Record<string, number>>({});
-  const available = photos.filter(src => ratios[src] !== 0);
+  const [limit] = useState(() => window.matchMedia(desktopGalleryMedia).matches ? galleryIntroLimit : mobileIntroLimit);
+  const available = photos.slice(0, limit).filter(src => ratios[src] !== 0);
   if (!available.length) return <div className={styles.collage} aria-hidden="true" />;
 
   // Resolve the order once all the previews have dimensions, without waiting to show the intro.
@@ -38,7 +40,7 @@ function IntroCollage({ photos }: { photos: string[] }) {
   }
 
   function photo(src: string, index: number) {
-    // Only protected preview URLs belong here. Keep them out of image optimizers.
+    // Only reduced, access-controlled intro images belong here. Keep them out of image optimizers.
     // eslint-disable-next-line @next/next/no-img-element
     return <img key={index} src={src} alt="" draggable={false} referrerPolicy="no-referrer"
       onLoad={({ currentTarget }) => measure(src, currentTarget.naturalWidth / currentTarget.naturalHeight)}

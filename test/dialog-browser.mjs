@@ -104,7 +104,11 @@ try {
     const dialog=page.getByRole('dialog',{name:'Long dialog',exact:true});
     const body=dialog.locator(':scope > .ui-dialog-body');
     const shell=await dialog.boundingBox(),inside=await body.boundingBox();
-    assert(inside.x>shell.x && inside.x+inside.width<shell.x+shell.width, 'Scrollbar stays inset from the rounded shell');
+    // The body spans the shell so its balanced scrollbar gutters occupy the padding.
+    const content=await body.locator(':scope > div').boundingBox();
+    assert(content.x>shell.x && content.x+content.width<shell.x+shell.width, 'Scrolling content stays inset from the rounded shell');
+    assert.equal(await body.evaluate(el=>getComputedStyle(el).scrollbarGutter),'stable both-edges');
+    assert(Math.abs(content.x+content.width/2-shell.x-shell.width/2)<1, 'Scrollbar gutters keep the content centered');
     assert(inside.y>shell.y && inside.y+inside.height<shell.y+shell.height);
     assert.equal(await dialog.evaluate(el=>getComputedStyle(el).overflow),'hidden');
     assert(await body.evaluate(el=>el.scrollHeight>el.clientHeight),'The body must scroll');

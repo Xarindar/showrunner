@@ -59,3 +59,26 @@ test("legacy client uploads opens the Clients folder in Media with Media permiss
   } });
   await assert.rejects(exported.default!(), /\/admin\/modules\/media\?folder=Clients/);
 });
+
+
+test("manual sessions return to the saved client only when opened from Clients", async () => {
+  const require = createRequire(import.meta.url);
+  const actions: { createSessionAction?: (state: object, form: FormData) => Promise<unknown> } = {};
+  const source = readFileSync("modules/appointments/create-action.ts", "utf8");
+  const mocks: Record<string, unknown> = {
+    "next/navigation": { redirect: (url: string) => { throw new Error(url); } },
+    "next/cache": { revalidatePath: () => {} },
+    "@/lib/auth": { requireAdmin: async () => ({}), resolveDataScopeMode: async () => "ALL" },
+    "@/lib/prisma": { prisma: { client: { findUnique: async () => null } } },
+    "@/lib/site": { getSiteSettings: async () => ({ siteId: "site-a", timezone: "America/Chicago" }) },
+    "@/lib/timezone": { parseZonedDateTimeInput: () => new Date() },
+    "@/lib/bookings/manual": { createManualSession: async () => ({ id: "booking-a", clientId: "client-b" }) }
+  };
+  runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText,
+    { exports: actions, require: (name: string) => mocks[name] ?? require(name) });
+  const form = new FormData();
+  for (const [key, value] of Object.entries({ date: "2026-11-11", time: "10:30", name: "Portrait", customerName: "Pat", customerEmail: "pat@example.test", durationMinutes: "60", price: "100", notes: "", status: "CONFIRMED" })) form.set(key, value);
+  await assert.rejects(actions.createSessionAction!({}, form), /\/admin\/appointments\/booking-a\?saved=created/);
+  form.set("returnToClient", "1");
+  await assert.rejects(actions.createSessionAction!({}, form), /\/admin\/clients\/client-b\?saved=session-created/);
+});

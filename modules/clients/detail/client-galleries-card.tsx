@@ -2,12 +2,11 @@
 import { BackLink } from "@/components/ui/back-link";
 import { useNotify } from "@/components/ui/notifications";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
-import Link from "next/link";
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Folder, ImagePlus, Mail, Search, Upload, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, ImagePlus, Mail, Search, Upload, X } from "lucide-react";
 import { Button, ButtonAnchor } from "@/components/ui/button";
-import { childMediaFolders } from "@/lib/media-folders";
+import { AssetPicker, type AssetPickerAsset } from "@/components/ui/asset-picker";
 import { AdminMobileHeaderSlot } from "@/shell/admin-mobile-header";
 import { SkeletonBlock } from "@/components/ui/states";
 import { Dialog } from "@/components/ui/dialog";
@@ -16,7 +15,7 @@ import {
   addClientGalleryMediaAction, browseClientGalleryMediaAction, createClientGalleryAction, createClientGalleryLinkAction,
   getClientGalleryWorkspace, sendClientGalleryEmailAction, uploadClientGalleryPhotoAction
 } from "@/modules/portfolio/client-actions";
-import { clientGalleryLocalImageStatus, clientGalleryBatchError, clientGalleryPageSize, clientGalleryImageTypes, clientGalleryUploadMaxBytes, type ClientGalleryPhotoPage, type ClientGalleryWorkspace } from "@/modules/portfolio/client-gallery-validation";
+import { clientGalleryLocalImageStatus, clientGalleryBatchError, clientGalleryUploadBatchMaxFiles, clientGalleryPageSize, clientGalleryImageTypes, clientGalleryUploadMaxBytes, type ClientGalleryPhotoPage, type ClientGalleryWorkspace } from "@/modules/portfolio/client-gallery-validation";
 import styles from "./client-galleries.module.css";
 import mediaStyles from "@/modules/media/media-library.module.css";
 
@@ -35,22 +34,15 @@ export function ClientSessionDetail({ clientId, initialWorkspace, initialGallery
   const [workspace, setWorkspace] = useState(initialWorkspace);
   const [galleryId, setGalleryId] = useState(initialGalleryId);
   const [creating, setCreating] = useState(openUpload);
-  const [photoSource, setPhotoSource] = useState<"upload" | "media">("upload");
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
-  const [bookingId, setBookingId] = useState(initialBookingId);
-  const [uploadTargetId, setUploadTargetId] = useState(openUpload ? initialGalleryId : "");
-  const [packageKey, setPackageKey] = useState("");
-  const [allowance, setAllowance] = useState("");
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
   const [sendRequestId, setSendRequestId] = useState(() => crypto.randomUUID());
   const [emailNotice, setEmailNotice] = useState("");
   const notify = useNotify();
-  const [pickerOpen, setPickerOpen] = useState(false);
   const [searchDraft, setSearchDraft] = useState("");
   const [query, setQuery] = useState("");
-  const [folder, setFolder] = useState("");
   const [page, setPage] = useState(1);
   const [photos, setPhotos] = useState<ClientGalleryPhotoPage>(emptyPage);
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
@@ -63,20 +55,18 @@ export function ClientSessionDetail({ clientId, initialWorkspace, initialGallery
   const previewPhoto = previewIndex === null || previewLoading ? null : previewPhotos.assets[previewIndex % clientGalleryPageSize];
   const [photosLoading, setPhotosLoading] = useState(Boolean(initialGalleryId && initialWorkspace.canManageMedia));
   const [photosError, setPhotosError] = useState("");
-  const [selected, setSelected] = useState<string[]>([]);
   const [revision, setRevision] = useState(0);
   const [uploads, setUploads] = useState<UploadRow[]>([]);
   const [uploading, setUploading] = useState(false);
   const stopUpload = useRef(false);
   const uploadInput = useRef<HTMLInputElement>(null);
-  const uploadTarget = workspace.galleries.find(item => item.id === uploadTargetId);
   const gallery = workspace.galleries.find((item) => item.id === galleryId);
-  const sessionTitle = gallery?.title || workspace.sessions.find(session => session.id === initialBookingId)?.name || "Session";
+  const session = workspace.sessions.find(item => item.id === initialBookingId);
+  const sessionTitle = gallery?.title || session?.name || "Session";
   const imageStatus = clientGalleryLocalImageStatus(gallery?.imageStatus, uploading, uploads);
   const processingImages = imageStatus === "Images processing";
   const finishedUploads = uploads.filter(row => row.status === "done" || row.status === "failed").length;
-  const showGallerySkeleton = !pickerOpen && (photosLoading || processingImages);
-  const selectedPackage = workspace.packages.find((item) => `${item.orderId}:${item.productId}` === packageKey);
+  const showGallerySkeleton = photosLoading || processingImages;
 
   const scopeWorkspace = useCallback((next: ClientGalleryWorkspace): ClientGalleryWorkspace => ({
     ...next,
@@ -92,7 +82,7 @@ export function ClientSessionDetail({ clientId, initialWorkspace, initialGallery
       if (!current) return;
       setPhotosLoading(true);
       setPhotosError("");
-      return browseClientGalleryMediaAction({ clientId, galleryId, query, page, folder, mode: pickerOpen ? "library" : "gallery" });
+      return browseClientGalleryMediaAction({ clientId, galleryId, query, page, mode: "gallery" });
     })
       .then((result) => {
         if (!current || !result) return;
@@ -101,7 +91,7 @@ export function ClientSessionDetail({ clientId, initialWorkspace, initialGallery
       }).catch(() => { if (current) setPhotosError("Photos could not be loaded. Try again."); })
       .finally(() => { if (current) setPhotosLoading(false); });
     return () => { current = false; };
-  }, [clientId, galleryId, query, page, folder, pickerOpen, revision, workspace.canManageMedia]);
+  }, [clientId, galleryId, query, page, revision, workspace.canManageMedia]);
 
 
   useEffect(() => {
@@ -118,56 +108,48 @@ export function ClientSessionDetail({ clientId, initialWorkspace, initialGallery
     setRevision((value) => value + 1);
   }
 
-  function resetBrowse() { setFolder(""); setSearchDraft(""); setQuery(""); setPage(1); setSelected([]); }
-  function openCreate(sessionId: string, targetGalleryId = "") {
-    setPhotoSource("upload");
-    setUploadTargetId(targetGalleryId);
-    if (targetGalleryId) setGalleryId(targetGalleryId);
-    setUploads([]); setBookingId(sessionId); setRequestId(crypto.randomUUID()); setPackageKey(""); setAllowance("");
-    setCreating(true);
+  function resetBrowse() { setSearchDraft(""); setQuery(""); setPage(1); }
+
+  async function ensureGallery() {
+    if (galleryId) return galleryId;
+    if (!session) { notify("This session is unavailable. Reopen it from the client page.", "danger"); return; }
+    const result = await createClientGalleryAction({
+      clientId, requestId, bookingId: session.id, title: session.name.slice(0, 160), sessionDate: session.date
+    });
+    if (!result.ok) { notify(result.error, "danger"); return; }
+    setGalleryId(result.data.galleryId);
+    await reload();
+    return result.data.galleryId;
   }
 
-  function choosePackage(key: string) {
-    const item = workspace.packages.find((entry) => `${entry.orderId}:${entry.productId}` === key);
-    setPackageKey(key);
-    setAllowance(item?.allowance === null || item?.allowance === undefined ? "" : String(item.allowance));
-  }
-
-  async function createGallery(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy || (!bookingId && !uploadTargetId)) return;
-    if (uploadTargetId) {
-      setBusy(true); setCreating(false);
-      try { await uploadBatch(uploadTargetId); }
-      finally { setBusy(false); }
-      return;
-    }
-    const form = new FormData(event.currentTarget);
+  async function saveUploads() {
+    if (busy || !uploads.some(row => row.status === "ready")) return;
     setBusy(true);
     try {
-      const result = await createClientGalleryAction({
-        clientId, requestId, bookingId, title: String(form.get("title") || ""),
-        description: String(form.get("description") || ""), sessionDate: String(form.get("sessionDate") || ""),
-        ...(selectedPackage ? { packageProductId: selectedPackage.productId, purchasedOrderId: selectedPackage.orderId,
-          selectionAllowance: allowance } : {})
-      });
-      if (!result.ok) { notify(result.error, "danger"); return; }
-      await reload(); setGalleryId(result.data.galleryId); resetBrowse(); setCreating(false);
-      if (photoSource === "media") setPickerOpen(true);
-      else await uploadBatch(result.data.galleryId);
-    } catch { notify("The gallery could not be created. Check your connection and try again.", "danger"); }
+      const target = await ensureGallery();
+      if (!target) return;
+      resetBrowse();
+      setCreating(false);
+      await uploadBatch(target);
+    } catch { notify("The session could not be opened. Please try again.", "danger"); }
     finally { setBusy(false); }
   }
 
-  async function addSelected() {
-    if (busy || !selected.length) return;
+  async function addSelected(selection: AssetPickerAsset[]) {
+    if (busy || !selection.length) return false;
     setBusy(true);
     try {
-      const result = await addClientGalleryMediaAction({ clientId, galleryId, assetIds: selected });
-      if (!result.ok) { notify(result.error, "danger"); return; }
-      await reload(); setPickerOpen(false); resetBrowse();
-      notify(`${result.data.added} photo${result.data.added === 1 ? "" : "s"} added to this shoot.`);
-    } catch { notify("Photos could not be added. Your selection is saved here; try again.", "danger"); }
+      const target = await ensureGallery();
+      if (!target) return false;
+      const result = await addClientGalleryMediaAction({ clientId, galleryId: target, assetIds: selection.map(asset => asset.id) });
+      if (!result.ok) { notify(result.error, "danger"); return false; }
+      await reload();
+      resetBrowse();
+      setUploads([]);
+      setCreating(false);
+      notify(result.data.added ? `${result.data.added} photo${result.data.added === 1 ? "" : "s"} added to this session.` : "These photos are already in this session.");
+      return true;
+    } catch { notify("Photos could not be added. Your selection is saved here. Try again.", "danger"); return false; }
     finally { setBusy(false); }
   }
 
@@ -271,27 +253,17 @@ export function ClientSessionDetail({ clientId, initialWorkspace, initialGallery
 
   const photoGrid = (
     <>
-      {photosLoading && pickerOpen ? <p className={styles.status} role="status">Loading photos…</p> : null}
       {photosError ? <div className="error" role="alert">{photosError} <Button size="sm" type="button" variant="ghost" onClick={() => setRevision((value) => value + 1)}>Try again</Button></div> : null}
-      {!showGallerySkeleton && !photosLoading && !photosError && !photos.assets.length && !(pickerOpen && !query && childMediaFolders(photos.folders.map(name => ({ name, count: 0 })), folder).length) ? <p className={styles.empty}>{query ? "No private photos match this search. Try another name or folder." : pickerOpen ? "No private photos are available yet. Upload this shoot’s originals first." : "Upload photos or choose from Media to get started."}</p> : null}
-      {pickerOpen ? <nav aria-label="Media folders" className={styles.actions}><Button type="button" variant="ghost" onClick={() => { setFolder(""); setPage(1); }}>Media Home</Button>{folder.split("/").filter(Boolean).map((part, index, parts) => <Button key={index} type="button" variant="ghost" onClick={() => { setFolder(parts.slice(0, index + 1).join("/")); setPage(1); }}>{part}</Button>)}</nav> : null}
-      <div aria-label={showGallerySkeleton ? "Loading session photos" : undefined} aria-busy={photosLoading || processingImages} className={pickerOpen ? styles.photoGrid : styles.galleryGrid}>
+      {!showGallerySkeleton && !photosError && !photos.assets.length ? <p className={styles.empty}>{query ? "No photos match this search." : "Upload photos or choose from Media to get started."}</p> : null}
+      <div aria-label={showGallerySkeleton ? "Loading session photos" : undefined} aria-busy={photosLoading || processingImages} className={styles.galleryGrid}>
         {showGallerySkeleton ? Array.from({ length: 8 }, (_, index) => <SkeletonBlock aria-hidden="true" className={styles.photoSkeleton} key={index} />) : null}
-        {pickerOpen && !query && !photosLoading ? childMediaFolders(photos.folders.map(name => ({ name, count: 0 })), folder).map(item => <Button key={item.name} type="button" variant="secondary" onClick={() => { setFolder(item.name); setPage(1); }}><Folder aria-hidden="true" size={24} />{item.label}</Button>) : null}
-        {!showGallerySkeleton && !photosLoading && !photosError ? photos.assets.map((photo, index) => {
-          const checked = selected.includes(photo.id);
-          const content = <><Image alt={photo.alt} height={150} loading="lazy" src={photo.thumbnailUrl} unoptimized width={200} /><span className={styles.photoName} title={photo.filename}>{photo.filename}</span>{pickerOpen && photo.folder ? <small>{photo.folder}</small> : null}</>;
-          return pickerOpen ? (
-            <label className={`${styles.photo} ${checked ? styles.selectedPhoto : ""} ${photo.alreadyAdded ? styles.addedPhoto : ""}`} key={photo.id}>
-              {content}
-              <span className={styles.photoChoice}><input aria-label={`Add ${photo.filename}`} checked={checked || photo.alreadyAdded} disabled={photo.alreadyAdded || busy || (!checked && selected.length >= 100)} onChange={() => setSelected((ids) => ids.includes(photo.id) ? ids.filter((id) => id !== photo.id) : [...ids, photo.id])} type="checkbox" />{photo.alreadyAdded ? "In this shoot" : checked ? "Selected" : "Select photo"}</span>
-            </label>
-          ) : <button aria-label={`View ${photo.filename}`} className={styles.galleryTile} key={photo.id} onClick={() => { setPreviewPhotos(photos); setPreviewError(""); setPreviewIndex((photos.page - 1) * clientGalleryPageSize + index); }} type="button">
+        {!showGallerySkeleton && !photosError ? photos.assets.map((photo, index) => {
+          return <button aria-label={`View ${photo.filename}`} className={styles.galleryTile} key={photo.id} onClick={() => { setPreviewPhotos(photos); setPreviewError(""); setPreviewIndex((photos.page - 1) * clientGalleryPageSize + index); }} type="button">
             <span className={`${mediaStyles.thumb} ${styles.galleryThumb}`}><Image alt={photo.alt} height={300} loading={index < 6 ? "eager" : "lazy"} src={photo.thumbnailUrl} unoptimized width={400} /></span>
           </button>;
         }) : null}
       </div>
-      {photos.pageCount > 1 && !photosLoading && !showGallerySkeleton ? <nav aria-label={pickerOpen ? "Media pages" : "Shoot photo pages"} className={styles.pagination}>
+      {photos.pageCount > 1 && !photosLoading && !showGallerySkeleton ? <nav aria-label="Shoot photo pages" className={styles.pagination}>
         <Button disabled={photos.page <= 1 || busy} onClick={() => setPage(photos.page - 1)} size="sm" type="button" variant="secondary">Previous</Button>
         <span>Page {photos.page} of {photos.pageCount} · {photos.total} photos</span>
         <Button disabled={photos.page >= photos.pageCount || busy} onClick={() => setPage(photos.page + 1)} size="sm" type="button" variant="secondary">Next</Button>
@@ -303,7 +275,7 @@ export function ClientSessionDetail({ clientId, initialWorkspace, initialGallery
     <div className={`${styles.body} ${mediaStyles.libraryWorkspace} stack has-mobile-shell-header`}>
       <AdminMobileHeaderSlot backHref={`/admin/clients/${clientId}`} title={sessionTitle} />
       <header className={`page-header clients-detail-header ${styles.sessionHeader}`}><div className={`clients-detail-heading ${styles.sessionHeading}`}><BackLink href={`/admin/clients/${clientId}`} size="sm" variant="ghost"><ArrowLeft aria-hidden="true" size={15} /><span className={styles.clientBackName}>{workspace.clientName || "Client"}</span><span className={styles.mobileBackLabel}>Back</span></BackLink><h1 title={sessionTitle}>{sessionTitle}</h1></div><div className={styles.headerActions}>
-        <Button aria-label="Upload photos" disabled={busy || uploading || sending || (!workspace.canUpload && !workspace.canManageMedia)} onClick={() => openCreate(initialBookingId, gallery?.id || "")} size="sm" type="button" variant="secondary"><Upload aria-hidden="true" size={15} /><span className={styles.headerActionLabel}>Upload</span></Button>
+        <Button aria-label="Upload photos" disabled={busy || uploading || sending || (!workspace.canUpload && !workspace.canManageMedia)} onClick={() => { setUploads([]); setRequestId(crypto.randomUUID()); setCreating(true); }} size="sm" type="button" variant="secondary"><Upload aria-hidden="true" size={15} /><span className={styles.headerActionLabel}>Upload</span></Button>
         <Button aria-label="Send to client" disabled={!gallery || busy || uploading || sending || imageStatus !== "Ready"} onClick={() => setSendOpen(true)} size="sm" type="button"><Mail aria-hidden="true" size={15} /><span className={styles.headerActionLabel}>Send</span></Button>
       </div></header>
       {processingImages ? <aside className={`ui-card ${styles.processingNotice}`}>
@@ -339,25 +311,28 @@ export function ClientSessionDetail({ clientId, initialWorkspace, initialGallery
         <div className={styles.galleryContent}>
         {emailNotice ? <p className={styles.help} role="status">{emailNotice}</p> : null}
         {!gallery ? <p>No photos yet. Upload this session’s photos to get started.</p> : null}
-      <Modal open={creating} title={uploadTarget ? `Upload photos: ${uploadTarget.title}` : "Upload session photos"} onClose={() => { if (!busy && !uploading) setCreating(false); }}>
-        <form className={styles.createForm} onSubmit={createGallery}>
-          {!workspace.sessions.length && !uploadTargetId ? <p className={styles.empty}>Schedule a session for this client before adding photos. <Link href="/admin/appointments/new">Schedule a session</Link></p> : <>
-            {!uploadTarget ? <>
-            <label className={styles.field}><span>Session name</span><input autoFocus defaultValue={workspace.sessions.find(session => session.id === bookingId)?.name || ""} disabled={busy} maxLength={160} name="title" placeholder="e.g. Wedding Shoot" required /></label>
-            <label className={styles.field}><span>Description (optional)</span><textarea disabled={busy} maxLength={4000} name="description" rows={3} /></label>
-            <label className={styles.field}><span>Date</span><input defaultValue={workspace.today} disabled={busy} name="sessionDate" required type="date" /></label>
-            {workspace.packages.length ? <label className={styles.field}><span>Photo-selection package (optional)</span><select disabled={busy} onChange={event => choosePackage(event.target.value)} value={packageKey}><option value="">Use booked session allowance</option>{workspace.packages.map(item => <option key={`${item.orderId}:${item.productId}`} value={`${item.orderId}:${item.productId}`}>{item.name} · Order {item.orderNumber}</option>)}</select></label> : null}
-            {selectedPackage ? <label className={styles.field}><span>Included photos</span><input disabled={busy} min={0} max={10000} onChange={event => setAllowance(event.target.value)} required step={1} type="number" value={allowance} /></label> : null}
+      <Modal open={creating} title="Upload session photos" onClose={() => { if (!busy) { setCreating(false); setUploads([]); } }}>
+        <div className={styles.createForm}>
+          <div className={styles.actions}>
+            {workspace.canUpload ? <>
+              <input accept={clientGalleryImageTypes.join(",")} aria-label="Photos" hidden multiple onChange={selectUploads} ref={uploadInput} type="file" />
+              <Button disabled={busy} onClick={() => uploadInput.current?.click()} type="button"><Upload aria-hidden="true" size={16} />Choose files</Button>
             </> : null}
-            {uploadTarget && workspace.canManageMedia ? <Button disabled={busy} onClick={() => { setCreating(false); resetBrowse(); setPickerOpen(true); }} size="sm" type="button" variant="secondary"><ImagePlus aria-hidden="true" size={16} />Choose from Media</Button> : null}
-            {!uploadTarget && workspace.canManageMedia ? <label className={styles.field}><span>Photo source</span><select disabled={busy} value={photoSource} onChange={event => { setPhotoSource(event.target.value as "upload" | "media"); setUploads([]); }}><option value="upload">Upload new photos</option><option value="media">Choose from Media</option></select></label> : null}
-            {photoSource === "upload" ? <><label className={styles.field}><span>Photos</span><input accept={clientGalleryImageTypes.join(",")} disabled={busy} multiple onChange={selectUploads} ref={uploadInput} required type="file" /></label>
-            {uploads.filter(row => row.error).map((row, index) => <p className="error" key={index} role="alert">{row.file.name}: {row.error}</p>)}
-            {!workspace.canUpload ? <p className="error" role="alert">Private photo uploads are unavailable. Contact support to enable them.</p> : null}
-            <p className={styles.help}>Up to 100 JPG, PNG, WebP, or GIF photos; 25 MiB per photo and 250 MiB per batch. Originals stay private in Media.</p></> : <p className={styles.help}>Save this session gallery, then choose existing private photos from Media.</p>}
-          </>}
-          <footer className="module-modal-actions"><Button disabled={busy} onClick={() => setCreating(false)} type="button" variant="secondary">Cancel</Button><Button disabled={busy || (!bookingId && !uploadTargetId) || (photoSource === "media" ? !workspace.canManageMedia : !workspace.canUpload || !uploads.some(row => row.status === "ready"))} type="submit">{busy ? "Saving…" : photoSource === "media" ? "Choose photos" : "Save photos"}</Button></footer>
-        </form>
+            {workspace.canManageMedia ? <AssetPicker assets={[]} canUpload={workspace.canUpload} libraryPurpose="client-gallery"
+              title="Choose from Media" triggerClassName="ui-button ui-button-secondary" confirmLabel="Add photos"
+              maxSelection={clientGalleryUploadBatchMaxFiles} onSelectAssets={addSelected} onUploadRequest={() => uploadInput.current?.click()}>
+              <ImagePlus aria-hidden="true" size={16} />Choose from Media
+            </AssetPicker> : null}
+          </div>
+          {workspace.canUpload ? <p className={styles.help}>Up to 100 JPG, PNG, WebP or GIF photos. 25 MiB per photo, 250 MiB per batch.</p> : null}
+          {uploads.length ? <>
+            <ul className={styles.uploadList}>{uploads.map(({ file, error }, index) => <li key={index}><span className={styles.uploadFilename}>{file.name}</span>{error ? <small className={styles.uploadError}>{error}</small> : null}</li>)}</ul>
+            <footer className="module-modal-actions">
+              <Button disabled={busy} onClick={() => { setCreating(false); setUploads([]); }} type="button" variant="secondary">Cancel</Button>
+              <Button disabled={busy || !uploads.some(row => row.status === "ready")} onClick={saveUploads} type="button">{busy ? "Saving…" : "Save photos"}</Button>
+            </footer>
+          </> : null}
+        </div>
       </Modal>
 
       {gallery && !creating ? <>
@@ -366,10 +341,10 @@ export function ClientSessionDetail({ clientId, initialWorkspace, initialGallery
           <label className={styles.field}><span>Photo collection</span><select disabled={busy || uploading || sending} onChange={(event) => { setGalleryId(event.target.value); setEmailNotice(""); setSendRequestId(crypto.randomUUID()); resetBrowse(); setUploads([]); if (uploadInput.current) uploadInput.current.value = ""; }} value={galleryId}>{workspace.galleries.map((item) => <option key={item.id} value={item.id}>{item.title} · {item.photoCount} photos</option>)}</select></label>
           <span className="ui-badge">Private</span>
         </div> : null}
-        {!pickerOpen && workspace.canManageMedia ? photoGrid : null}
+        {workspace.canManageMedia ? photoGrid : null}
       </> : null}
 
-        {uploads.length ? <details aria-label="Upload results" className={styles.uploadSection} open={uploading || uploads.some(row => row.status === "failed")}>
+        {!creating && uploads.length ? <details aria-label="Upload results" className={styles.uploadSection} open={uploading || uploads.some(row => row.status === "failed")}>
           <summary>{uploading ? "Images processing…" : `${uploads.filter(row => row.status === "done").length} of ${uploads.length} photos uploaded`}</summary>
           <ul aria-live="polite" className={styles.uploadList}>{uploads.map((row, index) => <li key={`${row.file.name}-${index}`}><span className={styles.uploadFilename}>{row.file.name}</span><span>{row.status === "done" ? <><Check aria-hidden="true" size={14} /> Ready</> : row.status === "uploading" ? "Images processing…" : row.status === "failed" ? "Needs attention" : "Queued"}</span>{row.error ? <small className={styles.uploadError}>{row.error}</small> : null}</li>)}</ul>
           {uploading ? <Button onClick={() => { stopUpload.current = true; }} size="sm" type="button" variant="secondary">Stop after this photo</Button> : <Button onClick={() => setUploads([])} size="sm" type="button" variant="ghost">Clear file list</Button>}
@@ -394,12 +369,6 @@ export function ClientSessionDetail({ clientId, initialWorkspace, initialGallery
           </footer>
         </> : null}
       </Dialog>
-      <Modal bodyClassName={styles.pickerBody} className={styles.picker} onClose={() => { if (!busy) { setPickerOpen(false); resetBrowse(); } }} open={pickerOpen} title="Choose private photos from Media">
-        <p className={styles.help}>Search across your private Media library by filename, description, folder, or exact tag. Selections stay checked as you browse pages.</p>
-        <form className={styles.search} onSubmit={(event) => { event.preventDefault(); setPage(1); setQuery(searchDraft.trim()); }}><label className={styles.field}><span>Search private photos</span><input maxLength={180} onChange={(event) => setSearchDraft(event.target.value)} placeholder="Search photos or folders" type="search" value={searchDraft} /></label><Button disabled={busy} size="sm" type="submit" variant="secondary"><Search aria-hidden="true" size={16} /> Search</Button></form>
-        {photoGrid}
-        <footer className={styles.pickerFooter}><span>{selected.length} selected{selected.length === 100 ? " · Add this batch to select more" : ""}</span><div className={`module-modal-actions ${styles.actions}`}><Button disabled={busy} onClick={() => { setPickerOpen(false); resetBrowse(); }} size="sm" type="button" variant="ghost">Cancel</Button><Button disabled={busy || !selected.length} onClick={addSelected} size="sm" type="button">{busy ? "Adding…" : `Add ${selected.length || "selected"} photo${selected.length === 1 ? "" : "s"}`}</Button></div></footer>
-      </Modal>
     </div>
   );
 }

@@ -419,7 +419,7 @@ export default async function ClientDetailPage({ params, searchParams }: ClientD
   const mergeCandidates = Array.from(mergeCandidateMap.values());
   const clientCommunicationRows = communicationRows({ emailOutboxRows, messageLogs: communicationMessageLogs });
 
-  const savedMessage = saved === "merged" ? "Client records merged." : saved ? "Client record updated." : "";
+  const savedMessage = saved === "session-created" ? "Session created." : saved === "merged" ? "Client records merged." : saved ? "Client record updated." : "";
   const now = new Date();
   const address = formattedAddress(client);
   const clientDocumentAccept = privateMediaUploadMimeTypes.join(",");

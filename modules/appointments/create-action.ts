@@ -41,5 +41,10 @@ export async function createSessionAction(_previous: SessionFormState, formData:
   revalidatePath("/admin/modules/clients");
   revalidatePath("/admin");
   revalidatePath("/book");
+  if (formData.get("returnToClient") === "1" && booking.clientId) {
+    const clientPath = `/admin/clients/${encodeURIComponent(booking.clientId)}`;
+    revalidatePath(clientPath);
+    redirect(`${clientPath}?saved=session-created`);
+  }
   redirect(`/admin/appointments/${booking.id}?saved=created`);
 }

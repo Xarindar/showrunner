@@ -73,6 +73,7 @@ export function SessionForm({ services, clients, staff, rates, initialClientId, 
   return <div className={styles.page}>
     <header className={`page-header ${styles.header}`}><h1>New session</h1><ButtonLink href={initialClient ? `/admin/clients/${encodeURIComponent(initialClient.id)}` : "/admin/modules/appointments"} variant="ghost">Cancel</ButtonLink></header>
     <form action={action} className={styles.form} onReset={event => event.preventDefault()}>
+      {initialClient && <input type="hidden" name="returnToClient" value="1" />}
       {!serviceId && <input type="hidden" name="deliverables" value={JSON.stringify(deliverables || {})} />}
       <input type="hidden" name="addOnQuantities" value={JSON.stringify(quantitiesFor(addOnIds))} />
       <section className="studio-panel ui-section-card" aria-labelledby="new-session-client"><div className="ui-section-header"><h2 id="new-session-client">Client</h2></div><div className="ui-section-body">

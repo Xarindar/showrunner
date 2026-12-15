@@ -1,11 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { MediaVariantType, type Prisma } from "@prisma/client";
-import { getAccessibleMediaWhere, requireAuthenticatedAdmin, resolveDataScopeMode } from "@/lib/auth";
+import { hasAdminPermission, getAccessibleMediaWhere, requireAuthenticatedAdmin, resolveDataScopeMode } from "@/lib/auth";
 import { nonEmptyStringArrayFromUnknown } from "@/lib/format";
 import { mediaAssetDisplayUrl } from "@/lib/media";
 import { summarizeMediaTags } from "@/lib/media-tags";
 import { prisma } from "@/lib/prisma";
 import { artworkSourceWhere } from "@/lib/prints/artwork-source";
+import { clientGalleryImageTypes } from "@/modules/portfolio/client-gallery-validation";
 import { getSiteSettings } from "@/lib/site";
 
 const pageSize = 24;
@@ -26,7 +27,14 @@ export async function GET(request: NextRequest) {
   const folder = (request.nextUrl.searchParams.get("folder") || "").trim().slice(0, 200);
   const page = positivePage(request.nextUrl.searchParams.get("page"));
   const printPhotos = request.nextUrl.searchParams.get("purpose") === "print-photo";
-  const baseWhere: Prisma.MediaAssetWhereInput = await getAccessibleMediaWhere(user, settings.siteId, printPhotos ? {
+  const galleryPhotos = request.nextUrl.searchParams.get("purpose") === "client-gallery";
+  if (galleryPhotos && (!settings.enabledModuleIds.includes("portfolio") || !settings.enabledModuleIds.includes("media") ||
+    !hasAdminPermission(user, "portfolio:manage") || !hasAdminPermission(user, "clients:manage") || !hasAdminPermission(user, "media:manage"))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  const baseWhere: Prisma.MediaAssetWhereInput = await getAccessibleMediaWhere(user, settings.siteId, galleryPhotos ? {
+    deletedAt: null, mimeType: { in: [...clientGalleryImageTypes] }
+  } : printPhotos ? {
     ...artworkSourceWhere(settings.siteId), printArtworks: { none: { siteId: settings.siteId } }
   } : {
     deletedAt: null,

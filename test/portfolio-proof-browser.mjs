@@ -43,7 +43,7 @@ if(url.pathname.endsWith('/bundle') && req.method()==='POST') {
 }
 if(req.method()==='POST'){postCount++; assert.equal(req.headers()['x-proof-request'],'1'); const {itemIds}=req.postDataJSON(); const extras=Math.max(0,itemIds.length-2); purchase={id:'synthetic-purchase',downloadExpiresAt:new Date(Date.now()+14*86400000).toISOString(),downloadExpiresLabel:"November 28, 2026 at 1:00 PM CST",status:extras?'PENDING':'RELEASED',canRetryCheckout:extras>0,selectedItemIds:itemIds,includedCount:2,extraCount:extras,extraImagePriceCents:2500,totalCents:extras*2500,currency:'USD',checkoutUrl:extras?'https://pay.example/checkout':null,bundle:null}; await new Promise(r=>setTimeout(r,200));return route.fulfill({contentType:'application/json',body:JSON.stringify({purchaseId:purchase.id,status:purchase.status,checkoutUrl:purchase.checkoutUrl})}); }
 return route.fulfill({contentType:'application/json',body:JSON.stringify(view())}); }
-if(url.pathname.startsWith('/api/portfolio/galleries/')){const id=url.pathname.split('/').at(-1);const [w,h]=id==='photo-1'?[1200,600]:id==='photo-2'?[600,900]:id==='photo-3'?[1600,500]:[640,800];return route.fulfill({contentType:'image/svg+xml',body:`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="640" height="800" fill="#d4d9d1"/><text x="320" y="370" fill="#3e4b40" font-family="Arial" font-size="28" text-anchor="middle">Synthetic ${id}</text><text x="320" y="425" fill="#3e4b40" font-family="Arial" font-size="18" text-anchor="middle">WATERMARKED PROOF</text></svg>`});}
+if(url.pathname.startsWith('/api/portfolio/galleries/')){const id=url.pathname.split('/').at(-1);const [w,h]=id==='photo-1'?[1200,600]:id==='photo-2'?[600,900]:id==='photo-3'?[1600,500]:[640,800];return route.fulfill({contentType:'image/svg+xml',body:`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="640" height="800" fill="#d4d9d1"/><text x="320" y="370" fill="#3e4b40" font-family="Arial" font-size="28" text-anchor="middle">Synthetic ${id}</text><text x="320" y="425" fill="#3e4b40" font-family="Arial" font-size="18" text-anchor="middle">${url.searchParams.get("variant")==="INTRO"?"":"WATERMARKED PROOF"}</text></svg>`});}
 if(url.hostname==='proof-fixture.example')return route.fulfill({contentType:'text/html',body:html()});
 return route.abort();});
 try {
@@ -64,7 +64,7 @@ assert.equal(await skip.count(),0,'The welcome cannot be skipped');
 await page.keyboard.press('Escape');
 assert.equal(await welcome.isVisible(),true,'Escape cannot dismiss the welcome');
 const covers=welcome.locator('img');
-assert.equal(await covers.evaluateAll(images=>new Set(images.map(img=>img.src)).size),8,'Limit the intro to eight distinct previews');
+assert.equal(await covers.evaluateAll(images=>new Set(images.map(img=>img.src)).size),6,'Limit a mobile intro to six distinct previews');
 const strips=welcome.locator('[aria-hidden="true"] > div:has(> img)');
 assert.equal(await strips.count(),2);
 const trackState = () => strips.evaluateAll(rows=>rows.map(row=>{
@@ -90,7 +90,8 @@ assert(await strips.evaluateAll(rows=>rows.every(row=>getComputedStyle(row).anim
 await page.getByRole('button',{name:'Resume photo motion'}).tap();
 assert(await strips.evaluateAll(rows=>rows.every(row=>getComputedStyle(row).animationPlayState==='running')));
 assert((await getStarted.boundingBox()).y < 844*.7,'The action sits below the copy within easy reach');
-assert(await covers.evaluateAll(images=>images.every(img=>img.src.includes('variant=CARD') && !img.draggable && img.referrerPolicy==='no-referrer')));
+assert(await covers.evaluateAll(images=>images.every(img=>img.src.includes('variant=INTRO') && !img.draggable && img.referrerPolicy==='no-referrer')));
+assert.match(await page.locator('figure img').first().evaluate(el=>el.currentSrc),/variant=THUMBNAIL/);
 await page.screenshot({path:`${captures}/tutorial-welcome-mobile.png`,animations:'disabled'});
 await getStarted.tap();
 await packageScreen.waitFor();
@@ -168,6 +169,7 @@ await page.setViewportSize({width:1440,height:1000});
 await page.goto('https://proof-fixture.example/proofs/synthetic-private-token');
 await welcome.waitFor();
 await checkOpening();
+assert.equal(await covers.evaluateAll(images=>new Set(images.map(img=>img.src)).size),6);
 await getStarted.click();
 await startSelecting.click();
 await skip.click();
@@ -293,7 +295,7 @@ await expand(1).click();
 await page.keyboard.press('Escape');
 await viewer.waitFor({state:'hidden'});
 await photo(1).click();
-assert.match(await page.locator('figure img').first().getAttribute('src'),/variant=THUMBNAIL/);
+assert.match(await page.locator('figure img').first().evaluate(el=>el.currentSrc),/variant=DESKTOP/);
 await photo(6).click();
 availableItems=items.filter(item=>item.id!=='photo-6');await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
 await page.getByText('Some previously selected proofs are no longer available and have been removed. Please review your selection.').waitFor();

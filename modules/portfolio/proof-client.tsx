@@ -6,6 +6,7 @@ import { Check, ChevronLeft, ChevronRight, CircleHelp, Download, Share2, Mail, M
 import { Button, ButtonAnchor } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Modal } from "@/components/ui/modal";
+import { desktopGalleryMedia, galleryIntroLimit } from "@/lib/portfolio/proof-images";
 import type { ProofSelectionView } from "@/lib/portfolio/purchases";
 import styles from "./proof-client.module.css";
 import { guideInstructionId, ProofTutorialHint, ProofTutorialIntro, type GuideStep } from "./proof-tutorial";
@@ -280,8 +281,8 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
     }
   }
 
-  function proofUrl(itemId: string, thumbnail = false) {
-    return `/api/portfolio/galleries/${encodeURIComponent(view.gallery.slug)}/media/${encodeURIComponent(itemId)}?access=${encodeURIComponent(token)}&variant=${thumbnail ? "THUMBNAIL" : "CARD"}`;
+  function proofUrl(itemId: string, variant: "CARD" | "THUMBNAIL" | "DESKTOP" | "INTRO" = "CARD") {
+    return `/api/portfolio/galleries/${encodeURIComponent(view.gallery.slug)}/media/${encodeURIComponent(itemId)}?access=${encodeURIComponent(token)}&variant=${variant}`;
   }
 
   function toggle(itemId: string) {
@@ -499,9 +500,10 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
                         className={styles.photoSelect} disabled={failed || submitting || Boolean(guideStep && !trainingTap)}
                         onClick={() => toggle(item.id)} ref={trainingTap ? tutorialTile : undefined} type="button">
                         {failed ? <span className={styles.imageFailure}><ImageOff size={24} aria-hidden="true" />Preview unavailable</span> : (
-                          // Private thumbnails are small, burned-in proofs; originals never enter the grid.
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img alt={item.altText || label} decoding="async" draggable={false} loading={index < 8 ? "eager" : "lazy"} onError={() => setFailedImages(ids => ids.includes(item.id) ? ids : [...ids, item.id])} referrerPolicy="no-referrer" src={proofUrl(item.id, true)} />
+                          <picture>
+                            {jazzrProof && <source media={desktopGalleryMedia} srcSet={proofUrl(item.id, "DESKTOP")} />}
+                            <img alt={item.altText || label} decoding="async" draggable={false} loading={index < 8 ? "eager" : "lazy"} onError={() => setFailedImages(ids => ids.includes(item.id) ? ids : [...ids, item.id])} referrerPolicy="no-referrer" src={proofUrl(item.id, "THUMBNAIL")} />
+                          </picture>
                         )}
                         {isSelected && <span className={styles.selectionMark} aria-hidden="true"><Check size={17} strokeWidth={3} /></span>}
                       </button>
@@ -538,7 +540,7 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
       </div>
 
       {canShowTutorial && <ProofTutorialIntro step={introStep} headerBrand={headerBrand}
-        photos={introStep ? view.items.slice(0, 8).filter(item => !failedImages.includes(item.id)).map(item => proofUrl(item.id)) : []}
+        photos={introStep ? view.items.slice(0, galleryIntroLimit).map(item => proofUrl(item.id, "INTRO")) : []}
         includedCount={includedCount} extraPrice={view.items.length > includedCount ? money(extraPrice, currency) : null}
         canOrderPrints={Boolean(printShopHref)} onAdvance={introStep === "welcome" ? () => setTutorial("package") : startGuide} />}
       {currentHint && currentHint !== "close" && <ProofTutorialHint key={currentHint} step={currentHint} target={guideTarget} readyToConfirm={readyToConfirm}
