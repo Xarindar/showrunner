@@ -6,6 +6,8 @@ import sharp from "sharp";
 export const galleryProofVersion = "burned-proof-v5-560";
 export const galleryProofMaxEdge = 560;
 
+type ProofSize = "thumbnail" | "desktop" | "preview" | "intro";
+
 // Embedded vector lettering keeps the watermark present on minimal server
 // images too; no installed font or network font lookup is required.
 const watermarkGlyphs: Record<string, string> = {
@@ -16,13 +18,13 @@ const watermarkGlyphs: Record<string, string> = {
 };
 const watermarkPaths = [..."CLIENT PROOF"].map((letter, index) => letter === " " ? "" : `<path transform="translate(${index * 7} 0)" d="${watermarkGlyphs[letter]}"/>`).join("");
 
-export function galleryProofObjectKey(asset: { id: string; key: string }, size: "thumbnail" | "preview") {
+export function galleryProofObjectKey(asset: { id: string; key: string }, size: ProofSize) {
   const source = createHash("sha256").update(`${asset.id}\0${asset.key}`).digest("hex");
   return `private/proofs/${galleryProofVersion}/${source}/${size}.webp`;
 }
 
-/** Rasterizes a visible, repeated watermark and strips source metadata. */
-export async function renderGalleryProof(source: Buffer, size: "thumbnail" | "preview" = "preview") {
+/** Only the limited intro set omits the watermark. Never include source metadata. */
+export async function renderGalleryProof(source: Buffer, size: ProofSize = "preview") {
   const image = sharp(source, { animated: false, limitInputPixels: 80_000_000 });
   const metadata = await image.metadata();
   if (!metadata.width || !metadata.height || !["jpeg", "png", "webp", "gif", "svg"].includes(metadata.format || "")) {
@@ -31,7 +33,12 @@ export async function renderGalleryProof(source: Buffer, size: "thumbnail" | "pr
 
   // Even a small original is reduced; EXIF orientation is applied before resize.
   const sourceEdge = Math.max(metadata.width, metadata.height);
-  const edge = Math.max(1, Math.min(size === "thumbnail" ? 320 : galleryProofMaxEdge, Math.floor(sourceEdge * 0.75)));
+  const maxEdge = size === "thumbnail" ? 320 : size === "desktop" ? 480 : galleryProofMaxEdge;
+  const edge = Math.max(1, Math.min(maxEdge, Math.floor(sourceEdge * 0.75)));
+  if (size === "intro") {
+    return image.rotate().resize({ width: edge, height: edge, fit: "inside", withoutEnlargement: true })
+      .grayscale().webp({ quality: 68, effort: 4 }).toBuffer({ resolveWithObject: true });
+  }
   const resized = await image.rotate().resize({ width: edge, height: edge, fit: "inside", withoutEnlargement: true }).png().toBuffer({ resolveWithObject: true });
   const { width, height } = resized.info;
   const fontSize = Math.max(12, Math.round(Math.min(width, height) / 15));
@@ -49,5 +56,5 @@ export async function renderGalleryProof(source: Buffer, size: "thumbnail" | "pr
     <g transform="translate(${(width - 82 * scale) / 2} ${height - fontSize * 1.75}) scale(${scale})" fill="none" stroke="white" stroke-width="0.65" stroke-linecap="round" stroke-linejoin="round">${watermarkPaths}</g>
   </svg>`);
 
-  return sharp(resized.data).composite([{ input: overlay }]).webp({ quality: 50, effort: 4 }).toBuffer({ resolveWithObject: true });
+  return sharp(resized.data).composite([{ input: overlay }]).webp({ quality: size === "desktop" ? 68 : 50, effort: 4 }).toBuffer({ resolveWithObject: true });
 }

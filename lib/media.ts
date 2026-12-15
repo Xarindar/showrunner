@@ -1146,9 +1146,9 @@ type DeliverableMediaAsset = Pick<MediaAsset, "deletedAt" | "driver" | "filename
 const proofJobs = new Map<string, Promise<Buffer | null>>();
 
 /** Only private storage is read. Unsupported or failed proofs never fall back to the original. */
-export async function galleryProofResponse(asset: DeliverableMediaAsset, type: MediaVariantType) {
+export async function galleryProofResponse(asset: DeliverableMediaAsset, type: MediaVariantType | "INTRO" | "DESKTOP") {
   if (asset.deletedAt || !asset.isPrivate || !supportsPrivateMediaDriver(asset.driver) || !allowedImageTypes.has(asset.mimeType)) return null;
-  const size = type === MediaVariantType.THUMBNAIL ? "thumbnail" : "preview";
+  const size = type === "INTRO" ? "intro" : type === "DESKTOP" ? "desktop" : type === MediaVariantType.THUMBNAIL ? "thumbnail" : "preview";
   const proofKey = galleryProofObjectKey(asset, size);
   const jobKey = `${asset.driver}:${proofKey}`;
   let job = proofJobs.get(jobKey);
@@ -1174,7 +1174,7 @@ export async function galleryProofResponse(asset: DeliverableMediaAsset, type: M
           Body: rendered.data,
           CacheControl: "private, no-store",
           ContentType: generatedVariantContentType,
-          Metadata: { private: "true", watermarked: "true" }
+          Metadata: { private: "true", watermarked: String(size !== "intro") }
         }));
       } else {
         const target = serverAssetPath(proofKey);
@@ -1194,7 +1194,7 @@ export async function galleryProofResponse(asset: DeliverableMediaAsset, type: M
       "content-type": generatedVariantContentType,
       "referrer-policy": "no-referrer",
       "x-content-type-options": "nosniff",
-      "x-media-variant": "WATERMARKED_PROOF"
+      "x-media-variant": size === "intro" ? "GALLERY_INTRO" : "WATERMARKED_PROOF"
     }
   });
 }

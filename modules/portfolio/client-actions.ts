@@ -1,11 +1,12 @@
 "use server";
 
-import { randomUUID } from "node:crypto";
+import { NextRequest } from "next/server";
+import { createHash, randomUUID } from "node:crypto";
 import { EmailCategory, MediaVariantType, OrderStatus, PortfolioAccessStatus, PortfolioGalleryStatus, PortfolioGalleryVisibility, PortfolioItemType, ProductType, Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { assertAdminCan, getAccessibleBookingWhere, getAccessibleClientWhere, getAccessibleGalleryWhere, getAccessibleMediaWhere, getOwnerStaffIds, hasAdminPermission, requireAdmin, resolveDataScopeMode } from "@/lib/auth";
-import { galleryProofResponse, isMediaUploadDriverConfigured, mediaAssetDisplayUrl, supportsPrivateMediaDriver, uploadMedia } from "@/lib/media";
+import { deleteMediaAsset, fetchMediaAssetSource, galleryProofResponse, isMediaUploadDriverConfigured, mediaAssetDisplayUrl, supportsPrivateMediaDriver, uploadMedia } from "@/lib/media";
 import { prisma } from "@/lib/prisma";
 import { getSiteSettings } from "@/lib/site";
 import { getZonedDateKey } from "@/lib/timezone";
@@ -287,35 +288,85 @@ async function withImageProcessing<T>(ctx: Awaited<ReturnType<typeof context>>, 
   }
 }
 
+async function uploadDestination(ctx: Awaited<ReturnType<typeof context>>, clientId: string, gallery: Awaited<ReturnType<typeof accessibleGallery>>["gallery"]) {
+  if (!supportsPrivateMediaDriver(ctx.settings.mediaDriver) || !isMediaUploadDriverConfigured(ctx.settings.mediaDriver)) {
+    throw new GalleryInputError("Configure private server, S3, or R2 storage to save client photos.");
+  }
+  const ownerIds = await getOwnerStaffIds(ctx.user, ctx.siteId);
+  if ((await resolveDataScopeMode(ctx.user, ctx.siteId, "media")) === "OWN" && !ownerIds.length) {
+    throw new GalleryInputError("Link your admin account to a staff profile before uploading scoped media.");
+  }
+  const folder = gallery.mediaFolder || await prisma.$transaction(async tx => {
+    const current = await tx.portfolioGallery.update({ where: { id: gallery.id }, data: { updatedAt: new Date() }, include: { mediaFolder: true } });
+    if (current.mediaFolder) return current.mediaFolder;
+    const folder = await sessionMediaFolder(tx, ctx, clientId, gallery.title, gallery.shotAt?.toISOString().slice(0, 10) || getZonedDateKey(new Date(), ctx.settings.timezone), gallery.id);
+    await tx.portfolioGallery.update({ where: { id: gallery.id }, data: { mediaFolderId: folder.id } });
+    return folder;
+  });
+  return { folder, ownerId: ownerIds[0] };
+}
+
 async function addAssets(ctx: Awaited<ReturnType<typeof context>>, clientId: string, galleryId: string, assetIds: string[]) {
   const { gallery, where } = await accessibleGallery(ctx, clientId, galleryId);
   const ids = [...new Set(assetIds)];
   const assets = await prisma.mediaAsset.findMany({
     where: await getAccessibleMediaWhere(ctx.user, ctx.siteId, {
-      id: { in: ids }, deletedAt: null, isPrivate: true, mimeType: { in: [...clientGalleryImageTypes] }, driver: { in: ["SERVER_ASSETS", "S3", "R2"] }
+      id: { in: ids }, deletedAt: null, mimeType: { in: [...clientGalleryImageTypes] }
     })
   });
-  if (assets.length !== ids.length) throw new GalleryInputError("Choose active private images from your accessible Media library. Public originals cannot be protected by a private gallery.");
-  for (const asset of assets) {
-    for (const variant of [MediaVariantType.THUMBNAIL, MediaVariantType.FULL]) {
-      if (!(await galleryProofResponse(asset, variant))?.ok) throw new GalleryInputError("Client preview generation failed. Your original remains in Media; try adding it again.");
+  if (assets.length !== ids.length) throw new GalleryInputError("Choose available photos from your Media library.");
+  const byId = new Map(assets.map(asset => [asset.id, asset]));
+  const destination = assets.some(asset => !asset.isPrivate) ? await uploadDestination(ctx, clientId, gallery) : null;
+  const copies = new Set<string>();
+  const prepared: { itemId?: string; asset: typeof assets[number] }[] = [];
+  try {
+    // Public originals must stay public. Use a stable item ID so retries and
+    // concurrent imports of the same source attach only one private copy.
+    const importId = (id: string) => createHash("sha256").update(JSON.stringify([gallery.id, id])).digest("hex");
+    const previous = destination ? await prisma.portfolioGalleryItem.findMany({
+      where: { galleryId, id: { in: ids.map(importId) } }, select: { id: true }
+    }) : [];
+    for (const id of ids) {
+      const source = byId.get(id)!;
+      let asset = source;
+      const itemId = source.isPrivate ? undefined : importId(id);
+      if (!source.isPrivate && destination) {
+        if (previous.some(item => item.id === itemId)) continue;
+        if (source.sizeBytes > clientGalleryUploadMaxBytes) throw new GalleryInputError(`${source.filename} exceeds the 25 MiB client photo limit.`);
+        const response = await fetchMediaAssetSource(source, new NextRequest(publicAppBaseUrl()), MediaVariantType.DOWNLOAD);
+        if (!response?.ok) throw new GalleryInputError(`Could not read ${source.filename} from Media. Try again.`);
+        const file = new File([await response.arrayBuffer()], source.filename, { type: source.mimeType });
+        asset = await uploadMedia(file, {
+          isPrivate: true, folder: destination.folder.name, alt: source.alt || source.filename,
+          usageContext: `Client shoot: ${gallery.title}`, uploadedByStaffId: destination.ownerId
+        }, ctx.settings.mediaDriver, ctx.siteId, { allowedMimeTypes: clientGalleryImageTypes, maxBytes: clientGalleryUploadMaxBytes, maxPixels: clientGalleryUploadMaxPixels, requireImage: true });
+        copies.add(asset.id);
+      }
+      for (const variant of [MediaVariantType.THUMBNAIL, MediaVariantType.FULL]) {
+        if (!(await galleryProofResponse(asset, variant))?.ok) throw new GalleryInputError("Client preview generation failed. Your original remains in Media. Try adding it again.");
+      }
+      prepared.push({ itemId, asset });
     }
+    const added = await prisma.$transaction(async (tx) => {
+      const locked = await tx.portfolioGallery.updateMany({ where, data: { updatedAt: new Date() } });
+      if (!locked.count) throw new GalleryInputError("The gallery is no longer available.");
+      const existing = await tx.portfolioGalleryItem.findMany({ where: { galleryId }, select: { id: true, mediaAssetId: true, sortOrder: true } });
+      const existingIds = new Set(existing.map(item => item.mediaAssetId));
+      const existingItems = new Set(existing.map(item => item.id));
+      const nextSortOrder = existing.reduce((max, item) => Math.max(max, item.sortOrder + 1), 0);
+      const pending = prepared.filter(({ itemId, asset }) => !existingIds.has(asset.id) && (!itemId || !existingItems.has(itemId)));
+      if (pending.length) await tx.portfolioGalleryItem.createMany({ data: pending.map(({ itemId, asset }, index) => ({
+        id: itemId, galleryId, mediaAssetId: asset.id, type: PortfolioItemType.IMAGE,
+        title: asset.filename, altText: asset.alt || asset.filename, imageUrl: asset.url, thumbnailUrl: asset.url,
+        isDownloadable: true, sortOrder: nextSortOrder + index
+      })) });
+      return pending.map(entry => entry.asset.id);
+    });
+    for (const id of added) copies.delete(id);
+    return added.length;
+  } finally {
+    for (const id of copies) await deleteMediaAsset(id, ctx.siteId);
   }
-  return prisma.$transaction(async (tx) => {
-    // Lock this gallery before checking duplicates so repeated or concurrent adds are safe.
-    const locked = await tx.portfolioGallery.updateMany({ where, data: { updatedAt: new Date() } });
-    if (!locked.count) throw new GalleryInputError("The gallery is no longer available.");
-    const existing = await tx.portfolioGalleryItem.findMany({ where: { galleryId: gallery.id }, select: { mediaAssetId: true, sortOrder: true } });
-    const existingIds = new Set(existing.map((item) => item.mediaAssetId));
-    const nextSortOrder = existing.reduce((max, item) => Math.max(max, item.sortOrder + 1), 0);
-    const pending = assets.filter((asset) => !existingIds.has(asset.id));
-    if (pending.length) await tx.portfolioGalleryItem.createMany({ data: pending.map((asset, index) => ({
-      galleryId: gallery.id, mediaAssetId: asset.id, type: PortfolioItemType.IMAGE,
-      title: asset.filename, altText: asset.alt || asset.filename, imageUrl: asset.url, thumbnailUrl: asset.url,
-      isDownloadable: true, sortOrder: nextSortOrder + index
-    })) });
-    return pending.length;
-  });
 }
 
 export async function addClientGalleryMediaAction(raw: unknown): Promise<ClientGalleryResult<{ added: number }>> {
@@ -335,31 +386,18 @@ export async function uploadClientGalleryPhotoAction(formData: FormData): Promis
   try {
     const input = clientGalleryTargetSchema.parse({ clientId: formData.get("clientId"), galleryId: formData.get("galleryId") });
     const { gallery, client } = await accessibleGallery(ctx, input.clientId, input.galleryId);
-    if (!supportsPrivateMediaDriver(ctx.settings.mediaDriver) || !isMediaUploadDriverConfigured(ctx.settings.mediaDriver)) {
-      throw new GalleryInputError("Configure private server, S3, or R2 storage before uploading originals.");
-    }
     if (formData.getAll("file").length !== 1 || [...formData.values()].filter(value => value instanceof File).length !== 1) throw new GalleryInputError("Upload exactly one photo per request; batches upload sequentially.");
     const file = formData.get("file");
     if (!(file instanceof File) || !file.size) throw new GalleryInputError("Choose an image to upload.");
     if (file.size > clientGalleryUploadMaxBytes) throw new GalleryInputError("This image exceeds the 25 MiB per-photo limit.");
     if (!(clientGalleryImageTypes as readonly string[]).includes(file.type)) throw new GalleryInputError("Choose a JPG, PNG, WebP, or GIF image.");
-    const ownerIds = await getOwnerStaffIds(ctx.user, ctx.siteId);
-    if ((await resolveDataScopeMode(ctx.user, ctx.siteId, "media")) === "OWN" && !ownerIds.length) {
-      throw new GalleryInputError("Link your admin account to a staff profile before uploading scoped media.");
-    }
-    const folder = gallery.mediaFolder || await prisma.$transaction(async tx => {
-      const current = await tx.portfolioGallery.update({ where: { id: gallery.id }, data: { updatedAt: new Date() }, include: { mediaFolder: true } });
-      if (current.mediaFolder) return current.mediaFolder;
-      const folder = await sessionMediaFolder(tx, ctx, input.clientId, gallery.title, gallery.shotAt?.toISOString().slice(0, 10) || getZonedDateKey(new Date(), ctx.settings.timezone), gallery.id);
-      await tx.portfolioGallery.update({ where: { id: gallery.id }, data: { mediaFolderId: folder.id } });
-      return folder;
-    });
+    const { folder, ownerId } = await uploadDestination(ctx, input.clientId, gallery);
     return await withImageProcessing(ctx, input.clientId, gallery.id, async () => {
     const filename = clientSessionPhotoFilename(client.name, gallery.shotAt?.toISOString().slice(0, 10) || getZonedDateKey(new Date(), ctx.settings.timezone), file.name, randomUUID());
     const namedFile = new File([file], filename, { type: file.type, lastModified: file.lastModified });
     const asset = await uploadMedia(namedFile, {
       isPrivate: true, alt: file.name.replace(/\.[^.]+$/, ""), folder: folder.name,
-      usageContext: `Client shoot: ${gallery.title}`, uploadedByStaffId: ownerIds[0]
+      usageContext: `Client shoot: ${gallery.title}`, uploadedByStaffId: ownerId
     }, ctx.settings.mediaDriver, ctx.siteId, { allowedMimeTypes: clientGalleryImageTypes, maxBytes: clientGalleryUploadMaxBytes, maxPixels: clientGalleryUploadMaxPixels, requireImage: true });
     try {
       const added = await addAssets(ctx, input.clientId, gallery.id, [asset.id]);

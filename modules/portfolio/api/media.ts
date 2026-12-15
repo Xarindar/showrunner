@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 import { galleryOriginalDeliveryResponse, galleryProofResponse, mediaDeliveryResponse, normalizeMediaVariantType } from "@/lib/media";
 import { findActiveGalleryAccess } from "@/lib/portfolio/access";
 import { authorizeGalleryOriginal } from "@/lib/portfolio/purchases";
+import { galleryIntroLimit } from "@/lib/portfolio/proof-images";
 import { prisma } from "@/lib/prisma";
 import { publicRateLimitMessage } from "@/lib/public-rate-limit";
 import { getSiteSettings } from "@/lib/site";
@@ -73,7 +74,8 @@ export async function GET(request: NextRequest, { params }: GalleryMediaRoutePro
   });
 
   if (!asset || asset.deletedAt) return notFound();
-  const type = normalizeMediaVariantType(request.nextUrl.searchParams.get("variant"));
+  const variant = request.nextUrl.searchParams.get("variant");
+  const type = normalizeMediaVariantType(variant);
   const download = request.nextUrl.searchParams.get("download") === "1" || type === MediaVariantType.DOWNLOAD;
 
   if (privateGallery) {
@@ -86,7 +88,22 @@ export async function GET(request: NextRequest, { params }: GalleryMediaRoutePro
       if (!entitled) return notFound();
       return (await galleryOriginalDeliveryResponse(asset, request)) || notFound();
     }
-    return (await galleryProofResponse(asset, type)) || notFound();
+    if (variant === "INTRO") {
+      if (!item.gallery.clientId || item.gallery.visibility !== PortfolioGalleryVisibility.PRIVATE) return notFound();
+      // Match getProofSelection's gallery order and eligibility. The caller cannot
+      // choose the offset, rotate the set, or use this variant on another site.
+      const covers = await prisma.portfolioGalleryItem.findMany({
+        where: {
+          galleryId: item.gallery.id, type: "IMAGE", isDownloadable: true,
+          gallery: { site: { domains: { some: { hostname: "admin.jazzrphotography.com" } } } },
+          mediaAsset: { siteId: settings.siteId, deletedAt: null, isPrivate: true, driver: { in: ["SERVER_ASSETS", "S3", "R2"] } }
+        },
+        orderBy: [{ sortOrder: "asc" }, { id: "asc" }], take: galleryIntroLimit, select: { id: true, mediaAssetId: true }
+      });
+      if (!covers.some(cover => cover.id === item.id && cover.mediaAssetId === asset.id)) return notFound();
+      return (await galleryProofResponse(asset, "INTRO")) || notFound();
+    }
+    return (await galleryProofResponse(asset, variant === "DESKTOP" ? "DESKTOP" : type)) || notFound();
   }
 
   // A public portfolio must never be used to expose a private source, including

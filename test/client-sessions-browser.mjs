@@ -21,19 +21,20 @@ import './app/globals.css'; import './app/admin/design-tokens.css'; import './ap
 function Demo(){const [path,setPath]=useState(window.location.pathname+window.location.search);useEffect(()=>{const change=()=>setPath(window.location.pathname+window.location.search);window.addEventListener('popstate',change);return()=>window.removeEventListener('popstate',change)},[]);return <div className="showrunner-admin"><main className="admin-main">{path.includes('/appointments/new')?<SessionForm services={[]} clients={[{id:'client-a',name:'Abe',email:'abe@example.test',phone:'555-0123'}]} staff={[]} timezone="America/Chicago" rates={[]} initialClientId="client-a"/>:path.includes('/sessions/')?<ClientSessionDetail key={path} clientId="client-a" initialWorkspace={structuredClone(workspace)} initialBookingId="booking-a" initialGalleryId={workspace.galleries[0]?.id||""} openUpload={path.includes('upload=1')}/>:<section className="clients-detail-card-grid"><ClientProfileCard name="Abe" email="abe@example.test" phone="555-0123" photoUrl="" permissions={<><span className="ui-badge ui-badge-success">Email opt-in</span><span className="ui-badge ui-badge-success">SMS opt-in</span></>} address="Chicago, IL, US" company="Abe Photography" actions={<p>Merge client records</p>} editForm={<form><label>Client name<input name="name" defaultValue="Abe" /></label><ServicePresetField id="test-category" label="Category" name="category" emptyLabel="Uncategorized" newLabel="New Category" newPlaceholder="Category name" options={['Release']}/></form>}/><ClientSessionsTable canCreateSession clientId="client-a" initialWorkspace={structuredClone(workspace)}/></section>}</main></div>}
 createRoot(document.getElementById('root')).render(<Demo/>);
 ` }, bundle: true, outfile: output + '.js', plugins: [{ name: 'fixture', setup(b) {
+  b.onResolve({ filter: /asset-upload-panel$/ }, () => ({ path: 'upload', namespace: 'fixture' }));
   b.onResolve({ filter: /modules\/portfolio\/client-actions$/ }, () => ({ path: 'actions', namespace: 'fixture' }));
   b.onResolve({ filter: /ui\/notifications$/ }, () => ({ path: 'notify', namespace: 'fixture' }));
   b.onResolve({ filter: /(?:appointments\/|^\.\/)create-action$/ }, () => ({ path: 'create-action', namespace: 'fixture' }));
   b.onResolve({ filter: /^next\/link$/ }, () => ({ path: 'link', namespace: 'fixture' }));
   b.onResolve({ filter: /^next\/image$/ }, () => ({ path: 'image', namespace: 'fixture' }));
-  b.onLoad({ filter: /.*/, namespace: 'fixture' }, args => ({ loader: 'tsx', resolveDir: process.cwd(), contents: args.path === 'create-action' ? 'export async function createSessionAction(){return {error:"Fixture does not save bookings"}}' : args.path === 'notify' ? 'export const useNotify=()=>()=>{};export const Notification=()=>null' : args.path === 'link' ? `import React from 'react';export default function Link({href,...props}){return <a {...props} href={href} onClick={event=>{props.onClick?.(event);if(!event.defaultPrevented&&href.startsWith('/admin/')){event.preventDefault();history.pushState({},'',href);window.dispatchEvent(new PopStateEvent('popstate'))}}}/>} ` : args.path === 'image' ? `import React from 'react'; export default function Image({unoptimized,...props}){return <img {...props}/>} ` : `
-export let workspace={clientName:'Abe',clientEmail:'abe@example.test',canSendEmail:true,galleries:[],sessions:[{id:'booking-a',name:'Wedding',date:'2026-11-11',includedPhotos:4}],today:'2026-11-11',packages:[],canUpload:true,canManageMedia:true};
+  b.onLoad({ filter: /.*/, namespace: 'fixture' }, args => ({ loader: 'tsx', resolveDir: process.cwd(), contents: args.path === 'upload' ? 'export function AssetUploadPanel(){return null}' : args.path === 'create-action' ? 'export async function createSessionAction(){return {error:"Fixture does not save bookings"}}' : args.path === 'notify' ? 'export const useNotify=()=>()=>{};export const Notification=()=>null' : args.path === 'link' ? `import React from 'react';export default function Link({href,...props}){return <a {...props} href={href} onClick={event=>{props.onClick?.(event);if(!event.defaultPrevented&&href.startsWith('/admin/')){event.preventDefault();history.pushState({},'',href);window.dispatchEvent(new PopStateEvent('popstate'))}}}/>} ` : args.path === 'image' ? `import React from 'react'; export default function Image({unoptimized,...props}){return <img {...props}/>} ` : `
+export let workspace={clientName:'Abe',clientEmail:'abe@example.test',canSendEmail:true,galleries:[],sessions:[{id:'booking-a',name:'Wedding',date:'2026-11-11',includedPhotos:4}],today:'2026-12-14',packages:[],canUpload:true,canManageMedia:true};
 window.calls=[];window.fixtureWorkspace=workspace;
 export async function getClientGalleryWorkspace(){return structuredClone({...workspace,galleries:[...workspace.galleries,{id:"other-gallery",bookingId:"other-booking",title:"Another session",photoCount:0,imageStatus:"Ready"}]})}
 export async function createClientGalleryAction(input){window.calls.push({type:'create',input}); const id=input.requestId; workspace.galleries.push({id,bookingId:input.bookingId,title:input.title,description:input.description,sessionDate:input.sessionDate,photoCount:0,imageStatus:'Ready',selectionReady:true,packageName:'Session photos',selectionAllowance:4,extraPhotoPriceCents:1500,selectionCurrency:'USD',accessPath:'/proofs/session-token'});return {ok:true,data:{galleryId:id}}}
 export async function uploadClientGalleryPhotoAction(form){window.calls.push({type:'upload',galleryId:form.get('galleryId'),name:form.get('file').name});const gallery=workspace.galleries.find(g=>g.id===form.get('galleryId'));gallery.imageStatus='Images processing';await new Promise(resolve=>setTimeout(resolve,window.uploadDelay||200));if(window.failUpload){gallery.imageStatus='Ready';return {ok:false,error:'Upload failed before saving'}}gallery.photoCount++;gallery.imageStatus='Ready';return {ok:true,data:{assetId:'asset-a',added:1}}}
 export async function browseClientGalleryMediaAction(input){if(window.failPreviewPage && input.page===2)return {ok:false,error:'Page temporarily unavailable'};if(window.browseDelay)await new Promise(resolve=>setTimeout(resolve,window.browseDelay));const assets=input.mode==='gallery' ? (window.multiplePages ? (input.page===2 ? ['last.jpg'] : ['one.jpg','two.jpg',...Array.from({length:22},(_,i)=>'photo-'+i+'.jpg')]) : ['one.jpg','two.jpg']).filter(name=>!input.query||name.includes(input.query)).map((filename,index)=>({id:'asset-'+index,filename,alt:filename,folder:'Clients/Abe/Wedding',thumbnailUrl:'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',previewUrl:'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',downloadUrl:'/download-image',alreadyAdded:true})) : [];return {ok:true,data:{assets,folders:input.mode==='library'?['Clients/Abe/Wedding']:[],total:window.multiplePages?25:assets.length,page:input.page,pageCount:window.multiplePages?2:1}}}
-export async function addClientGalleryMediaAction(){return {ok:true,data:{added:0}}}
+export async function addClientGalleryMediaAction(input){window.calls.push({type:'add',input});return {ok:true,data:{added:input.assetIds.length}}}
 export async function sendClientGalleryEmailAction(input){window.calls.push({type:'email',input});return {ok:true,data:{recipientEmail:'abe@example.test'}}}
 export async function createClientGalleryLinkAction(){return {ok:true,data:{accessPath:'/proofs/session-token'}}}
 ` }));
@@ -44,12 +45,20 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   await page.route('**/*', route => route.request().url().includes('/api/scheduling/service-library') ? route.fulfill({contentType:'application/json',body:JSON.stringify({items:[],categories:[],tags:[],total:0,page:1,pageCount:1})}) : route.fulfill({ contentType: 'text/html', body: '<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>' + css + '</style></head><body><div id="root"></div><script>' + js + '</script></body></html>' }));
+  await page.route('**/api/media/assets?*',route=>{
+    const query=new URL(route.request().url()).searchParams;
+    assert.equal(query.get('purpose'),'client-gallery');
+    const folder=query.get('folder')||'';
+    const filename=folder?'studio.jpg':'outside-client-folders.jpg';
+    return route.fulfill({json:{folders:['Clients','Portfolio'],assets:[{folder,id:filename,filename,alt:filename,thumbnailUrl:'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'}],page:1,pageCount:1,total:1}});
+  });
   await page.goto('http://localhost:4179');
   for (const width of [1239, 390]) {
     await page.setViewportSize({width,height:812});
     const add = page.getByRole('link', {name:'New Session',exact:true});
     assert.equal(await add.getAttribute('href'), '/admin/appointments/new?clientId=client-a');
     await add.click();
+    assert.equal(await page.locator('input[name="returnToClient"]').inputValue(),'1');
     assert.equal(await page.getByLabel('Existing client').inputValue(), 'client-a');
     assert.equal(await page.getByLabel('Name', {exact:true}).inputValue(), 'Abe');
     assert.equal(await page.getByLabel('Email', {exact:true}).inputValue(), 'abe@example.test');
@@ -95,11 +104,12 @@ try {
   assert.match(await scheduledRow.innerText(), /Awaiting photos/);
   await scheduledRow.getByRole('link', { name: 'Upload photos to Wedding', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Upload session photos' });
-  assert.equal(await dialog.getByLabel('Session name', { exact: true }).inputValue(), 'Wedding');
-  assert.equal(await dialog.getByLabel('Date', { exact: true }).inputValue(), '2026-11-11');
-  await dialog.getByLabel('Session name', { exact: true }).fill('Wedding Shoot');
-  await dialog.getByLabel('Description (optional)').fill('Evening portraits');
-  await dialog.getByLabel('Date', { exact: true }).fill('2026-11-10');
+  await dialog.waitFor();
+  assert.equal(await dialog.locator('select, textarea, input:not([type=file])').count(), 0);
+  await dialog.getByRole('button',{name:'Choose from Media'}).click();
+  const picker=page.getByRole('dialog',{name:'Choose from Media',exact:true});
+  await picker.getByRole('button',{name:'Cancel',exact:true}).click();
+  assert.equal(await page.evaluate(()=>window.calls.length),0,'Cancel leaves no empty gallery');
   await dialog.getByLabel('Photos', { exact: true }).setInputFiles([{ name: 'one.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('one') }, { name: 'two.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('two') }]);
   await dialog.screenshot({ path: captures + '/desktop-modal.png' });
   await page.evaluate(()=>window.uploadDelay=600);
@@ -177,8 +187,8 @@ try {
   assert.equal(await page.evaluate(() => window.calls.filter(c => c.type === 'email').length), 1);
 
   const calls = await page.evaluate(() => window.calls);
-  assert.equal(calls[0].input.bookingId, 'booking-a'); assert.equal(calls[0].input.sessionDate, '2026-11-10');
-  assert.equal(calls[0].input.description, 'Evening portraits');
+  assert.equal(calls[0].input.bookingId, 'booking-a'); assert.equal(calls[0].input.sessionDate, '2026-11-11');
+  assert.equal(calls[0].input.title, 'Wedding');
   assert(calls.filter(call => call.type === 'upload').every(call => call.galleryId === calls[0].input.requestId));
   await page.getByRole('link', { name: 'Abe', exact: true }).click();
   const table = page.getByRole('table', { name: 'Client sessions' });
@@ -190,7 +200,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.locator('header').getByRole('button', { name: 'Upload photos', exact: true }).count(), 0);
   await table.getByRole('link', { name: 'Upload photos to Wedding', exact: true }).click();
-  const morePhotos = page.getByRole('dialog', { name: 'Upload photos: Wedding Shoot', exact: true });
+  const morePhotos = page.getByRole('dialog', { name: 'Upload session photos', exact: true });
   await morePhotos.waitFor();
   assert.equal(await morePhotos.evaluate(el => el.scrollWidth > el.clientWidth), false);
   await morePhotos.screenshot({ path: captures + '/mobile-modal.png' });
@@ -240,7 +250,7 @@ try {
   await table.getByRole('link',{name:'Open Wedding',exact:true}).click();
   await page.evaluate(()=>window.failUpload=true);
   await page.getByRole('button',{name:'Upload photos',exact:true}).click();
-  const failedUpload=page.getByRole('dialog',{name:'Upload photos: '+longTitle,exact:true});
+  const failedUpload=page.getByRole('dialog',{name:'Upload session photos',exact:true});
   await failedUpload.getByLabel('Photos',{exact:true}).setInputFiles({name:'failed.jpg',mimeType:'image/jpeg',buffer:Buffer.from('failed')});
   await failedUpload.getByRole('button',{name:'Save photos',exact:true}).click();
   await page.getByText('Upload failed before saving',{exact:true}).waitFor();
@@ -259,13 +269,21 @@ try {
   await page.getByRole('link',{name:'Back',exact:true}).click();
   await table.getByRole('link',{name:'Open Wedding',exact:true}).click();
   await page.getByRole('button',{name:'Upload photos',exact:true}).click();
+  await page.setViewportSize({width:390,height:844});
   const mediaCreate=page.getByRole('dialog',{name:'Upload session photos',exact:true});
-  await mediaCreate.getByLabel('Photo source').selectOption('media');
   assert.equal(await mediaCreate.locator('input[type=file]').count(),0);
-  await mediaCreate.getByRole('button',{name:'Choose photos',exact:true}).click();
-  await page.getByRole('dialog',{name:'Choose private photos from Media',exact:true}).waitFor();
+  await mediaCreate.getByRole('button',{name:'Choose from Media',exact:true}).click();
+  await picker.getByRole('button',{name:'Select outside-client-folders.jpg'}).click();
+  await picker.getByRole('button',{name:'Open folder Portfolio'}).click();
+  await picker.getByRole('button',{name:'Select studio.jpg'}).click();
+  await picker.getByText('2 of 100 selected').waitFor();
+  assert.equal(await picker.evaluate(el=>el.scrollWidth>el.clientWidth),false);
+  await page.screenshot({path:captures+'/mobile-picker.png'});
+  await picker.getByRole('button',{name:'Add photos',exact:true}).click();
+  await mediaCreate.waitFor({state:'hidden'});
+  assert.deepEqual(await page.evaluate(()=>window.calls.find(c=>c.type==='add').input.assetIds),['outside-client-folders.jpg','studio.jpg']);
   assert.equal(await page.evaluate(()=>window.calls.filter(c=>c.type==='create').length),2,'Existing Media can initialize a gallery without uploading');
 
   assert.deepEqual(errors, []);
-  console.log('Passed: session modal, editable default date, description, sequential uploads tied to saved session, table browsing, private client link, desktop/mobile layouts.');
+  console.log('Passed: session upload dialog, booked date and title, shared multi-folder Media picker, sequential uploads tied to saved session, table browsing, private client link, desktop/mobile layouts.');
 } finally { await browser.close(); }

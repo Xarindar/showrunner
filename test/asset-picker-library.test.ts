@@ -9,12 +9,13 @@ test("image picker combines folder, tag and search within the authorized library
   type Query = { where: { AND?: unknown[]; createdByUserId?: string; siteId?: string }; select: Record<string, boolean>; skip?: number };
   const calls: Record<string, Query> = {};
   let requestedMedia: Record<string, unknown> = {};
+  let denied = "";
   const scope = { siteId: "site-a", createdByUserId: "owner-a", deletedAt: null, isPrivate: false, mimeType: { startsWith: "image/" } };
   const mocks: Record<string, unknown> = {
     "next/server": { NextResponse: { json: (body: unknown) => body } },
     "@prisma/client": { MediaVariantType: {} },
-    "@/lib/auth": { requireAuthenticatedAdmin: async () => ({ id: "owner-a" }), resolveDataScopeMode: async () => "OWN", getAccessibleMediaWhere: async (_user: unknown, _siteId: string, extra: Record<string, unknown>) => { requestedMedia = extra; return scope; } },
-    "@/lib/site": { getSiteSettings: async () => ({ siteId: "site-a" }) },
+    "@/lib/auth": { hasAdminPermission: (_user: unknown, permission: string) => permission !== denied, requireAuthenticatedAdmin: async () => ({ id: "owner-a" }), resolveDataScopeMode: async () => "OWN", getAccessibleMediaWhere: async (_user: unknown, _siteId: string, extra: Record<string, unknown>) => { requestedMedia = extra; return scope; } },
+    "@/lib/site": { getSiteSettings: async () => ({ siteId: "site-a", enabledModuleIds: ["portfolio", "media"] }) },
     "@/lib/format": { nonEmptyStringArrayFromUnknown: (tags: unknown) => tags },
     "@/lib/media": { mediaAssetDisplayUrl: () => "/image" },
     "@/lib/media-tags": { summarizeMediaTags: () => [] },
@@ -50,6 +51,16 @@ test("image picker combines folder, tag and search within the authorized library
     await exports.GET({ nextUrl: new URL(`https://example.test/api/media/assets?${filter}`) });
     assert(!JSON.stringify(calls.assets.where).includes('"folder":""'), "Search and filters still span folders");
   }
+  const gallery = { nextUrl: new URL("https://example.test/api/media/assets?purpose=client-gallery&q=portrait") };
+  await exports.GET(gallery);
+  assert.equal(requestedMedia.isPrivate, undefined, "the shared gallery picker includes private and public images");
+  assert.equal(requestedMedia.deletedAt, null);
+  assert.match(JSON.stringify(requestedMedia.mimeType), /image\/jpeg/);
+  assert.equal(calls.assets.where.AND![0], scope);
+  for (denied of ["clients:manage", "portfolio:manage", "media:manage"]) {
+    assert.match(JSON.stringify(await exports.GET(gallery)), /Forbidden/);
+  }
+  denied = "";
   await exports.GET({ nextUrl: new URL("https://example.test/api/media/assets?purpose=print-photo") });
   assert.equal(requestedMedia.isPrivate, false);
   assert.deepEqual(JSON.parse(JSON.stringify(requestedMedia.printArtworks)), { none: { siteId: "site-a" } });

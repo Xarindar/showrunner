@@ -45,7 +45,7 @@ type AssetPickerCommonProps = {
   children: ReactNode;
   confirmLabel?: string;
   loadFromServer?: boolean;
-  libraryPurpose?: "print-photo";
+  libraryPurpose?: "print-photo" | "client-gallery";
   onOpenChange?: (open: boolean) => void;
   onUploadedAssets?: (assets: AssetPickerAsset[]) => void;
   open?: boolean;
@@ -62,6 +62,19 @@ type AssetPickerProps = AssetPickerCommonProps & (
       attachFormId?: never;
       defaultAlt?: string;
       onSelectAsset: (asset: AssetPickerAsset) => void;
+      onSelectAssets?: never;
+      maxSelection?: never;
+      onUploadRequest?: () => void;
+      uploadFields?: never;
+      uploadFormId?: never;
+    }
+  | {
+      attachFields?: never;
+      attachFormId?: never;
+      defaultAlt?: string;
+      onSelectAsset?: never;
+      onSelectAssets: (assets: AssetPickerAsset[]) => Promise<boolean>;
+      maxSelection: number;
       onUploadRequest?: () => void;
       uploadFields?: never;
       uploadFormId?: never;
@@ -71,6 +84,8 @@ type AssetPickerProps = AssetPickerCommonProps & (
       attachFormId: string;
       defaultAlt: string;
       onSelectAsset?: never;
+      onSelectAssets?: never;
+      maxSelection?: never;
       onUploadRequest?: never;
       uploadFields?: AssetPickerFieldMap;
       uploadFormId: string;
@@ -122,6 +137,8 @@ export function AssetPicker({
   onOpenChange,
   onUploadedAssets,
   onSelectAsset,
+  onSelectAssets,
+  maxSelection,
   onUploadRequest,
   open: controlledOpen,
   singleUpload,
@@ -140,6 +157,8 @@ export function AssetPicker({
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<AssetPickerAsset[]>([]);
+  const [saving, setSaving] = useState(false);
   const [previewAsset, setPreviewAsset] = useState<AssetPickerAsset | null>(null);
   const [uploading, setUploading] = useState(false);
   const [libraryAssets, setLibraryAssets] = useState(assets);
@@ -176,7 +195,7 @@ export function AssetPicker({
   }, [libraryAssets, libraryFilter, loadFromServer, query, selectedTag, folder]);
 
   const childFolders = libraryFilter === "all" && !selectedTag && !query.trim() ? childMediaFolders(folders.map(name => ({ name, count: 0 })), folder) : [];
-  const selectedAsset = libraryAssets.find((asset) => asset.id === selectedId) || null;
+  const selectedAsset = onSelectAssets ? selection.at(-1) : libraryAssets.find((asset) => asset.id === selectedId) || null;
   const visibleTotal = loadFromServer ? libraryTotal : visibleAssets.length;
   const open = controlledOpen ?? internalOpen;
   const canStartUpload = canUpload && Boolean(onUploadRequest || uploadFormId || uploadAction);
@@ -302,6 +321,7 @@ export function AssetPicker({
 
   function openPicker() {
     setMode("library");
+    setSelection([]);
     setLibraryFilter("all");
     setSelectedTag(null);
     setSelectedId(null);
@@ -319,7 +339,7 @@ export function AssetPicker({
   }
 
   function closePicker() {
-    if (uploading) return;
+    if (uploading || saving) return;
     setPickerOpen(false);
     setQuery("");
     setSelectedId(null);
@@ -339,7 +359,15 @@ export function AssetPicker({
     if (uploadFormId || uploadAction) setMode("upload");
   }
 
-  function confirmSelection() {
+  async function confirmSelection() {
+    if (onSelectAssets) {
+      if (saving || !selection.length) return;
+      setSaving(true);
+      try {
+        if (await onSelectAssets(selection)) closePicker();
+      } finally { setSaving(false); }
+      return;
+    }
     if (!selectedAsset || !onSelectAsset) return;
     const asset = selectedAsset;
     closePicker();
@@ -393,7 +421,7 @@ export function AssetPicker({
                   ) : null}
                 </div>
 
-                  <Button disabled={!canStartUpload} title={!canStartUpload ? uploadUnavailableMessage : undefined} onClick={startUpload} type="button" variant="secondary"><Upload aria-hidden="true" size={15} /> Upload images</Button>
+                  <Button disabled={!canStartUpload || saving} title={!canStartUpload ? uploadUnavailableMessage : undefined} onClick={startUpload} type="button" variant="secondary"><Upload aria-hidden="true" size={15} /> Upload images</Button>
                 </div>
                 <div className={styles.filters}>
                   <label><span className="ui-sr-only">Library view</span><select aria-label="Library view" value={libraryFilter} onChange={event => changeLibraryFilter(event.currentTarget.value as LibraryFilter)}><option value="all">All images</option><option value="recent">Recently added</option></select></label>
@@ -437,14 +465,18 @@ export function AssetPicker({
                 {loadingLibrary && !visibleAssets.length ? (<div className={styles.empty} role="status">Loading images…</div>) : visibleAssets.length ? (
                   <>
                     {visibleAssets.map((asset) => {
-                      const selected = asset.id === selectedId;
+                      const selected = onSelectAssets ? selection.some(item => item.id === asset.id) : asset.id === selectedId;
                       return (
                         <button
                           aria-label={`Select ${asset.filename}`}
                           aria-pressed={selected}
                           className={cx(styles.option, selected && styles.optionSelected)}
                           key={asset.id}
-                          onClick={() => setSelectedId(asset.id)}
+                          disabled={saving || (maxSelection !== undefined && !selected && selection.length >= maxSelection)}
+                          onClick={() => {
+                            if (!onSelectAssets) setSelectedId(asset.id);
+                            else setSelection(current => selected ? current.filter(item => item.id !== asset.id) : [...current, asset]);
+                          }}
                           type="button">
                           <span className={styles.thumbnail}>
                             <NextImage alt="" height={180} src={asset.thumbnailUrl} unoptimized width={240} />
@@ -496,17 +528,17 @@ export function AssetPicker({
 
             <footer className={styles.footer}>
               <p aria-live="polite">
-                {selectedAsset
+                {onSelectAssets ? `${selection.length} of ${maxSelection} selected` : selectedAsset
                   ? `${selectedAsset.filename} selected`
                   : "Select an image"}
               </p>
               <div className="module-modal-actions">
-                <Button disabled={!selectedAsset} onClick={() => setPreviewAsset(selectedAsset)} size="sm" type="button" variant="secondary">Preview</Button>
-                <Button onClick={closePicker} size="sm" type="button" variant="secondary">Cancel</Button>
-                {onSelectAsset ? (
-                  <Button disabled={!selectedAsset} onClick={confirmSelection} size="sm" type="button">
+                <Button disabled={!selectedAsset || saving} onClick={() => setPreviewAsset(selectedAsset ?? null)} size="sm" type="button" variant="secondary">Preview</Button>
+                <Button disabled={saving} onClick={closePicker} size="sm" type="button" variant="secondary">Cancel</Button>
+                {onSelectAsset || onSelectAssets ? (
+                  <Button disabled={!selectedAsset || saving} onClick={confirmSelection} size="sm" type="button">
                     <Check aria-hidden="true" size={15} />
-                    {confirmLabel}
+                    {saving ? "Adding…" : confirmLabel}
                   </Button>
                 ) : (
                   <>
