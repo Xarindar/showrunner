@@ -154,24 +154,28 @@ function clientMarkup(view: ProofSelectionView, brand?: { name: string; logoUrl:
   const anchor = ({ children, ...props }: Record<string, unknown>) => createElement("a", props, children as string);
   const loaded = mockedModule("modules/portfolio/proof-client.tsx", {
     "@/modules/prints/gallery-print-picker": { GalleryPrintPicker: () => null },
+    "./proof-tutorial": { ProofTutorialIntro: () => null },
     "./proof-client.module.css": {}, "@/components/ui/button": { Button: button, ButtonAnchor: anchor }, "@/components/ui/modal": { Modal: () => null }
   });
   return renderToStaticMarkup(createElement(loaded.ProofClient as ComponentType<{ initialView: ProofSelectionView; token: string; brand?: typeof brand }>, { initialView: view, token: "private-test-token", brand }));
 }
 
 test("Jazzr proofs show the photo-selection steps and omit photo names", () => {
-  const html = clientMarkup(initialView, { name: "Jazzr", logoUrl: "", theme: "jazzr" });
+  const html = clientMarkup(initialView, { name: "Jazzr Photography", logoUrl: "", theme: "jazzr" });
+  assert.match(html, /<span>Jazzr<\/span>/);
   assert.match(html, /aria-label="Selection progress"/);
   assert.match(html, /aria-current="step">Photos/);
   assert.match(html, /role="progressbar".*Choose 2 more photos/);
-  assert.match(html, /aria-label="Select Photo 1"/);
-  assert.doesNotMatch(html, /Portrait one|Portrait two|variant=DOWNLOAD/);
+  assert.match(html, /aria-label="Photo 1" aria-pressed="false"/);
+  assert.match(html, /aria-label="View larger proof of Photo 1" aria-haspopup="dialog"/);
+  assert.doesNotMatch(html, /Jazzr Photography|Show photos|Portrait one|Portrait two|variant=DOWNLOAD/);
 });
 
 test("proof UI uses watermarked media routes without originals before finalization", () => {
   const html = clientMarkup(initialView);
   assert.match(html, /variant=THUMBNAIL/);
   assert.match(html, /Select 2 Photos/);
+  assert.match(html, /aria-label="Show photos"/);
 
   assert.match(html, />Next</);
   assert.doesNotMatch(html, /variant=DOWNLOAD|Your selected originals/);

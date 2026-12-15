@@ -2,12 +2,13 @@
 
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, CircleHelp, Download, Share2, Mail, Phone, Camera, X, ImageOff, LoaderCircle, Printer, RefreshCw } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, CircleHelp, Download, Share2, Mail, Maximize, Phone, Camera, X, ImageOff, LoaderCircle, Printer, RefreshCw } from "lucide-react";
 import { Button, ButtonAnchor } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Modal } from "@/components/ui/modal";
 import type { ProofSelectionView } from "@/lib/portfolio/purchases";
 import styles from "./proof-client.module.css";
+import { guideInstructionId, ProofTutorialHint, ProofTutorialIntro, type GuideStep } from "./proof-tutorial";
 import { GalleryPrintPicker } from "@/modules/prints/gallery-print-picker";
 import type { GalleryPrintView } from "@/lib/prints/store";
 
@@ -34,6 +35,7 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
   const [printMode, setPrintMode] = useState(false);
   const [selection, setSelection] = useState<string[]>(initialView.purchase?.selectedItemIds || []);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [tutorial, setTutorial] = useState<"welcome" | "package" | GuideStep | null>(null);
   const [compactHeader, setCompactHeader] = useState(false);
   const [filter, setFilter] = useState<"all" | "selected">("all");
   const [previewId, setPreviewId] = useState<string | null>(null);
@@ -51,8 +53,15 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
   const [failedImages, setFailedImages] = useState<string[]>([]);
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
   const swiped = useRef(false);
+  const closingPreview = useRef(false);
   const submitLock = useRef(false);
   const refreshLock = useRef(false);
+  const headerBrand = useRef<HTMLDivElement>(null);
+  const tutorialTile = useRef<HTMLButtonElement>(null);
+  const tutorialExpand = useRef<HTMLButtonElement>(null);
+  const tutorialClose = useRef<HTMLButtonElement>(null);
+  const tutorialCount = useRef<HTMLDivElement>(null);
+  const tutorialHelp = useRef<HTMLButtonElement>(null);
   const endpoint = `/api/portfolio/proofs/${encodeURIComponent(token)}`;
   const purchase = view.purchase;
   const bundle = purchase?.bundle;
@@ -75,7 +84,42 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
   const preview = view.items[previewIndex];
   const readyToConfirm = selectedIds.length > 0 && (!jazzrProof || remainingCount === 0);
   const shownProgress = requiredCount ? Math.min(1, selectedIds.length / requiredCount) : Number(readyToConfirm);
-  const displayed = view.items.filter(item => filter === "all" || selected.has(item.id));
+  const displayed = view.items.map((item, index) => ({ item, index }))
+    .filter(({ item }) => filter === "all" || selected.has(item.id));
+  const canShowTutorial = jazzrProof && !locked && !unavailable && view.items.length > 0;
+  const tutorialKey = `portfolio:proof-tutorial:${view.gallery.id}`;
+  const introStep = tutorial === "welcome" || tutorial === "package" ? tutorial : null;
+  const guideStep = tutorial === "welcome" || tutorial === "package" ? null : tutorial;
+  const guidePhoto = guideStep && (view.items.find(item => !failedImages.includes(item.id) && !selected.has(item.id))
+    ?? view.items.find(item => !failedImages.includes(item.id)));
+  const needsSample = guideStep === "select" || guideStep === "unselect" || guideStep === "expand";
+  const currentHint = guideStep && !printMode ? (needsSample && !guidePhoto ? "count" : guideStep) : null;
+  const guideTarget = currentHint === "expand" ? tutorialExpand : currentHint === "close" ? tutorialClose :
+    currentHint === "count" ? tutorialCount : currentHint === "help" ? tutorialHelp : tutorialTile;
+
+  useEffect(() => {
+    if (!canShowTutorial) return;
+    const frame = requestAnimationFrame(() => {
+      try {
+        if (localStorage.getItem(tutorialKey)) return;
+      } catch { /* The tutorial is still available when browser storage is blocked. */ }
+      setTutorial("welcome");
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [canShowTutorial, tutorialKey]);
+
+  function finishTutorial() {
+    setTutorial(null);
+    if (guideStep === "close" && previewId) closePreview();
+    try {
+      localStorage.setItem(tutorialKey, "1");
+    } catch { /* Finish this visit even when storage is blocked. */ }
+  }
+
+  function startGuide() {
+    window.scrollTo({ top: 0, behavior: "instant" });
+    setTutorial(view.items.some(item => !failedImages.includes(item.id)) ? "select" : "count");
+  }
 
   useEffect(() => {
     if (locked || unavailable) return;
@@ -92,23 +136,32 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
     // Preserve Next's history state; only gallery layers add entries, not each photo.
     window.history.replaceState({ ...window.history.state, proofGallery: { id: initialView.gallery.id, filter: "all", previewId: null } }, "");
     const restore = (event: PopStateEvent) => {
+      closingPreview.current = false;
       const state = event.state?.proofGallery;
       const sameGallery = state?.id === initialView.gallery.id;
-      setFilter(sameGallery && state.filter === "selected" ? "selected" : "all");
-      setPreviewId(sameGallery && typeof state.previewId === "string" ? state.previewId : null);
+      setFilter(!jazzrProof && sameGallery && state.filter === "selected" ? "selected" : "all");
+      const restoredPreview = sameGallery && typeof state.previewId === "string" ? state.previewId : null;
+      setPreviewId(restoredPreview);
+      if (!restoredPreview) setTutorial(current => current === "close" ? "count" : current);
       setPendingExtraId(null);
       setConfirmOpen(false);
     };
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
-  }, [initialView.gallery.id]);
+  }, [initialView.gallery.id, jazzrProof]);
 
   function openPreview(id: string) {
+    if (guideStep) {
+      if (guideStep !== "expand" || guidePhoto?.id !== id) return;
+      setTutorial("close");
+    }
     window.history.pushState({ ...window.history.state, proofGallery: { id: view.gallery.id, filter, previewId: id } }, "");
     setPreviewId(id);
   }
 
   function closePreview() {
+    if (closingPreview.current) return;
+    closingPreview.current = true;
     window.history.back();
   }
 
@@ -232,7 +285,13 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
   }
 
   function toggle(itemId: string) {
-    if (locked || submitting) return;
+    if (locked || submitting || closingPreview.current || failedImages.includes(itemId)) return;
+    if (guideStep) {
+      if (guidePhoto?.id !== itemId) return;
+      if (guideStep === "select") setTutorial("unselect");
+      else if (guideStep === "unselect") setTutorial("expand");
+      return;
+    }
     if (!selected.has(itemId) && selection.length >= includedCount && extrasConsentVersion !== view.termsVersion) {
       setPendingExtraId(itemId);
       return;
@@ -240,6 +299,7 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
     setSelection(current => current.includes(itemId) ? current.filter(id => id !== itemId) : [...current, itemId]);
     setError("");
     setNotice("");
+    if (previewId === itemId) closePreview();
   }
 
   function acceptExtras() {
@@ -248,6 +308,7 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
       setExtrasConsentVersion(view.termsVersion);
       setSelection(current => current.includes(pendingExtraId) ? current : [...current, pendingExtraId]);
       setError(""); setNotice("");
+      if (previewId === pendingExtraId) closePreview();
     }
     setPendingExtraId(null);
   }
@@ -305,11 +366,12 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
   }
 
   const navigatePreview = useCallback((direction: number) => {
+    if (guideStep === "close") return;
     const index = view.items.findIndex(item => item.id === previewId);
     const nextId = view.items[(index + direction + view.items.length) % view.items.length]?.id || null;
     window.history.replaceState({ ...window.history.state, proofGallery: { id: view.gallery.id, filter, previewId: nextId } }, "");
     setPreviewId(nextId);
-  }, [view.items, view.gallery.id, filter, previewId]);
+  }, [view.items, view.gallery.id, filter, previewId, guideStep]);
 
   useEffect(() => {
     if (!previewId || confirmOpen || pendingExtraId) return;
@@ -319,16 +381,6 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [previewId, confirmOpen, pendingExtraId, navigatePreview]);
-
-  function selectionControl(item: ProofSelectionView["items"][number], index: number) {
-    const isSelected = selected.has(item.id);
-    const label = jazzrProof ? `Photo ${index + 1}` : photoLabel(item, index);
-    return <label className={styles.selectPhoto} title={isSelected ? "Remove from selection" : "Select photo"}>
-      <input aria-label={`${isSelected ? "Remove" : "Select"} ${label}`} checked={isSelected} disabled={locked || submitting || failedImages.includes(item.id)} onChange={() => toggle(item.id)} type="checkbox" />
-      {jazzrProof ? <span aria-hidden="true">{isSelected && <Check size={15} />}</span>
-        : <span>{isSelected ? <><Check aria-hidden="true" size={15} />Selected</> : "Select"}</span>}
-    </label>;
-  }
 
   if (unavailable) {
     return <main className={styles.unavailable}><h1>This proof link is unavailable</h1><p>It may have expired or been replaced. Ask your photographer for a new private link.</p></main>;
@@ -401,15 +453,17 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
   return (
     <main className={`${styles.page}${jazzrProof ? ` ${styles.jazzrProof}` : ""}`}>
       <header style={printMode ? { display: "none" } : undefined} className={`${styles.header} ${compactHeader ? styles.compactHeader : ""}`}>
-        <div className={styles.brand}>{brand.logoUrl ? <Image alt={brand.name} height={70} width={280} src={brand.logoUrl} unoptimized referrerPolicy="no-referrer" /> : <span>{brand.name}</span>}</div>
+        <div ref={headerBrand} className={styles.brand}>{brand.logoUrl ? <Image alt={brand.name} height={70} width={280} src={brand.logoUrl} unoptimized referrerPolicy="no-referrer" /> : <span>{jazzrProof ? "Jazzr" : brand.name}</span>}</div>
         <h1 className={styles.srOnly}>{view.gallery.title}</h1>
         {jazzrProof && <>
           <nav aria-label="Selection progress" className={styles.selectionSteps}>
             <span aria-current="step">Photos</span>
             <span>Delivery</span>
           </nav>
-          <button type="button" aria-label="How to choose" aria-expanded={helpOpen} className={styles.helpButton}
-            onClick={() => setHelpOpen(open => !open)}><CircleHelp size={17} aria-hidden="true" /></button>
+          {canShowTutorial && <button type="button" aria-label="How to choose" ref={tutorialHelp}
+            aria-describedby={guideStep === "help" ? guideInstructionId : undefined}
+            disabled={Boolean(guideStep && guideStep !== "help")} className={styles.helpButton}
+            onClick={guideStep === "help" ? finishTutorial : startGuide}><CircleHelp size={17} aria-hidden="true" /></button>}
         </>}
       </header>
 
@@ -418,35 +472,44 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
       <div hidden={printMode}>
       <div className={styles.workspace}>
         <section aria-label="Photo proofs" className={styles.photos}>
-          <div className={styles.galleryToolbar}>
+          {!jazzrProof && <div className={styles.galleryToolbar}>
             <div aria-label="Show photos" className={styles.filters}>
               <button aria-pressed={filter === "all"} onClick={() => changeFilter("all")} type="button">All photos <span>{view.items.length}</span></button>
               <button aria-pressed={filter === "selected"} onClick={() => changeFilter("selected")} type="button">Selected <span>{selectedIds.length}</span></button>
             </div>
-            {jazzrProof ? <span className={styles.proofNotice}>Tap the circle to select.</span>
-              : <div className={styles.galleryHelp}><span className={styles.proofNotice}>{view.gallery.title}</span>{!locked && view.items.length > 0 ? <button aria-expanded={helpOpen} className={styles.helpButton} onClick={() => setHelpOpen(open => !open)} type="button">How to choose</button> : null}</div>}
-          </div>
-          {helpOpen && !locked && view.items.length > 0 ? <aside aria-label="How to choose photos" className={styles.helpTip} role="note">
-            <p>Tap <strong>Select</strong> to choose a photo. Tap the photo to view it larger. We’ll ask before adding paid extras.</p>
+            <div className={styles.galleryHelp}><span className={styles.proofNotice}>{view.gallery.title}</span>{!locked && view.items.length > 0 ? <button aria-expanded={helpOpen} className={styles.helpButton} onClick={() => setHelpOpen(open => !open)} type="button">How to choose</button> : null}</div>
+          </div>}
+          {!jazzrProof && helpOpen && view.items.length > 0 ? <aside aria-label="How to choose photos" className={styles.helpTip} role="note">
+            <p>Tap a photo to select it. Tap again to remove it from your selection. Use the expand icon for a full-screen preview. We’ll ask before adding paid extras.</p>
             <button aria-label="Dismiss instructions" className={styles.helpButton} onClick={() => setHelpOpen(false)} type="button"><X aria-hidden="true" size={18} /></button>
           </aside> : null}
           {displayed.length ? (
             <div className={styles.grid}>
-              {displayed.map((item) => {
-                const index = view.items.findIndex((candidate) => candidate.id === item.id);
+              {displayed.map(({ item, index }) => {
                 const label = jazzrProof ? `Photo ${index + 1}` : photoLabel(item, index);
                 const failed = failedImages.includes(item.id);
+                const trainingTile = guidePhoto?.id === item.id;
+                const trainingTap = trainingTile && (guideStep === "select" || guideStep === "unselect");
+                const trainingPreview = trainingTile && guideStep === "expand";
+                const isSelected = trainingTap ? guideStep === "unselect" : selected.has(item.id);
                 return (
                   <figure className={styles.photo} key={item.id}>
                     <div className={styles.photoFrame} onContextMenu={event => event.preventDefault()} onCopy={event => event.preventDefault()}>
-                      <button aria-label={`View larger proof of ${label}`} className={styles.photoOpen} disabled={failed} onClick={() => openPreview(item.id)} type="button">
+                      <button aria-label={label} aria-pressed={isSelected} aria-describedby={trainingTap ? guideInstructionId : undefined}
+                        className={styles.photoSelect} disabled={failed || submitting || Boolean(guideStep && !trainingTap)}
+                        onClick={() => toggle(item.id)} ref={trainingTap ? tutorialTile : undefined} type="button">
                         {failed ? <span className={styles.imageFailure}><ImageOff size={24} aria-hidden="true" />Preview unavailable</span> : (
                           // Private thumbnails are small, burned-in proofs; originals never enter the grid.
                           // eslint-disable-next-line @next/next/no-img-element
                           <img alt={item.altText || label} decoding="async" draggable={false} loading={index < 8 ? "eager" : "lazy"} onError={() => setFailedImages(ids => ids.includes(item.id) ? ids : [...ids, item.id])} referrerPolicy="no-referrer" src={proofUrl(item.id, true)} />
                         )}
+                        {isSelected && <span className={styles.selectionMark} aria-hidden="true"><Check size={17} strokeWidth={3} /></span>}
                       </button>
-                      {selectionControl(item, index)}
+                      {!failed && <button aria-label={`View larger proof of ${label}`} aria-haspopup="dialog" className={styles.photoOpen}
+                        aria-describedby={trainingPreview ? guideInstructionId : undefined} disabled={Boolean(guideStep && !trainingPreview)}
+                        onClick={() => openPreview(item.id)} ref={trainingPreview ? tutorialExpand : undefined} type="button">
+                        <Maximize size={15} strokeWidth={1.65} aria-hidden="true" />
+                      </button>}
                     </div>
                   </figure>
                 );
@@ -456,9 +519,9 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
         </section>
 
         <aside aria-label="Selection summary" className={styles.summary}>
-          {jazzrProof ? <div className={styles.selectionProgress} data-ready={readyToConfirm}>
+          {jazzrProof ? <div className={styles.selectionProgress} data-ready={readyToConfirm} ref={tutorialCount}>
             <span className={styles.selectionFill} style={{ transform: `scaleX(${shownProgress})` }} aria-hidden="true" />
-            {readyToConfirm ? <Button disabled={submitting} type="button" onClick={() => {
+            {readyToConfirm ? <Button disabled={submitting || Boolean(guideStep)} type="button" onClick={() => {
               setReviewedTermsVersion(view.termsVersion);
               setConfirmOpen(true);
             }}>Continue</Button>
@@ -473,6 +536,13 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
         </aside>
       </div>
       </div>
+
+      {canShowTutorial && <ProofTutorialIntro step={introStep} headerBrand={headerBrand}
+        photos={introStep ? view.items.slice(0, 8).filter(item => !failedImages.includes(item.id)).map(item => proofUrl(item.id)) : []}
+        includedCount={includedCount} extraPrice={view.items.length > includedCount ? money(extraPrice, currency) : null}
+        canOrderPrints={Boolean(printShopHref)} onAdvance={introStep === "welcome" ? () => setTutorial("package") : startGuide} />}
+      {currentHint && currentHint !== "close" && <ProofTutorialHint key={currentHint} step={currentHint} target={guideTarget} readyToConfirm={readyToConfirm}
+        onSkip={finishTutorial} onNext={currentHint === "count" ? () => setTutorial("help") : finishTutorial} />}
 
       <Modal className={styles.confirmDialog} onClose={closeConfirm} open={confirmOpen} title={jazzrProof ? "Confirm Selections?" : "Finalize Selections?"}>
         <div className={styles.confirmBody}>
@@ -490,18 +560,32 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
 
       <Dialog aria-label="Photo proof" className={`${styles.viewer}${jazzrProof ? ` ${styles.jazzrViewer}` : ""}`} fullScreen onClose={closePreview} open={Boolean(preview)}>
         {preview ? <>
-          <header className={styles.viewerHeader} onClick={event => { if (event.target === event.currentTarget) closePreview(); }}><button aria-label="Close photo proof" className={styles.viewerControl} onClick={closePreview} type="button"><X size={24} /></button><span>{previewIndex + 1} / {view.items.length}</span></header>
+          <header className={styles.viewerHeader} onClick={event => { if (event.target === event.currentTarget) closePreview(); }}>
+            <span>{previewIndex + 1} / {view.items.length}</span>
+            <button aria-label="Close photo proof" aria-describedby={guideStep === "close" ? guideInstructionId : undefined}
+              className={styles.viewerControl} onClick={closePreview} ref={tutorialClose} type="button"><X size={24} /></button>
+          </header>
           <div className={styles.viewerImage} onClick={event => { const moved = swiped.current; swiped.current = false; if (event.target === event.currentTarget && !moved) closePreview(); }} onContextMenu={event => event.preventDefault()} onCopy={event => event.preventDefault()} onTouchStart={event => { swiped.current = false; const point = event.touches[0]; swipeStart.current = { x: point.clientX, y: point.clientY }; }} onTouchEnd={event => { const start = swipeStart.current; swipeStart.current = null; const end = event.changedTouches[0]; swiped.current = Boolean(start && (Math.abs(end.clientX - start.x) > 10 || Math.abs(end.clientY - start.y) > 10)); if (start && Math.abs(end.clientX - start.x) > 50 && Math.abs(end.clientX - start.x) > Math.abs(end.clientY - start.y)) navigatePreview(end.clientX < start.x ? 1 : -1); }}>
-            <div className={`${styles.viewerPhoto} ${selected.has(preview.id) ? styles.selected : ""}`}>
+            <button
+              aria-label={selected.has(preview.id) ? "Remove this photo from selection" : "Select this photo"}
+              className={`${styles.viewerPhoto} ${selected.has(preview.id) ? styles.selected : ""}`}
+              disabled={submitting || failedImages.includes(preview.id) || guideStep === "close"}
+              onClick={event => { if (!swiped.current || event.detail === 0) toggle(preview.id); }}
+              tabIndex={-1}
+              type="button"
+            >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img alt={preview.altText || (jazzrProof ? `Photo ${previewIndex + 1}` : photoLabel(preview, previewIndex))} draggable={false} referrerPolicy="no-referrer" src={proofUrl(preview.id)} />
-            </div>
+            </button>
           </div>
           <nav aria-label="Photo navigation" className={styles.viewerNavigation} onClick={event => { if (event.target === event.currentTarget) closePreview(); }}>
-          <button aria-label="Previous photo" className={styles.viewerControl} disabled={view.items.length < 2} onClick={() => navigatePreview(-1)} type="button"><ChevronLeft size={28} /></button>
-          {selectionControl(preview, previewIndex)}
-          <button aria-label="Next photo" className={styles.viewerControl} disabled={view.items.length < 2} onClick={() => navigatePreview(1)} type="button"><ChevronRight size={28} /></button>
+          <button aria-label="Previous photo" className={styles.viewerControl} disabled={view.items.length < 2 || guideStep === "close"} onClick={() => navigatePreview(-1)} type="button"><ChevronLeft size={28} /></button>
+          <button className={styles.previewSelect} disabled={submitting || failedImages.includes(preview.id) || guideStep === "close"} onClick={() => toggle(preview.id)} type="button">
+            {selected.has(preview.id) ? "Remove selection" : "Select photo"}
+          </button>
+          <button aria-label="Next photo" className={styles.viewerControl} disabled={view.items.length < 2 || guideStep === "close"} onClick={() => navigatePreview(1)} type="button"><ChevronRight size={28} /></button>
           </nav>
+          {currentHint === "close" && <ProofTutorialHint step={currentHint} target={tutorialClose} onSkip={finishTutorial} onNext={finishTutorial} />}
         </> : null}
       </Dialog>
       <Modal className={styles.confirmDialog} onClose={() => setPendingExtraId(null)} open={pendingExtraId !== null} title="Package limit reached">
