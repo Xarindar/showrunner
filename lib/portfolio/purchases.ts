@@ -26,7 +26,7 @@ export type ProofSelectionView = {
   purchase: null | { id: string; status: string; downloadExpiresAt: string; downloadExpiresLabel: string; selectedItemIds: string[]; includedCount: number; extraCount: number; extraImagePriceCents: number; totalCents: number; currency: string; checkoutUrl: string | null; canRetryCheckout: boolean; bundle: null | { state: string; sizeBytes: number | null } };
 };
 
-const purchaseInclude = { selections: { include: { mediaAsset: true, item: true } }, order: { include: { payments: { orderBy: [{ createdAt: "desc" }, { id: "desc" }] } } } } satisfies Prisma.PortfolioSelectionPurchaseInclude;
+const purchaseInclude = { selections: { include: { mediaAsset: true, item: true } }, order: { include: { items: { select: { product: { select: { slug: true } } } }, payments: { orderBy: [{ createdAt: "desc" }, { id: "desc" }] } } } } satisfies Prisma.PortfolioSelectionPurchaseInclude;
 
 type Tx = Prisma.TransactionClient;
 async function activeAccess(db: Tx, token: string, siteId: string) {
@@ -243,7 +243,27 @@ export async function authorizeGalleryOriginal(input: { siteId: string; galleryI
   return Boolean(bundle?.assets.some(s => s.itemId === input.itemId && (!input.mediaAssetId || s.asset.id === input.mediaAssetId)));
 }
 
-export async function finalizeProofSelection(input: { token: string; itemIds: string[]; expectedTermsVersion: string }): Promise<{ purchaseId: string; checkoutUrl: string | null; status: string }> {
+// Shopping is permitted before settlement only for a fresh, immutable USD selection.
+// Original downloads and lab originals still require getReleasedProofBundle.
+export async function galleryShoppingSelection(siteId: string, galleryId: string, accessId: string) {
+  const link = await prisma.portfolioGalleryAccess.findFirst({ where: { id: accessId, siteId, galleryId, status: "ACTIVE" }, select: { accessToken: true } });
+  const access = link && await activeAccess(prisma, link.accessToken, siteId);
+  const p = access?.gallery.purchase;
+  if (!access || access.id !== accessId || !validAccess(access) || !validPackage(access.gallery) || !access.gallery.downloadEnabled ||
+      !p || p.siteId !== siteId || p.clientId !== access.clientId || !await hasFundedSelection(prisma, access.gallery)) return null;
+  const status = releaseStatus(p);
+  const assets = releasedAssets(p, galleryId, siteId);
+  if (!assets) return null;
+  const pending = status === "PENDING" && p.currency === "USD" && p.extraCount > 0 && p.totalCents === p.extraCount * p.extraPriceCents &&
+    !p.checkoutStartedAt && p.order?.status === "PENDING" && !p.order.checkoutUrl && !p.order.printLabName && p.order.items.length === 1 &&
+    p.order.payments.length === 1 && p.order.payments.every(payment => payment.status === "PENDING" && !payment.externalCheckoutSession &&
+      !payment.externalPaymentId && JSON.stringify(payment.rawSummary) === "{}" && payment.amountCents === p.totalCents && payment.currency === p.currency);
+  if (status !== "RELEASED" && !pending) return null;
+  return { accessToken: access.accessToken, assets, purchaseId: p.id, galleryId, accessId,
+    downloads: pending ? { slug: p.order!.items[0].product.slug, count: p.extraCount, unitCents: p.extraPriceCents, cents: p.totalCents } : null };
+}
+
+export async function finalizeProofSelection(input: { shopFirst?: boolean; token: string; itemIds: string[]; expectedTermsVersion: string }): Promise<{ purchaseId: string; checkoutUrl: string | null; status: string; shop?: boolean }> {
   if (!input.token || input.token.length > 256 || !Array.isArray(input.itemIds) || input.itemIds.length < 1 || input.itemIds.length > 2000 || input.itemIds.some(id => typeof id !== "string" || !id || id.length > 128) || new Set(input.itemIds).size !== input.itemIds.length) throw new ProofSelectionError("Choose a valid set of photos.");
   const settings = await getSiteSettings();
   if (!settings.enabledModuleIds.includes("portfolio")) throw new ProofSelectionError("Gallery unavailable.", 404);
@@ -297,6 +317,12 @@ export async function finalizeProofSelection(input: { token: string; itemIds: st
     return created;
   }, { timeout: 15000 });
   const status = releaseStatus(purchase);
+  if (input.shopFirst && (status === "RELEASED" || status === "PENDING")) {
+    const access = await prisma.portfolioGalleryAccess.findFirst({ where: { siteId: settings.siteId, accessToken: input.token }, select: { id: true } });
+    if (access && await galleryShoppingSelection(settings.siteId, purchase.galleryId, access.id)) {
+      return { purchaseId: purchase.id, checkoutUrl: null, status, shop: true };
+    }
+  }
   if (status === "RELEASED") {
     const released = await getReleasedProofBundle(input.token, settings.siteId);
     return { purchaseId: purchase.id, checkoutUrl: null, status: released ? "RELEASED" : "BLOCKED" };

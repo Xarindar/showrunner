@@ -4,7 +4,7 @@ import test from "node:test";
 
 const require = createRequire(import.meta.url);
 
-test("a gallery grant uses only released choices and preview tokens cannot fetch originals", async () => {
+test("a gallery grant uses only confirmed choices and preview tokens cannot fetch originals", async () => {
   const scope = { siteId: "studio", galleryId: "gallery", accessId: "access" };
   const asset = { id: "private-asset" };
   const photo = { ...scope, itemId: "picked-photo", assetId: asset.id };
@@ -13,15 +13,16 @@ test("a gallery grant uses only released choices and preview tokens cannot fetch
   const originalLoad = Module._load;
   const previous = process.env.WHCC_CREDENTIAL_ENCRYPTION_KEY;
   let released = true;
+  let shopping = false;
   let assetLookups = 0;
   const substitutes = {
     "server-only": {},
     "@/lib/prisma": { prisma: { printPricing: { findUnique: async () => ({ offers: [offer] }) } } },
     "@/lib/site": { getSiteSettings: async () => ({ siteId: scope.siteId, enabledModuleIds: ["portfolio"] }) },
     "@/lib/portfolio/purchases": {
-      getReleasedGalleryPrints: async (siteId, galleryId, accessId) =>
-        released && siteId === scope.siteId && galleryId === scope.galleryId && accessId === scope.accessId
-          ? { assets: [{ itemId: photo.itemId, asset }] } : null,
+      galleryShoppingSelection: async (siteId, galleryId, accessId) =>
+        (released || shopping) && siteId === scope.siteId && galleryId === scope.galleryId && accessId === scope.accessId
+          ? { downloads: shopping ? { count: 1, cents: 1500 } : null, assets: [{ itemId: photo.itemId, asset }] } : null,
       getReleasedGalleryPrintLink: async (siteId, galleryId, accessId) =>
         released && siteId === scope.siteId && galleryId === scope.galleryId && accessId === scope.accessId
           ? { accessToken: "private-gallery-token" } : null,
@@ -55,6 +56,12 @@ test("a gallery grant uses only released choices and preview tokens cannot fetch
     assert.equal(back.headers.get("location"), "/proofs/private-gallery-token");
     assert.equal(back.headers.get("referrer-policy"), "no-referrer");
     released = false;
+    shopping = true;
+    assert.equal((await shop.galleryPrintCollection(scope.siteId, grant)).downloads.cents, 1500);
+    assert.equal((await shop.readGalleryPrintImage(photo, preview, true)).proofOnly, true);
+    const lab = new URL(await shop.galleryPrintImagePath(photo, false), "https://local.example").searchParams.get("token");
+    assert.equal(await shop.readGalleryPrintImage(photo, lab, false), null);
+    shopping = false;
     assert.equal(await shop.galleryPrintCollection(scope.siteId, grant), null);
     assert.equal(await shop.readGalleryPrintImage(photo, preview, true), null);
     assert.equal((await goBack(grant)).status, 404);

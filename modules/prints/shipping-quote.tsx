@@ -154,7 +154,7 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, chil
           <img alt="Preview of your configured print" src={q.previewUrl} referrerPolicy="no-referrer" />
           <figcaption>Print preview</figcaption>
         </figure>}
-        <dl className={styles.totals}>{[["Print", q.subtotal], ["Shipping", q.shipping], ["Tax", q.tax], ["Total", q.subtotal + q.shipping + q.tax]].map(([label, cents]) => <div key={label}><dt>{label}</dt><dd>{format.format(Number(cents) / 100)}</dd></div>)}</dl>
+        <dl className={styles.totals}>{[["Prints", q.subtotal - q.downloadCents], ...(q.downloadCents ? [["Extra downloads", q.downloadCents]] : []), ["Shipping", q.shipping], ["Tax", q.tax], ["Total", q.subtotal + q.shipping + q.tax]].map(([label, cents]) => <div key={label}><dt>{label}</dt><dd>{format.format(Number(cents) / 100)}</dd></div>)}</dl>
         <Button type="button" variant="secondary" onClick={() => setEditing(true)}>Change shipping address</Button>
       </> : null}
       <div className={styles.checkoutFooter}>

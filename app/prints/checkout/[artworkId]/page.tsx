@@ -37,6 +37,7 @@ export default async function PrintCheckout({ params, searchParams }: { params: 
         {cartUrl && <a href={cartUrl.href}>Back to cart</a>}
       </div>
       <ShippingQuote artworkId={artworkId} optionId={option} printCount={selections?.length ?? 1} countries={shippingCountries}>
+        {selections?.[0].downloads && <p>{selections[0].downloads.count} extra downloads · ${(selections[0].downloads.cents / 100).toFixed(2)}</p>}
         {selections && selections.length > 1 ? <ul>{selections.map(({ art, session, offer, clientPhoto }) => <li key={session.id}>{clientPhoto ? offer.name : `${art.title} · ${offer.name}`}</li>)}</ul>
           : <p>{!selections?.[0].clientPhoto && <>{first.art.title} · </>}
             {direct ? `${direct.offer.size} · ${direct.offer.name} · ${printFinishLabel(direct.offer.finish)}` : first.offer.name}</p>}
