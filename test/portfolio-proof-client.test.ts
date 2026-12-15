@@ -160,14 +160,11 @@ function clientMarkup(view: ProofSelectionView, brand?: { name: string; logoUrl:
   return renderToStaticMarkup(createElement(loaded.ProofClient as ComponentType<{ initialView: ProofSelectionView; token: string; brand?: typeof brand }>, { initialView: view, token: "private-test-token", brand }));
 }
 
-test("Jazzr proofs show the photo-selection steps and omit photo names", () => {
+test("Jazzr first paint shows only the loading wordmark before the tutorial decision", () => {
   const html = clientMarkup(initialView, { name: "Jazzr Photography", logoUrl: "", theme: "jazzr" });
   assert.match(html, /<span>Jazzr<\/span>/);
-  assert.match(html, /aria-label="Selection progress"/);
-  assert.match(html, /aria-current="step">Photos/);
-  assert.match(html, /role="progressbar".*Choose 2 more photos/);
-  assert.match(html, /aria-label="Photo 1" aria-pressed="false"/);
-  assert.match(html, /aria-label="View larger proof of Photo 1" aria-haspopup="dialog"/);
+  assert.match(html, /role="status" aria-label="Loading gallery"/);
+  assert.doesNotMatch(html, /<figure|<img|<h1|Get started|Selection progress|variant=THUMBNAIL/);
   assert.doesNotMatch(html, /Jazzr Photography|Show photos|Portrait one|Portrait two|variant=DOWNLOAD/);
 });
 

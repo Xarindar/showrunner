@@ -16,7 +16,11 @@ mkdirSync(captures, { recursive: true });
 await build({ stdin: { contents: `import React from 'react'; import {createRoot} from 'react-dom/client'; import {ProofClient} from './modules/portfolio/proof-client'; import {ProofPaymentReturn} from './modules/portfolio/proof-payment-return'; import './app/globals.css'; import './components/public/theme.css'; import {themeToCssVars} from './lib/theme/tokens'; const view=window.__proofView; createRoot(document.getElementById('root')).render(<div className="public-theme" style={themeToCssVars({})}>{location.pathname.endsWith('/payment-return') ? <ProofPaymentReturn/> : <ProofClient initialView={view} token="synthetic-private-token" printShopHref="/api/portfolio/proofs/synthetic-private-token/print-shop" brand={{name:"Jazzr Photography",logoUrl:"",theme:"jazzr"}}/>}</div>);`, resolveDir: root, loader: 'tsx' }, bundle: true, loader: { '.webp': 'dataurl' }, external: ['/print-shop/*'], outfile: `${output}.js`, define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}' }, logLevel: 'silent' });
 const js=readFileSync(`${output}.js`,'utf8');
 const jazzrFonts = readFileSync(resolve(root,'public/proof-delivery/jazzr-fonts.css'),'utf8').replace(/^@import[^\r\n]*$/gm,'');
-const css=readFileSync(`${output}.css`,'utf8').replace(/@import[^;]+;/g,'') + '\n' + jazzrFonts;
+// Run Next's production minifier. Its column shorthand optimization can
+// produce different layouts from the unminified development stylesheet.
+const postcss=require('postcss');
+const css=(await postcss([require('next/dist/compiled/cssnano-simple')({colormin:false},postcss)])
+  .process(readFileSync(`${output}.css`,'utf8').replace(/@import[^;]+;/g,''),{from:undefined})).css + '\n' + jazzrFonts;
 let purchase=null, revoked=false, postCount=0, currentPrice=2500, currentTerms='a'.repeat(64);
 const makeItems = count => Array.from({length:count},(_,i)=>({id:`photo-${i+1}`,title:`Proof ${String(i+1).padStart(2,'0')}`,altText:`Synthetic proof ${i+1}`}));
 const items=makeItems(6);
@@ -30,6 +34,10 @@ await context.addInitScript(() => {
   Object.defineProperty(navigator, 'share', { configurable: true, value: async payload => { window.sharedProof = payload; } });
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.copiedProof = text; } } });
 });
+let releaseCovers;
+const coverGate=new Promise(resolve=>{ releaseCovers=resolve; });
+let blockIntro=true;
+let failIntro=false;
 const page=await context.newPage(); const errors=[]; page.on('pageerror',e=>errors.push(e.message));
 await context.route('**/*',async route=>{const req=route.request();const url=new URL(req.url());
 if(url.hostname==='pay.example') return route.fulfill({contentType:'text/html',body:'<h1>Synthetic payment provider</h1>'});
@@ -43,13 +51,27 @@ if(url.pathname.endsWith('/bundle') && req.method()==='POST') {
 }
 if(req.method()==='POST'){postCount++; assert.equal(req.headers()['x-proof-request'],'1'); const {itemIds}=req.postDataJSON(); const extras=Math.max(0,itemIds.length-2); purchase={id:'synthetic-purchase',downloadExpiresAt:new Date(Date.now()+14*86400000).toISOString(),downloadExpiresLabel:"November 28, 2026 at 1:00 PM CST",status:extras?'PENDING':'RELEASED',canRetryCheckout:extras>0,selectedItemIds:itemIds,includedCount:2,extraCount:extras,extraImagePriceCents:2500,totalCents:extras*2500,currency:'USD',checkoutUrl:extras?'https://pay.example/checkout':null,bundle:null}; await new Promise(r=>setTimeout(r,200));return route.fulfill({contentType:'application/json',body:JSON.stringify({purchaseId:purchase.id,status:purchase.status,checkoutUrl:purchase.checkoutUrl})}); }
 return route.fulfill({contentType:'application/json',body:JSON.stringify(view())}); }
-if(url.pathname.startsWith('/api/portfolio/galleries/')){const id=url.pathname.split('/').at(-1);const [w,h]=id==='photo-1'?[1200,600]:id==='photo-2'?[600,900]:id==='photo-3'?[1600,500]:[640,800];return route.fulfill({contentType:'image/svg+xml',body:`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="640" height="800" fill="#d4d9d1"/><text x="320" y="370" fill="#3e4b40" font-family="Arial" font-size="28" text-anchor="middle">Synthetic ${id}</text><text x="320" y="425" fill="#3e4b40" font-family="Arial" font-size="18" text-anchor="middle">${url.searchParams.get("variant")==="INTRO"?"":"WATERMARKED PROOF"}</text></svg>`});}
+if(url.pathname.startsWith('/api/portfolio/galleries/')){
+if(url.searchParams.get('variant')==='INTRO'){
+  if(blockIntro) await coverGate;
+  if(failIntro) return route.fulfill({status:404});
+}
+const id=url.pathname.split('/').at(-1);const [w,h]=id==='photo-1'?[1200,600]:id==='photo-2'?[600,900]:id==='photo-3'?[1600,500]:[640,800];return route.fulfill({contentType:'image/svg+xml',body:`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="640" height="800" fill="#d4d9d1"/><text x="320" y="370" fill="#3e4b40" font-family="Arial" font-size="28" text-anchor="middle">Synthetic ${id}</text><text x="320" y="425" fill="#3e4b40" font-family="Arial" font-size="18" text-anchor="middle">${url.searchParams.get("variant")==="INTRO"?"":"WATERMARKED PROOF"}</text></svg>`});}
 if(url.hostname==='proof-fixture.example')return route.fulfill({contentType:'text/html',body:html()});
 return route.abort();});
 try {
 availableItems=makeItems(240);
 await page.setViewportSize({width:412,height:844});
-await page.goto('https://proof-fixture.example/proofs/synthetic-private-token');
+await page.goto('https://proof-fixture.example/proofs/synthetic-private-token',{waitUntil:'domcontentloaded'});
+const loading=page.getByRole('dialog',{name:'Loading gallery',exact:true});
+await loading.waitFor();
+assert.equal(await loading.getByText('Jazzr',{exact:true}).isVisible(),true);
+assert.equal(await loading.locator('h1,button').count(),0,'Hold the copy and controls until the covers are decoded');
+assert.equal(await page.locator('figure img').count(),0,'Cover requests take priority over a large gallery');
+assert.equal(await loading.locator('img').first().isVisible(),false,'No partially painted strips');
+await page.screenshot({path:`${captures}/intro-loading.png`});
+blockIntro=false;
+releaseCovers();
 const welcome=page.getByRole('dialog',{name:'Welcome to your gallery',exact:true});
 const packageScreen=page.getByRole('dialog',{name:/2 photos included/});
 const getStarted=welcome.getByRole('button',{name:'Get started',exact:true});
@@ -61,6 +83,7 @@ const expand = number => page.getByRole('button',{name:`View larger proof of Pho
 const instruction = text => page.getByRole('status').filter({hasText:text});
 await welcome.waitFor();
 assert.equal(await skip.count(),0,'The welcome cannot be skipped');
+assert(await welcome.locator('img').evaluateAll(images=>images.length>0 && images.every(img=>img.complete && img.naturalWidth>0)));
 await page.keyboard.press('Escape');
 assert.equal(await welcome.isVisible(),true,'Escape cannot dismiss the welcome');
 const covers=welcome.locator('img');
@@ -135,6 +158,10 @@ await page.getByRole('region',{name:'Photo proofs'}).waitFor();
 assert.equal(await welcome.isVisible(),false,'Dismissing the welcome prevents it from reopening on reload');
 assert.equal(await page.getByText('Tap a photo to select it.',{exact:true}).count(),0,'The static tip is removed');
 assert.equal(await page.getByRole('button',{name:/^(All photos|Selected) \d+$/}).count(),0,'Jazzr shows the gallery without filters');
+assert.equal(await page.getByRole('navigation',{name:'Selection progress'}).locator('[aria-current="step"]').innerText(),'Photos');
+assert.equal(await page.getByRole('progressbar',{name:'Download selection'}).innerText(),'Choose 2 more photos');
+assert.equal(await photo(1).getAttribute('aria-pressed'),'false');
+assert.equal(await expand(1).getAttribute('aria-haspopup'),'dialog');
 assert.equal(await page.locator('figure').count(),240,'The complete client gallery is available on a phone');
 const largeGalleryColumns = await page.locator('figure').evaluateAll(figures=>new Set(figures.map(figure=>figure.getBoundingClientRect().left)).size);
 assert.equal(largeGalleryColumns,2);
@@ -163,6 +190,15 @@ await instruction('Tap this photo to select it.').waitFor();
 assert.equal(await page.locator('[data-tap-gesture]').evaluate(el=>el.getAnimations({subtree:true}).length),0,'The tap illustration is static with reduced motion');
 await skip.tap();
 await page.emulateMedia({reducedMotion:'no-preference'});
+failIntro=true;
+galleryId='unavailable-carousel';
+await page.goto('https://proof-fixture.example/proofs/synthetic-private-token');
+await welcome.waitFor();
+assert.equal(await covers.count(),0,'Broken cover images leave the branded green fallback');
+await getStarted.tap();
+await startSelecting.tap();
+await skip.tap();
+failIntro=false;
 availableItems=items;
 galleryId='second-synthetic-gallery';
 await page.setViewportSize({width:1440,height:1000});
@@ -195,7 +231,7 @@ await page.waitForFunction(()=>Array.from(document.querySelectorAll('figure img'
 for(const dimensions of await page.locator('figure img').evaluateAll(images=>images.slice(0,3).map(img=>({width:img.getBoundingClientRect().width,height:img.getBoundingClientRect().height,naturalWidth:img.naturalWidth,naturalHeight:img.naturalHeight})))) assert(Math.abs(dimensions.width/dimensions.height-dimensions.naturalWidth/dimensions.naturalHeight)<.01,'Portrait, landscape and panoramic proofs retain their source aspect ratios');
 await page.screenshot({path:`${captures}/desktop.png`,fullPage:true});
 assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-for (const [width, columns] of [[412,2],[320,2],[300,2],[299,1]]) {
+for (const [width, columns] of [[761,3],[760,2],[575,2],[448,2],[412,2],[390,2],[360,2],[320,2],[300,2],[299,1]]) {
   await page.setViewportSize({width,height:844});
   const leftEdges = await page.locator('figure').evaluateAll(figures=>figures.map(figure=>figure.getBoundingClientRect().left));
   assert.equal(new Set(leftEdges).size,columns,`Photo columns at ${width}px`);
@@ -427,5 +463,5 @@ await page.screenshot({path:resolve(captures,'zip-ready-mobile.png')});
 assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);
 revoked=true;await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));await page.getByRole('heading',{name:'This proof link is unavailable',exact:true}).waitFor();assert.equal(await page.getByRole('link',{name:/Download/}).count(),0);
 assert.deepEqual(errors,[]);
-console.log(JSON.stringify({passed:['mandatory intro screens','interactive walkthrough, skip and replay','reduced motion','240-photo mobile gallery','mobile column breakpoints and overflow','tap and keyboard photo selection','selected photo outline and checkmark','preview navigation and right-aligned close','unavailable draft selections reconciled','remaining-photo countdown','one-time extra-photo consent','sticky logo header','confirmation and cancel preservation','duplicate-submit prevention','safe payment return','query does not unlock downloads','verified release and reload','revoked-link fail-close'],screenshots:captures}));
+console.log(JSON.stringify({passed:['branded loading and missing-cover fallback','minified production CSS','mandatory intro screens','interactive walkthrough, skip and replay','reduced motion','240-photo mobile gallery','mobile column breakpoints and overflow','tap and keyboard photo selection','selected photo outline and checkmark','preview navigation and right-aligned close','unavailable draft selections reconciled','remaining-photo countdown','one-time extra-photo consent','sticky logo header','confirmation and cancel preservation','duplicate-submit prevention','safe payment return','query does not unlock downloads','verified release and reload','revoked-link fail-close'],screenshots:captures}));
 } finally {await browser.close();}
