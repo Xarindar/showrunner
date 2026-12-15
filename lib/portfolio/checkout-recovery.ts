@@ -60,10 +60,11 @@ async function lockedPurchase(tx: Tx, input: { purchaseId: string; siteId: strin
 }
 
 /** Called only after the private-gallery access and immutable selection were validated. */
-export async function recoverGalleryCheckout(input: { purchaseId: string; siteId: string }): Promise<Result> {
+export async function recoverGalleryCheckout(input: { downloadsOnly?: boolean; purchaseId: string; siteId: string }): Promise<Result> {
   const lease = new Date();
   const claim = await prisma.$transaction(async tx => {
     const purchase = await lockedPurchase(tx, input);
+    if (input.downloadsOnly && purchase.order?.printLabName) throw new GalleryCheckoutRecoveryError("Reopen your gallery to resume payment.");
     const settled = settledResult(purchase);
     if (settled) return { response: settled };
     if (purchase.checkoutStartedAt && lease.getTime() - purchase.checkoutStartedAt.getTime() < LEASE_MS) return { response: result(purchase, "PENDING") };

@@ -22,11 +22,12 @@ export async function POST(request: NextRequest) {
       try { choices = selectionsSchema.parse(JSON.parse(raw)); }
       catch { throw new EmbedRequestError("Invalid print selection.", 400); }
     }
+    const quick = params.get("preset") === "1" && design === null;
     const url = design !== null
       ? await reopenPrintEditor(context.siteId, design, context.origin)
-      : await openPrintEditor(context.siteId, artwork, params.get("offer") || "", context.origin, params.get("returnPath") || "", choices, request.headers.get(galleryPrintHeader) ?? undefined);
+      : await openPrintEditor(context.siteId, artwork, params.get("offer") || "", context.origin, params.get("returnPath") || "", choices, request.headers.get(galleryPrintHeader) ?? undefined, quick);
     if (!url) throw new EmbedRequestError("This print cannot be opened in the editor.", 404);
-    const response = embedJson({ url }, context);
+    const response = embedJson(quick ? { design: url } : { url }, context);
     response.headers.set("Cache-Control", "no-store");
     return response;
   } catch (error) { return embedError(error, { origin: context?.origin ?? null }); }

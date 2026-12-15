@@ -154,7 +154,7 @@ type PayPalRefundResponse = Pick<PayPalCapture, "amount" | "id" | "status" | "cu
 const payPalEventStaleProcessingMs = 5 * 60 * 1000;
 
 function publicOrderUrl(orderNumber: string, status: "success" | "cancel", galleryPurchase = false) {
-  if (galleryPurchase) return `${publicAppBaseUrl()}/proofs/payment-return?checkout=${status}`;
+  if (galleryPurchase || orderNumber.startsWith("PR-GALLERY-")) return `${publicAppBaseUrl()}/proofs/payment-return?checkout=${status}`;
   const params = new URLSearchParams({
     checkout: status,
     order: orderNumber

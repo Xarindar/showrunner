@@ -1,4 +1,5 @@
 import "server-only";
+import { recoverGalleryCheckout } from "@/lib/portfolio/checkout-recovery";
 import { prisma } from "@/lib/prisma";
 import { getSiteSettings } from "@/lib/site";
 import { resolvePaymentProviderForSite } from "@/lib/payments/registry";
@@ -9,7 +10,7 @@ import { assignedOffer, configureProduct, selectionsSchema } from "./configure";
 import { labImageUrl, localPrintImageUrl } from "./source";
 import { configuredPrintPrice } from "./pricing";
 import { printFinishLabel } from "@/clients/print-preview/catalog";
-import { editorFingerprint, finishedPrintCart, parsePrintCart, readEditedItem } from "./editor";
+import { editorFingerprint, finishedPrintCart, orderedPrints, parsePrintCart, readEditedItem } from "./editor";
 import { Prisma, type PrintCheckout } from "@prisma/client";
 
 
@@ -108,9 +109,11 @@ export async function quoteArtwork(artworkId: string, optionId: string, address:
       : [art.title, offer.name, offer.size, printFinishLabel(offer.finish)].join(" · ");
     return { offerId: offer.id, name, cents };
   });
-  const subtotalCents = lines.reduce((total, line) => total + line.cents, 0);
+  const downloads = edited?.[0].downloads;
+  const printCents = lines.reduce((total, line) => total + line.cents, 0);
+  const subtotalCents = printCents + (downloads?.cents ?? 0);
   const shippingCents = money(calculated.totalPrice.subtotals.shipping);
-  const taxCents = settings.commerceTaxEnabled ? Math.round((subtotalCents + (settings.commerceTaxAppliesToShipping ? shippingCents : 0)) * settings.commerceTaxRateBps / 10000) : 0;
+  const taxCents = settings.commerceTaxEnabled ? Math.round((printCents + (settings.commerceTaxAppliesToShipping ? shippingCents : 0)) * settings.commerceTaxRateBps / 10000) : 0;
   const data = {
     siteId, artworkId, offerId: optionId, accountId: calculated.accountId,
     environment,
@@ -124,7 +127,7 @@ export async function quoteArtwork(artworkId: string, optionId: string, address:
     return tx.printCheckout.create({ data });
   }) : await prisma.printCheckout.create({ data });
   const preview = items[0].previewUrl || items[0].previews?.[0]?.scale_1024;
-  return { ...quote, previewUrl: typeof preview === "string" && preview.startsWith("https://") && items.length === 1 ? preview : undefined };
+  return { ...quote, downloadCents: downloads?.cents ?? 0, previewUrl: typeof preview === "string" && preview.startsWith("https://") && items.length === 1 ? preview : undefined };
 }
 
 async function verifyEditedQuote(quote: PrintCheckout) {
@@ -153,6 +156,9 @@ export async function payPrintQuote(id: string) {
   if (designs ? !edited : !await resolvePrintOffer(siteId, quote.artworkId, quote.offerId)) throw new Error("Offer unavailable.");
   const lines = quote.editorLines ? z.array(editorLine).min(1).parse(quote.editorLines)
     : [{ offerId: edited?.[0].offer.id || quote.offerId.split(".")[0], name: quote.itemName, cents: quote.subtotalCents }];
+  const gallery = edited?.[0];
+  const digitalCents = quote.subtotalCents - lines.reduce((sum, line) => sum + line.cents, 0);
+  if (digitalCents !== (gallery?.downloads?.cents ?? 0)) throw new Error("Your gallery changed. Refresh your cart.");
   await verifyEditedQuote(quote);
   const orderId = await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "PrintCheckout" WHERE id = ${id} FOR UPDATE`;
@@ -161,6 +167,9 @@ export async function payPrintQuote(id: string) {
     if (locked.orderId) return locked.orderId;
     if (edited) {
       await lockFinishedPrints(tx, siteId, edited);
+      if (edited[0].accessId && (await orderedPrints(tx, siteId, edited.map(({ session }) => session.id))).size) {
+        throw new Error("Payment has already started for this print.");
+      }
       if (edited.some(({ session }) => session.completedAt! > locked.createdAt)) {
         throw new Error("The print changed. Request a new quote.");
       }
@@ -174,15 +183,48 @@ export async function payPrintQuote(id: string) {
       productIds.set(line.offerId, product.id);
     }
     const totalCents = quote.subtotalCents + quote.shippingCents + quote.taxCents;
+    const printItems = lines.map(line => ({
+      productId: productIds.get(line.offerId)!, name: line.name, quantity: 1, unitPriceCents: line.cents, lineTotalCents: line.cents,
+    }));
+    if (digitalCents && gallery?.purchaseId) {
+      // Use the same lock order as gallery checkout recovery. Never mutate a hosted payment.
+      await tx.$queryRaw`SELECT id FROM "PortfolioSelectionPurchase" WHERE id = ${gallery.purchaseId} AND "siteId" = ${siteId} FOR UPDATE`;
+      const purchase = await tx.portfolioSelectionPurchase.findFirstOrThrow({ where: {
+        id: gallery.purchaseId, siteId, checkoutStartedAt: null, revokedAt: null, totalCents: digitalCents, currency: "USD",
+      } });
+      const existing = purchase.orderId;
+      if (!existing) throw new Error("Missing gallery order.");
+      await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${existing} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM "Payment" WHERE "orderId" = ${existing} FOR UPDATE`;
+      const pending = await tx.order.findFirstOrThrow({ where: { siteId, id: existing, status: "PENDING", clientId: purchase.clientId,
+        checkoutUrl: null, printLabName: "", totalCents: digitalCents, currency: "USD" }, include: { payments: true } });
+      const payment = pending.payments[0];
+      if (pending.payments.length !== 1 || payment.status !== "PENDING" || payment.externalCheckoutSession || payment.externalPaymentId ||
+          payment.provider !== provider || payment.amountCents !== digitalCents || JSON.stringify(payment.rawSummary) !== "{}" || payment.providerVerifiedAt ||
+          payment.refundedCents || payment.disputedAt || payment.confirmedRefundAt) throw new Error("Payment already started.");
+      await tx.payment.update({ where: { id: payment.id }, data: { amountCents: totalCents } });
+      await tx.order.update({ where: { id: existing }, data: {
+        subtotalCents: quote.subtotalCents, shippingCents: quote.shippingCents, taxCents: quote.taxCents, totalCents, printLabName: "WHCC",
+        items: { create: printItems },
+      } });
+      await tx.portfolioSelectionPurchase.update({ where: { id: purchase.id }, data: { totalCents } });
+      await tx.printCheckout.update({ where: { id }, data: { orderId: existing } });
+      return existing;
+    }
     const order = await tx.order.create({ data: {
-      siteId, orderNumber: "PR-" + id, customerName: quote.customerName, customerEmail: quote.email,
+      siteId, orderNumber: (gallery?.accessId ? "PR-GALLERY-" : "PR-") + id, customerName: quote.customerName, customerEmail: quote.email,
       subtotalCents: quote.subtotalCents, shippingCents: quote.shippingCents, taxCents: quote.taxCents, totalCents, printLabName: "WHCC",
       payments: { create: { provider, amountCents: totalCents, currency: "USD" } },
-      items: { create: lines.map(line => ({ productId: productIds.get(line.offerId)!, name: line.name, quantity: 1, unitPriceCents: line.cents, lineTotalCents: line.cents })) },
+      items: { create: printItems },
     } });
     await tx.printCheckout.update({ where: { id }, data: { orderId: order.id } });
     return order.id;
   });
+  if (digitalCents && gallery?.purchaseId) {
+    const { checkoutUrl } = await recoverGalleryCheckout({ siteId, purchaseId: gallery.purchaseId });
+    if (!checkoutUrl?.startsWith("https://")) throw new Error("Resume payment from your gallery.");
+    return checkoutUrl;
+  }
   const order = await prisma.order.findFirstOrThrow({ where: { id: orderId, siteId, status: "PENDING", payments: { some: { provider, status: "PENDING" } } } });
   const url = order.checkoutUrl || (await createPaymentCheckoutSessionForOrder({ orderId, siteId, provider, requireLive: true })).checkoutUrl;
   if (!url?.startsWith("https://")) throw new Error("Payment checkout unavailable.");

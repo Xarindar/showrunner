@@ -58,7 +58,7 @@ export async function POST(request: Request, { params }: ProofRouteProps) {
     }
     const parsed = proofSelectionSchema.safeParse(body);
     if (!parsed.success) return json({ error: "Choose at least one photo, without duplicate selections." }, 400);
-    return json(await finalizeProofSelection({ token, itemIds: parsed.data.itemIds, expectedTermsVersion: parsed.data.expectedTermsVersion }));
+    return json(await finalizeProofSelection({ token, ...(request.headers.get("X-Gallery-Shop") === "1" ? { shopFirst: true } : {}), itemIds: parsed.data.itemIds, expectedTermsVersion: parsed.data.expectedTermsVersion }));
   } catch (error) {
     return failure(error);
   }

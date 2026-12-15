@@ -422,7 +422,7 @@ export async function updateOrderStatus(input: {
     });
   }
 
-  if (input.providerConfirmed && input.status === OrderStatus.PAID && result.order.printLabName === "WHCC" && result.order.orderNumber.startsWith("PR-")) {
+  if (input.providerConfirmed && input.status === OrderStatus.PAID && result.order.printLabName === "WHCC" && (result.order.orderNumber.startsWith("PR-") || result.order.orderNumber.startsWith("PHOTO-"))) {
     const { fulfillPaidPrint } = await import("@/lib/prints/checkout");
     await fulfillPaidPrint(siteId, result.order.id);
   }

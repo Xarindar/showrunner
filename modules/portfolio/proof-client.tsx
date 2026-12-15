@@ -332,7 +332,7 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
       const response = await fetch(endpoint, {
         method: "POST",
         credentials: "same-origin",
-        headers: { "Content-Type": "application/json", "X-Proof-Request": "1" },
+        headers: { "Content-Type": "application/json", "X-Proof-Request": "1", ...(!purchase && printShopHref ? { "X-Gallery-Shop": "1" } : {}) },
         body: JSON.stringify({ itemIds: selectedIds, expectedTermsVersion: purchase ? view.termsVersion : reviewedTermsVersion }),
         signal: AbortSignal.timeout(45000)
       });
@@ -342,6 +342,11 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
         throw new Error(result.error || "We couldn’t finalize your selection. Please try again.");
       }
       setConfirmOpen(false);
+      if (!purchase && printShopHref && result.shop === true) {
+        try { sessionStorage.setItem("portfolio:proof-return", `/proofs/${encodeURIComponent(token)}`); } catch { /* Private links also work directly. */ }
+        window.location.assign(printShopHref + "?suggestions=1");
+        return;
+      }
       const latest = await refresh(true);
       const destination = checkoutDestination(result.checkoutUrl);
       if (destination && result.status === "PENDING" && latest?.purchase?.status === "PENDING") {
@@ -394,7 +399,9 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
     const ready = bundle?.state === "READY";
     const jazzrReady = ready && brand.theme === "jazzr";
     const released = purchase.status === "RELEASED";
-    const printShop = released && printShopHref ? <ButtonAnchor href={printShopHref} referrerPolicy="no-referrer" variant="secondary">
+    const printShop = released && printShopHref ? <ButtonAnchor onClick={() => {
+      try { sessionStorage.setItem("portfolio:proof-return", `/proofs/${encodeURIComponent(token)}`); } catch { /* Use the original link instead. */ }
+    }} href={printShopHref} referrerPolicy="no-referrer" variant="secondary">
       <Printer size={17} aria-hidden="true" /> Print Shop
     </ButtonAnchor> : null;
     const preparing = Boolean(bundle && ["NEW", "QUEUED", "BUILDING"].includes(bundle.state) && !error);

@@ -2,10 +2,25 @@ import type { NextRequest } from "next/server";
 import { authorizeEmbedRequest, embedError, embedJson, EmbedRequestError, handleEmbedPreflight, type EmbedContext } from "@/lib/embed/gateway";
 import { publicPrintCollection } from "@/lib/prints/store";
 import { printEditorEnvironment } from "@/lib/prints/editor";
-import { galleryPrintCollection, galleryPrintHeader } from "@/lib/prints/gallery-shop";
+import { galleryShoppingSelection } from "@/lib/portfolio/purchases";
+import { recoverGalleryCheckout } from "@/lib/portfolio/checkout-recovery";
+import { galleryPrintScope, galleryPrintCollection, galleryPrintHeader } from "@/lib/prints/gallery-shop";
 import { resolvePaymentProviderForSite } from "@/lib/payments/registry";
 export const dynamic = "force-dynamic";
 export async function OPTIONS(request: NextRequest) { return handleEmbedPreflight(request); }
+export async function POST(request: NextRequest) {
+  let context: EmbedContext | null = null;
+  try {
+    context = await authorizeEmbedRequest(request, { requireModuleId: "content", scope: "content:read", rateLimit: { bucket: "prints:downloads", limit: 6, windowMinutes: 5 } });
+    const scope = await galleryPrintScope(context.siteId, request.headers.get(galleryPrintHeader) || "");
+    const selection = scope && await galleryShoppingSelection(context.siteId, scope.galleryId, scope.accessId);
+    if (!selection?.downloads) throw new EmbedRequestError("Reopen your gallery to continue.", 409);
+    const result = await recoverGalleryCheckout({ purchaseId: selection.purchaseId, siteId: context.siteId, downloadsOnly: true });
+    const response = embedJson({ checkoutUrl: result.checkoutUrl }, context);
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
+  } catch (error) { return embedError(error, { origin: context?.origin ?? null }); }
+}
 export async function GET(request: NextRequest) {
   let context: EmbedContext | null = null;
   try {
