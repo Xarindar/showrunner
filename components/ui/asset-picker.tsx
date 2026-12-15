@@ -526,7 +526,7 @@ export function AssetPicker({
 
             </div>
 
-            <footer className={styles.footer}>
+            <footer className={cx(styles.footer, onSelectAssets && styles.multiFooter)}>
               <p aria-live="polite">
                 {onSelectAssets ? `${selection.length} of ${maxSelection} selected` : selectedAsset
                   ? `${selectedAsset.filename} selected`
