@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowRight, Pause, Play } from "lucide-react";
-import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { desktopGalleryMedia, galleryIntroLimit, mobileIntroLimit } from "@/lib/portfolio/proof-images";
 import { Dialog } from "@/components/ui/dialog";
 import styles from "./proof-client.module.css";
@@ -21,16 +21,37 @@ const instructions: Record<GuideStep, string> = {
 const steps = Object.keys(instructions);
 export const guideInstructionId = "proof-tutorial-instruction";
 
-function IntroCollage({ photos }: { photos: string[] }) {
+function IntroCollage({ photos, ready, onReady }: { photos: string[]; ready: boolean; onReady: () => void }) {
+  const collage = useRef<HTMLDivElement>(null);
   const [paused, setPaused] = useState(false);
   const [ratios, setRatios] = useState<Record<string, number>>({});
-  const [limit] = useState(() => window.matchMedia(desktopGalleryMedia).matches ? galleryIntroLimit : mobileIntroLimit);
-  const available = photos.slice(0, limit).filter(src => ratios[src] !== 0);
-  if (!available.length) return <div className={styles.collage} aria-hidden="true" />;
+  // Freeze the opening set for both steps, including when the viewport rotates.
+  const [covers] = useState(() => photos.slice(0, window.matchMedia(desktopGalleryMedia).matches ? galleryIntroLimit : mobileIntroLimit));
+  const settled = covers.every(src => src in ratios);
+  const available = covers.filter(src => ratios[src] !== 0);
 
-  // Resolve the order once all the previews have dimensions, without waiting to show the intro.
-  // Use the widest images for landscape frames and the tallest for portrait frames.
-  if (available.every(src => ratios[src])) available.sort((a, b) => ratios[b] - ratios[a]);
+  useEffect(() => {
+    if (settled) return;
+    // On a stalled connection, repeat the images that arrived. With none,
+    // the wordmark and controls stay on Jazzr green.
+    const timeout = window.setTimeout(() => {
+      setRatios(previous => Object.fromEntries(covers.map(src => [src, previous[src] ?? 0])));
+    }, 4500);
+    return () => window.clearTimeout(timeout);
+  }, [covers, settled]);
+
+  useEffect(() => {
+    if (ready || !settled) return;
+    let current = true;
+    // The portrait/landscape sort may change which image belongs to each slot.
+    // Decode the final frames before revealing either the strips or the text.
+    const frames = Array.from(collage.current?.querySelectorAll("img") ?? []);
+    void Promise.allSettled(frames.map(image => image.decode())).then(() => { if (current) onReady(); });
+    return () => { current = false; };
+  }, [settled, ready, onReady]);
+
+  if (!available.length) return null;
+  if (settled) available.sort((a, b) => ratios[b] - ratios[a]);
   const middle = Math.ceil(available.length / 2);
   const wide = available.slice(0, middle);
   const tall = available.slice(middle);
@@ -42,13 +63,13 @@ function IntroCollage({ photos }: { photos: string[] }) {
   function photo(src: string, index: number) {
     // Only reduced, access-controlled intro images belong here. Keep them out of image optimizers.
     // eslint-disable-next-line @next/next/no-img-element
-    return <img key={index} src={src} alt="" draggable={false} referrerPolicy="no-referrer"
+    return <img key={index} fetchPriority="high" src={src} alt="" draggable={false} referrerPolicy="no-referrer"
       onLoad={({ currentTarget }) => measure(src, currentTarget.naturalWidth / currentTarget.naturalHeight)}
       onError={() => measure(src, 0)} />;
   }
 
   return <>
-    <div className={styles.collage} data-paused={paused} aria-hidden="true" onContextMenu={event => event.preventDefault()}>
+    <div ref={collage} className={styles.collage} data-paused={paused} aria-hidden="true" onContextMenu={event => event.preventDefault()}>
       {available.length === 1 ? photo(available[0], 0) : [0, 1].map(row => {
         // Repeat a complete strip once so a half-width translation has no visible seam.
         const strip = Array.from({ length: 4 }, (_, index) => {
@@ -58,7 +79,7 @@ function IntroCollage({ photos }: { photos: string[] }) {
         return <div key={row} className={styles.strip}>{strip.concat(strip).map(photo)}</div>;
       })}
     </div>
-    {available.length > 1 && <button type="button" className={styles.motionToggle}
+    {ready && available.length > 1 && <button type="button" className={styles.motionToggle}
       aria-label={paused ? "Resume photo motion" : "Pause photo motion"} onClick={() => setPaused(value => !value)}>
       {paused ? <Play size={16} aria-hidden="true" /> : <Pause size={16} aria-hidden="true" />}
     </button>}
@@ -87,8 +108,9 @@ async function revealGallery(screen: HTMLElement, mark: HTMLElement, destination
   await screen.animate({ opacity: [1, 0] }, fade).finished;
 }
 
-export function ProofTutorialIntro({ step, headerBrand, photos, includedCount, extraPrice, canOrderPrints, onAdvance }: {
+export function ProofTutorialIntro({ step, headerBrand, ready, onReady, photos, includedCount, extraPrice, canOrderPrints, onAdvance }: {
   headerBrand: RefObject<HTMLElement | null>;
+  ready: boolean; onReady: () => void;
   step: IntroStep | null; photos: string[]; includedCount: number; extraPrice: string | null; canOrderPrints: boolean; onAdvance: () => void;
 }) {
   const titleId = useId();
@@ -100,8 +122,8 @@ export function ProofTutorialIntro({ step, headerBrand, photos, includedCount, e
   const leaving = useRef(false);
 
   useLayoutEffect(() => {
-    if (step === "package") action.current?.focus({ preventScroll: true });
-  }, [step]);
+    if (ready && step) action.current?.focus({ preventScroll: true });
+  }, [step, ready]);
 
   async function advance() {
     if (leaving.current) return;
@@ -124,10 +146,12 @@ export function ProofTutorialIntro({ step, headerBrand, photos, includedCount, e
     }
   }
 
-  return <Dialog aria-labelledby={titleId} aria-describedby={detailsId} className={styles.intro} data-proof-intro="" fullScreen onClose={() => {}} open={step !== null}>
-    {step && <div className={styles.introScreen} ref={screen} data-step={step} tabIndex={-1}>
+  return <Dialog aria-label={ready ? undefined : "Loading gallery"} aria-busy={!ready} aria-labelledby={ready ? titleId : undefined} aria-describedby={ready ? detailsId : undefined} className={styles.intro} data-proof-intro="" fullScreen onClose={() => {}} open={step !== null}>
+    {step && <div className={styles.introScreen} ref={screen} data-loading={!ready} data-step={step} tabIndex={-1}>
       <span className={styles.wordmark} ref={wordmark}>Jazzr</span>
-      <IntroCollage photos={photos} />
+      <div className={styles.introGround} aria-hidden="true" />
+      <IntroCollage photos={photos} ready={ready} onReady={onReady} />
+      {ready && <>
       <div className={styles.copy} key={step} ref={content}>
         {step === "welcome" ? <>
           <h1 id={titleId}>Welcome to<br />your gallery</h1>
@@ -143,6 +167,7 @@ export function ProofTutorialIntro({ step, headerBrand, photos, includedCount, e
       <button key={step + "-action"} ref={action} aria-describedby={step === "package" ? `${titleId} ${detailsId}` : undefined} className={styles.introAction} onClick={() => void advance()} type="button">
         {step === "welcome" ? "Get started" : "Start Selection"} <ArrowRight size={19} strokeWidth={1.5} aria-hidden="true" />
       </button>
+      </>}
     </div>}
   </Dialog>;
 }

@@ -36,7 +36,9 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
   const [printMode, setPrintMode] = useState(false);
   const [selection, setSelection] = useState<string[]>(initialView.purchase?.selectedItemIds || []);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [tutorial, setTutorial] = useState<"welcome" | "package" | GuideStep | null>(null);
+  const [tutorial, setTutorial] = useState<"welcome" | "package" | GuideStep | null>();
+  const [introReady, setIntroReady] = useState(false);
+  const showIntro = useCallback(() => setIntroReady(true), []);
   const [compactHeader, setCompactHeader] = useState(false);
   const [filter, setFilter] = useState<"all" | "selected">("all");
   const [previewId, setPreviewId] = useState<string | null>(null);
@@ -90,7 +92,8 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
   const canShowTutorial = jazzrProof && !locked && !unavailable && view.items.length > 0;
   const tutorialKey = `portfolio:proof-tutorial:${view.gallery.id}`;
   const introStep = tutorial === "welcome" || tutorial === "package" ? tutorial : null;
-  const guideStep = tutorial === "welcome" || tutorial === "package" ? null : tutorial;
+  const preparingIntro = canShowTutorial && (tutorial === undefined || (introStep !== null && !introReady));
+  const guideStep = tutorial === "welcome" || tutorial === "package" ? null : tutorial ?? null;
   const guidePhoto = guideStep && (view.items.find(item => !failedImages.includes(item.id) && !selected.has(item.id))
     ?? view.items.find(item => !failedImages.includes(item.id)));
   const needsSample = guideStep === "select" || guideStep === "unselect" || guideStep === "expand";
@@ -102,7 +105,7 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
     if (!canShowTutorial) return;
     const frame = requestAnimationFrame(() => {
       try {
-        if (localStorage.getItem(tutorialKey)) return;
+        if (localStorage.getItem(tutorialKey)) { setTutorial(null); return; }
       } catch { /* The tutorial is still available when browser storage is blocked. */ }
       setTutorial("welcome");
     });
@@ -453,6 +456,9 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
 
   return (
     <main className={`${styles.page}${jazzrProof ? ` ${styles.jazzrProof}` : ""}`}>
+      {preparingIntro ? <div className={`${styles.introScreen} ${styles.introLoading}`} role="status" aria-label="Loading gallery">
+        <span className={styles.wordmark}>Jazzr</span>
+      </div> : <>
       <header style={printMode ? { display: "none" } : undefined} className={`${styles.header} ${compactHeader ? styles.compactHeader : ""}`}>
         <div ref={headerBrand} className={styles.brand}>{brand.logoUrl ? <Image alt={brand.name} height={70} width={280} src={brand.logoUrl} unoptimized referrerPolicy="no-referrer" /> : <span>{jazzrProof ? "Jazzr" : brand.name}</span>}</div>
         <h1 className={styles.srOnly}>{view.gallery.title}</h1>
@@ -539,7 +545,8 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
       </div>
       </div>
 
-      {canShowTutorial && <ProofTutorialIntro step={introStep} headerBrand={headerBrand}
+      </>}
+      {canShowTutorial && <ProofTutorialIntro step={introStep} headerBrand={headerBrand} ready={introReady} onReady={showIntro}
         photos={introStep ? view.items.slice(0, galleryIntroLimit).map(item => proofUrl(item.id, "INTRO")) : []}
         includedCount={includedCount} extraPrice={view.items.length > includedCount ? money(extraPrice, currency) : null}
         canOrderPrints={Boolean(printShopHref)} onAdvance={introStep === "welcome" ? () => setTutorial("package") : startGuide} />}
