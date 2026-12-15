@@ -254,3 +254,288 @@ html:has(.jazzrProof):not(:has(.viewer[open], dialog[data-proof-intro][open])) {
   .selectionProgress, .selectionFill { transition: none; }
   .jazzrProof .selectionProgress :global(.ui-button) { animation: none; }
 }
+
+/* Jazzr client gallery introduction and guided selection */
+.intro {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  background: transparent;
+  color: #fff;
+}
+
+.intro::backdrop { background: transparent; }
+
+.introScreen {
+  display: grid;
+  position: relative;
+  isolation: isolate;
+  grid-template-rows: 1fr auto auto 1fr;
+  row-gap: clamp(22px, 4.5dvh, 42px);
+  justify-items: center;
+  align-items: center;
+  min-height: 100%;
+  --top: max(clamp(20px, 5dvh, 60px), env(safe-area-inset-top));
+  padding: var(--top) 6vw max(20px, env(safe-area-inset-bottom));
+  background: var(--proof-bg, #f7f8f7);
+  text-align: center;
+  font-family: var(--font-geist-sans, system-ui), sans-serif;
+}
+
+.introScreen:focus { outline: none; }
+.wordmark {
+  align-self: start;
+  grid-row: 1;
+  font: 400 clamp(1.5rem, 3.5vmin, 2rem)/1 "DM Serif Display", Georgia, serif;
+}
+
+.collage {
+  --gap: clamp(4px, .65vmin, 8px);
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  display: grid;
+  grid-template-columns: 100%;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
+  padding-block: var(--gap);
+  overflow: clip;
+  background: #101311;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.strip {
+  display: flex;
+  width: max-content;
+  min-height: 0;
+  animation: drift 96s linear infinite;
+}
+
+.strip:first-child { margin-left: min(0px, calc(44vw - 31dvh)); }
+.strip:nth-child(2) { animation-direction: reverse; }
+.collage[data-paused="true"] .strip { animation-play-state: paused; }
+
+.collage img {
+  flex: none;
+  width: max(15vw, min(33dvh, 62vw));
+  height: 100%;
+  min-height: 0;
+  margin-right: var(--gap);
+  object-fit: cover;
+  object-position: 50% 38%;
+  filter: saturate(.14);
+  pointer-events: none;
+}
+
+.strip:first-child img:nth-child(odd),
+.strip:nth-child(2) img:nth-child(even) { width: max(35vw, 62dvh); }
+.collage > img:only-child { grid-row: 1 / -1; width: 100%; }
+
+/* The middle stays dark enough for white copy even as bright photos pass behind it. */
+.collage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(#0009, #0005 19%, #000a 35%, #000c 50%, #000a 65%, #0005 83%, #0007);
+}
+
+.motionToggle {
+  position: absolute;
+  top: calc(var(--top) - 10px);
+  right: max(12px, 3vw, env(safe-area-inset-right));
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  background: transparent;
+  color: white;
+  border: 0;
+  cursor: pointer;
+}
+.motionToggle svg { fill: currentColor; stroke-width: 1; }
+.intro .motionToggle:focus-visible { outline-color: white; }
+@keyframes drift { to { transform: translateX(-50%); } }
+
+.copy { grid-row: 2; }
+.copy, .introAction { animation: introIn 360ms ease-out both; }
+.introScreen[data-step="package"] :is(.copy, .introAction) { animation-delay: 90ms; }
+.intro .copy h1 {
+  margin: 0;
+  color: inherit;
+  font: 400 clamp(2rem, min(11vw, 6.5dvh), 3.75rem)/1.04 "DM Serif Display", Georgia, serif;
+  letter-spacing: -.025em;
+  text-wrap: balance;
+}
+
+.introScreen[data-step="package"] .copy h1 { font-size: clamp(1.65rem, min(8.5vw, 5.5dvh), 3.25rem); }
+.intro .copy p {
+  margin: 1rem auto 0;
+  max-width: 36ch;
+  color: #fff;
+  font-size: clamp(.9375rem, 1.7vmin, 1.0625rem);
+  line-height: 1.55;
+  text-wrap: balance;
+}
+
+.copy strong { color: #fff; font-weight: 600; }
+.intro .copy .printNote { max-width: 32ch; font-size: .875rem; color: #f4f4f4; }
+.introAction {
+  grid-row: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  width: min(76vw, 18rem);
+  min-height: 52px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 4px;
+  background: white;
+  color: #203b34;
+  font: 500 .9375rem/1.3 var(--font-geist-sans, system-ui), sans-serif;
+  cursor: pointer;
+}
+
+.introAction:hover { background: #edf3ef; }
+.intro .introAction:focus-visible { outline-color: white; outline-offset: 5px; }
+
+.guide {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  overflow: clip;
+  pointer-events: none;
+  font-family: var(--font-geist-sans, system-ui), sans-serif;
+}
+
+.spotlight {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 9px;
+  box-shadow: 0 0 0 200vmax rgb(9 25 21 / .64);
+  outline: 1px solid #ffffffbd;
+}
+
+.guide:is([data-step="expand"], [data-step="close"], [data-step="count"], [data-step="help"]) .spotlight { border-radius: 999px; }
+.guide[data-step="select"] { animation: introIn 260ms ease-out both; }
+
+.finger {
+  position: absolute;
+  left: calc(50% - 17px);
+  top: calc(50% - 13px);
+  width: 42px;
+  height: auto;
+  overflow: visible;
+  filter: drop-shadow(0 2px 3px #0006);
+}
+.guide:is([data-step="expand"], [data-step="close"]) .finger {
+  top: calc(50% - 5px);
+  left: calc(50% - 15px);
+  width: 36px;
+}
+
+.finger path {
+  fill: #fffdf8;
+  stroke: #193c32;
+  stroke-width: 4;
+  stroke-linejoin: round;
+  transform-origin: 89.43px 64.48px;
+  animation: tutorialTap 1250ms 2 ease-in-out both;
+}
+
+.finger circle {
+  fill: none;
+  stroke: white;
+  stroke-width: 4;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ripple 1250ms 2 ease-out both;
+}
+
+.bubble {
+  position: absolute;
+  width: min(18rem, calc(100% - 24px));
+  border-radius: 8px;
+  background: #fffdf8;
+  color: #203b34;
+  box-shadow: 0 12px 32px #091d1933;
+  pointer-events: auto;
+  text-align: left;
+  animation: introIn 180ms ease-out;
+}
+
+.arrow {
+  position: absolute;
+  top: 0;
+  width: 14px;
+  height: 14px;
+  background: inherit;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+.arrow[data-above="true"] { top: 100%; }
+.tipContent { max-height: calc(100dvh - 24px); overflow: auto; padding: 2px 18px 18px; }
+.guideActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  color: #526961;
+  font-size: .8125rem;
+  font-weight: 450;
+  font-variant-numeric: tabular-nums;
+}
+
+.tipContent p {
+  margin: 0;
+  color: #203b34;
+  font: 400 1.25rem/1.2 "DM Serif Display", Georgia, serif;
+  text-wrap: pretty;
+}
+
+.tipContent button {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #304f48;
+  font: inherit;
+  cursor: pointer;
+}
+.tipContent .skip { padding-inline: 6px; margin-right: -6px; }
+.tipContent .skip:hover { text-decoration: underline; text-underline-offset: 3px; }
+.tipContent .next {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 -6px auto;
+  font-size: .9375rem;
+  font-weight: 550;
+}
+
+@keyframes introIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes tutorialTap {
+  0%, 68%, 100% { transform: translateY(10px) rotate(-9deg); }
+  25%, 33% { transform: translateY(0) scale(.9) rotate(-4deg); }
+}
+@keyframes ripple {
+  0%, 24% { opacity: 0; transform: scale(.45); }
+  30% { opacity: 1; }
+  72%, 100% { opacity: 0; transform: scale(2); }
+}
+
+@media (max-height: 590px) {
+  .introScreen { --top: 18px; row-gap: 14px; }
+  .intro .copy p { margin-top: 8px; }
+  .collage::after { background: #000a; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .strip, .copy, .introAction, .bubble, .guide[data-step="select"], .finger path, .finger circle { animation: none; }
+  .motionToggle { display: none; }
+}

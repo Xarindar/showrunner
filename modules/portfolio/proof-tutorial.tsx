@@ -3,7 +3,7 @@
 import { ArrowRight, Pause, Play } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Dialog } from "@/components/ui/dialog";
-import styles from "./proof-tutorial.module.css";
+import styles from "./proof-client.module.css";
 
 type IntroStep = "welcome" | "package";
 export type GuideStep = "select" | "unselect" | "expand" | "close" | "count" | "help";
