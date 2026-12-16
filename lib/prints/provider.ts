@@ -26,7 +26,13 @@ export async function liveWhccClient(siteId: string) {
   const connection = await prisma.whccLiveConnection.findUnique({ where: { siteId } });
   if (!connection) return null;
   const key = decryptWhccKey(connection.encryptedKey, siteId);
-  return { request: (path: string, body?: unknown) => request(true, key, path, body) };
+  return { request: (path: string, body?: unknown, idempotencyKey?: string) => request(true, key, path, body, idempotencyKey) };
+}
+
+export class WhccRequestError extends Error {
+  constructor(readonly status: number) {
+    super("WHCC could not complete this request.");
+  }
 }
 
 async function request(live: boolean, key: string, path: string, body?: unknown, idempotencyKey?: string) {
@@ -35,6 +41,6 @@ async function request(live: boolean, key: string, path: string, body?: unknown,
     headers: { Authorization: "Bearer " + key, "WHCC-API-Version": WHCC_API_VERSION, "Content-Type": "application/json", ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (!response.ok) throw new Error("WHCC could not complete this request.");
+  if (!response.ok) throw new WhccRequestError(response.status);
   return response.json();
 }

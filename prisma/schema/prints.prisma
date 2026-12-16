@@ -121,3 +121,48 @@ model PrintProductPreview {
   updatedAt DateTime @updatedAt
   @@index([artworkId, familyKey])
 }
+
+model WhccStudioSettings {
+  siteId   String @id
+  site     Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  address  Json
+  revision Int @default(1)
+}
+
+model StudioPrintOrder {
+  id             String @id
+  siteId         String
+  site           Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  mediaAssetId   String
+  requestedById  String
+  accountId      String
+  submissionBody Json
+  summary        Json
+  fingerprint    String
+  expiresAt      DateTime
+  attemptedAt    DateTime?
+  submissionId   String?
+  status         String?
+  orderNumbers   String[] @default([])
+  revision       Int @default(1)
+
+  @@index([siteId, mediaAssetId, attemptedAt])
+  @@index([attemptedAt, expiresAt])
+}
+
+model StudioPrintDesign {
+  id              String @id
+  siteId          String
+  site            Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  mediaAssetId    String
+  requestedById   String
+  productName     String
+  providerItemId  String
+  finishedItemId  String?
+  accountId       String
+  returnTokenHash String?
+  expiresAt       DateTime
+  revision        Int @default(1)
+
+  @@index([expiresAt])
+}

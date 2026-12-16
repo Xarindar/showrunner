@@ -10,22 +10,77 @@ fs.mkdirSync('.tmp', {recursive:true});
   await build({ stdin: { contents: `
     import React from 'react'; import {createRoot} from 'react-dom/client';
     import {MediaLibraryWorkspace} from './modules/media/media-library-workspace';
+    import {StudioPrintReview} from './modules/prints/studio-print-review';
+    import {loadStudioPrintReview} from './modules/prints/studio-order-actions';
+    import {StudioAddressForm} from './modules/prints/studio-address-form';
+    import { NotificationProvider } from './components/ui/notifications.tsx';
+    import './app/admin/notifications.css';
     import './app/globals.css'; import './app/admin/design-tokens.css'; import './app/admin/design-system.css';
     const root=createRoot(document.getElementById('root'));
-    const asset={id:'test-file',filename:'Garden.jpg',folder:'',mimeType:'image/jpeg',displayUrl:'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="300" height="200"%3E%3Crect width="300" height="200" fill="%2354755b"/%3E%3C/svg%3E',tags:[],width:300,height:200,sizeBytes:1024,alt:'Garden',usageCount:0};
+    const asset={id:'test-file',filename:'Garden.jpg',folder:'',mimeType:'image/jpeg',driver:'R2',displayUrl:'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="300" height="200"%3E%3Crect width="300" height="200" fill="%2354755b"/%3E%3C/svg%3E',tags:[],width:300,height:200,sizeBytes:1024,alt:'Garden',usageCount:0};
     Object.assign(asset,{fullUrl:asset.displayUrl,heroUrl:asset.displayUrl,createdAt:'2026-10-26',focalPointX:0.5,focalPointY:0.5,caption:'',credit:'',usageContext:'',isPrivate:false});
     window.folders=[{name:'empty folder',count:0}]; window.assets=[asset,{...asset,id:'second',filename:'Second.jpg'},{...asset,id:'third',filename:'Third.jpg'}];
     window.filters={scope:'all',folder:'',kind:'all',tag:'',q:'',page:1,sort:'newest'};
-    window.render=()=>root.render(<MediaLibraryWorkspace key={window.filters.folder} assets={window.assets.filter(a=>a.folder===window.filters.folder&&(window.filters.kind==='all'||a.mimeType.startsWith(window.filters.kind+'/')))} folders={window.folders} filters={window.filters} activeCount={3} archivedCount={0} builtInCount={0} canUpload={true} errorMessage="" needsAltCount={0} pageCount={1} privateCount={0} recentCount={3} resultCount={window.assets.filter(a=>a.folder===window.filters.folder&&(window.filters.kind==='all'||a.mimeType.startsWith(window.filters.kind+'/'))).length} savedMessage="" tags={[{name:"Venue",count:2},{name:"Garden",count:1}]}/>);
+    window.render=()=>root.render(<NotificationProvider><MediaLibraryWorkspace canOrderPrints key={window.filters.folder} assets={window.assets.filter(a=>a.folder===window.filters.folder&&(window.filters.kind==='all'||a.mimeType.startsWith(window.filters.kind+'/')))} folders={window.folders} filters={window.filters} activeCount={3} archivedCount={0} builtInCount={0} canUpload={true} errorMessage="" needsAltCount={0} pageCount={1} privateCount={0} recentCount={3} resultCount={window.assets.filter(a=>a.folder===window.filters.folder&&(window.filters.kind==='all'||a.mimeType.startsWith(window.filters.kind+'/'))).length} savedMessage="" tags={[{name:"Venue",count:2},{name:"Garden",count:1}]}/></NotificationProvider>);
     document.addEventListener('click',event=>{const link=event.target.closest('a[href^="/admin/modules/media"]');if(!link)return;event.preventDefault();window.filters={...window.filters,folder:new URL(link.href).searchParams.get('folder')||'',folderFilter:new URL(link.href).searchParams.get('folderFilter')==='1'};window.render()});
-    window.render();`, resolveDir: process.cwd(), loader: 'tsx' },
-    bundle:true, outfile:output, jsx:'automatic', plugins:[{name:'fixture',setup(b){
-      b.onResolve({filter:/^(next\/navigation|next\/image|next\/link|.*notifications|\.\/actions|@\/modules\/media\/actions)$/}, a=>({path:a.path,namespace:'fixture'}));
+    if (location.pathname === '/studio-settings') {
+      root.render(<NotificationProvider><StudioAddressForm address={null} revision={0} countries={[{code:'US',label:'United States'}]} /></NotificationProvider>);
+    } else if (location.pathname === '/mock-whcc') {
+      const name = new URLSearchParams(location.search).get('product');
+      root.render(<><h1>WHCC Editor</h1><p>{name}</p><a href="/studio-review">Continue to shipping</a></>);
+    } else if (location.pathname === '/studio-review') {
+      loadStudioPrintReview('design').then(initial => root.render(<NotificationProvider><StudioPrintReview id="design" initial={initial} /></NotificationProvider>));
+    } else window.render();`, resolveDir: process.cwd(), loader: 'tsx' },
+    bundle:true, outfile:output, jsx:'automatic', loader: { '.webp': 'dataurl' }, plugins:[{name:'fixture',setup(b){
+      b.onResolve({filter:/^(next\/navigation|next\/image|next\/link|@\/components\/ui\/notifications|.*studio-order-actions|\.\/studio-address-actions|\.\/actions|@\/modules\/media\/actions)$/}, a=>({path:a.path,namespace:'fixture'}));
       b.onLoad({filter:/.*/,namespace:'fixture'},({path})=>({loader:'jsx',resolveDir:process.cwd(),contents:
         path==='next/navigation'?`export const useRouter=()=>({push(url){window.filters={...window.filters,folder:new URL(url,'http://localhost').searchParams.get('folder')||'',kind:new URL(url,'http://localhost').searchParams.get('kind')||'all',q:new URL(url,'http://localhost').searchParams.get('q')||'',folderFilter:new URL(url,'http://localhost').searchParams.get('folderFilter')==='1'};window.render()},refresh(){window.render()}});`:
         path==='next/image'?`import React from 'react';export default function Image({fill,priority,unoptimized,...props}){return <img {...props} style={{width:'100%',height:'100%',objectFit:'cover'}}/>}`:
         path==='next/link'?`import React from 'react';export default function Link(props){return <a {...props}/>}`:
-        path.includes('notifications')?`export const useNotify=()=>message=>{window.lastNotice=message};export const Notification=()=>null;`:
+        path.includes('notifications')?`
+          import { useCallback } from 'react';
+          import { useNotify as useRealNotify } from './components/ui/notifications.tsx';
+          export { Notification } from './components/ui/notifications.tsx';
+          export function useNotify() {
+            const notify = useRealNotify();
+            return useCallback((message, tone) => { window.lastNotice = message; notify(message, tone); }, [notify]);
+          }`:
+        path==='./studio-address-actions'?`
+          export async function saveStudioPrintAddress(state, data) {
+            window.localStorage.setItem('studio-address', JSON.stringify(Object.fromEntries(data)));
+            return { message: 'Studio address saved.', revision: 1 };
+          }`:
+        path.endsWith('studio-order-actions')?`
+          const address = JSON.parse(window.localStorage.getItem('studio-address') || 'null');
+          const countries = [{ code: 'US', label: 'United States' }];
+          let order = null;
+          export async function loadStudioPrintOrder() {
+            return { data: { enabled: true, products: [{ ref: 'photo-print', name: 'Photo Print' }, { ref: 'framed-print', name: 'Framed Print' }], recent: [] } };
+          }
+          export async function openStudioPrintEditor(id, ref) {
+            const name = ref === 'framed-print' ? 'Framed Print' : 'Photo Print';
+            window.localStorage.setItem('studio-product', name);
+            return { data: '/mock-whcc?product=' + encodeURIComponent(name) };
+          }
+          export async function editStudioPrintDesign() { return openStudioPrintEditor('test-file', 'framed-print'); }
+          export async function loadStudioPrintReview() {
+            return { filename: 'Garden.jpg', studio: { address, revision: 1 }, countries, finished: true, expired: false, order };
+          }
+          export async function requestStudioPrintQuote(id, data) {
+            window.lastShippingChoice = data.get('addressChoice');
+            return { data: { id: 'design', revision: 1, address: data.get('addressChoice') === 'studio' ? address : Object.fromEntries(data),
+              summary: { title: window.localStorage.getItem('studio-product'), quantity: 2, options: [{name:'Size',description:'8 x 10'}],
+                printCents: 1000, previewUrl: 'https://proof.example/print', shippingCents: 425, taxCents: 100, otherCents: 0, totalCents: 1525 } } };
+          }
+          export async function placeStudioPrintOrder() {
+            window.printAttempts = (window.printAttempts || 0) + 1;
+            if (window.printAttempts <= 2) return { error: 'WHCC could not confirm this order.' };
+            order = { id:'design', status:'submitting', reference:'studio-reference', submissionId:'whcc-submission',
+              canRetry:false, orderNumbers:[], title:'Framed Print', quantity:2 };
+            return { data: order };
+          }
+          export async function checkStudioPrintOrder() { return { data: { ...order, status:'placed', orderNumbers:['WHCC123'] } }; }
+        `:
         `export async function uploadLibraryAsset(data){window.uploads=(window.uploads||[]);window.uploads.push({name:data.get('file').name,folder:data.get('folder')||'',alt:data.get('alt')});return {asset:{id:'uploaded',filename:data.get('file').name}}};export async function createMediaFolder(data){const name=[data.get('parent'),data.get('name')].filter(Boolean).join('/');window.folders.push({name,count:0});return {name}};export async function moveMediaAssetToFolder(data){window.moves=(window.moves||0)+1;if(window.failMove)return {error:'The file could not be moved. Please try again.'};window.assets.filter(a=>data.getAll('id').includes(a.id)).forEach(a=>a.folder=data.get('folder'));window.folders.forEach(f=>f.count=window.assets.filter(a=>a.folder===f.name).length);return {success:true}};export async function renameMediaAsset(data){window.assets.find(a=>a.id===data.get('id')).filename=data.get('name');return {success:true}};export async function changeMediaFolder(data){const folder=data.get('folder');const operation=data.get('operation');const value=data.get('value');if(operation==='delete'){const destination=data.get('migrateTo');const inside=p=>p===folder||p.startsWith(folder+'/');if(destination===null&&(window.assets.some(a=>inside(a.folder))||window.folders.some(f=>f.name.startsWith(folder+'/'))))return {error:'Choose where to move contents.',needsDestination:true};const relocate=p=>[destination||'',p.slice(folder.length+1)].filter(Boolean).join('/');window.assets.filter(a=>inside(a.folder)).forEach(a=>a.folder=relocate(a.folder));window.folders=window.folders.filter(f=>f.name!==folder);window.folders.filter(f=>f.name.startsWith(folder+'/')).forEach(f=>f.name=relocate(f.name))}else{const parent=folder.split('/').slice(0,-1).join('/');const destination=operation==='rename'?[parent,value].filter(Boolean).join('/'):[value,folder.split('/').at(-1)].filter(Boolean).join('/');window.folders.forEach(f=>{if(f.name===folder||f.name.startsWith(folder+'/'))f.name=destination+f.name.slice(folder.length)});window.assets.forEach(a=>{if(a.folder===folder||a.folder.startsWith(folder+'/'))a.folder=destination+a.folder.slice(folder.length)})}return {success:true}};export async function deleteMediaAsset(data){window.assets=window.assets.filter(a=>a.id!==data.get('id'));return {success:true}};export const archiveMediaAssetAction=()=>{};export const restoreMediaAssetAction=()=>{};export const setHeroImageAction=()=>{};export const updateMediaAssetAction=data=>{window.savedMetadata=Object.fromEntries(data);const asset=window.assets.find(a=>a.id===data.get('id'));Object.assign(asset,{filename:data.get('filename'),tags:String(data.get('tags')||'').split(',').filter(Boolean),caption:data.get('caption'),credit:data.get('credit'),alt:data.get('alt')});window.render();return {success:true};};`
       }));
     }}] });
@@ -38,6 +93,82 @@ fs.mkdirSync('.tmp', {recursive:true});
     const page=await browser.newPage({viewport:{width:1280,height:900}}); const errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.goto('http://127.0.0.1:'+server.address().port);
     assert.equal(await page.locator('[aria-label="Back to parent folder"]').getAttribute('aria-disabled'),'true');
+    if (process.argv.includes('--studio-print-only')) {
+      await page.goto('http://127.0.0.1:'+server.address().port+'/studio-settings');
+      await page.getByLabel('Recipient').fill('Garden Studio');
+      await page.getByLabel('Street address').fill('12 Main Street');
+      await page.getByLabel('City').fill('Austin');
+      await page.getByRole('combobox', { name: /^State/ }).selectOption('TX');
+      await page.getByLabel('ZIP code').fill('78701');
+      await page.getByRole('button', { name: 'Save studio address' }).click();
+      await page.getByRole('status').filter({ hasText: 'Studio address saved.' }).waitFor();
+      await page.goto('http://127.0.0.1:'+server.address().port);
+      await page.getByRole('button', { name: 'View details for Garden.jpg', exact: true }).click();
+      const details = page.getByRole('dialog', { name: 'File details', exact: true });
+      await details.getByRole('button', { name: 'Order prints', exact: true }).click();
+      const print = page.getByRole('dialog', { name: 'Order prints', exact: true });
+      await print.getByRole('heading', {name:'Choose a print type'}).waitFor();
+      const photoPrint = print.getByRole('radio', {name:'Photo Print',exact:true});
+      const framedPrint = print.getByRole('radio', {name:'Framed Print',exact:true});
+      const continueToWhcc = print.getByRole('button', {name:'Continue to WHCC',exact:true});
+      assert(await photoPrint.isVisible());
+      assert.equal(await continueToWhcc.isEnabled(), false);
+      await photoPrint.press('Space');
+      assert(await photoPrint.isChecked());
+      await photoPrint.press('ArrowRight');
+      assert(await framedPrint.isChecked());
+      const thumbnails = print.locator('img');
+      assert.equal(await thumbnails.count(), 2);
+      await page.waitForFunction(() => [...document.querySelectorAll('dialog[open] fieldset img')]
+        .every(image => image.complete && image.naturalWidth > 0));
+      await print.screenshot({ path: '.tmp/studio-print-types-desktop.png' });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await print.screenshot({ path: '.tmp/studio-print-types-mobile.png' });
+      assert(await print.evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth));
+      await continueToWhcc.click();
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.getByRole('heading', {name:'WHCC Editor',exact:true}).waitFor();
+      assert(await page.getByText('Framed Print', {exact:true}).isVisible());
+      await page.getByRole('link', {name:'Continue to shipping'}).click();
+      const review = page.locator('main');
+      await review.getByRole('heading', { name: 'Use default studio address?' }).waitFor();
+      assert(await review.getByText('12 Main Street').isVisible());
+      await review.getByRole('button', { name: 'Yes', exact: true }).click();
+      await review.getByText('$15.25', { exact: true }).waitFor();
+      assert.equal(await page.evaluate(() => window.lastShippingChoice), 'studio');
+      assert(await review.getByText('8 x 10').isVisible());
+      await page.screenshot({ path: '.tmp/studio-print-review-desktop.png' });
+      let previousAlert;
+      for (let failures = 1; failures <= 2; failures++) {
+        await review.getByRole('button', { name: 'Place WHCC order', exact: true }).click();
+        await page.waitForFunction(count => window.printAttempts === count, failures);
+        const alert = page.getByRole('alert').filter({hasText:'WHCC could not confirm this order.'});
+        await alert.waitFor();
+        if (previousAlert) await page.waitForFunction(node => !node.isConnected, previousAlert);
+        previousAlert = await alert.elementHandle();
+        assert.equal(await page.getByRole('alert').count(), 1);
+      }
+      await review.getByRole('button', { name: 'Place WHCC order', exact: true }).click();
+      await review.getByText('whcc-submission').waitFor();
+      await review.getByRole('button', { name: 'Check status', exact: true }).click();
+      await review.getByText('WHCC123').waitFor();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto('http://127.0.0.1:'+server.address().port+'/studio-review');
+      await review.getByRole('button', { name: 'No', exact: true }).click();
+      await review.getByLabel('Recipient').fill('Alternate Recipient');
+      await review.getByLabel('Street address').fill('20 Second Street');
+      await review.getByLabel('City').fill('Chicago');
+      await review.getByRole('combobox', { name: /^State/ }).selectOption('IL');
+      await review.getByLabel('ZIP code').fill('60601');
+      await page.screenshot({ path: '.tmp/studio-print-address-mobile.png' });
+      assert(await page.evaluate(() => document.body.scrollWidth <= window.innerWidth));
+      await review.getByRole('button', { name: 'Review order', exact: true }).click();
+      await review.getByText('20 Second Street', { exact: true }).waitFor();
+      assert.equal(await page.evaluate(() => window.lastShippingChoice), 'custom');
+      assert.deepEqual(errors, []);
+      console.log('Studio print browser flow passed on desktop and mobile.');
+      return;
+    }
     if (!process.argv.includes('--navigation-only')) {
     const crumbs=await page.getByRole('navigation',{name:'Folder path',exact:true}).boundingBox();
     const search=await page.getByRole('search').boundingBox();

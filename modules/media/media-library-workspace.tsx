@@ -17,6 +17,7 @@ import {
   Lock,
   MoreHorizontal,
   Pencil,
+  Printer,
   RotateCcw,
   Search,
   Trash2,
@@ -29,6 +30,8 @@ import { Modal } from "@/components/ui/modal";
 import { MediaDirectoryEmpty } from "@/components/ui/states";
 import type { MediaTagSummary } from "@/lib/media-tags";
 import { childMediaFolders } from "@/lib/media-folders";
+import { printPhotoDrivers, printPhotoTypes } from "@/lib/prints/artwork-source";
+import { StudioPrintDialog } from "@/modules/prints/studio-print-dialog";
 import {
   createMediaFolder,
   changeMediaFolder,
@@ -92,6 +95,7 @@ type MediaLibraryWorkspaceProps = {
   assets: MediaLibraryAsset[];
   builtInCount: number;
   canUpload: boolean;
+  canOrderPrints?: boolean;
   errorMessage: string;
   filters: MediaLibraryFilters;
   folders: FolderSummary[];
@@ -280,9 +284,12 @@ function MetadataForm({ asset, folders, tags, onDelete }: { asset: MediaLibraryA
   </form>;
 }
 
-function AssetInspector({ asset, archived, folders, tags, onClose }: { asset: MediaLibraryAsset; archived: boolean; folders: FolderSummary[]; tags: MediaTagSummary[]; onClose: () => void }) {
+function AssetInspector({ asset, archived, canOrderPrints, folders, tags, onClose }: { asset: MediaLibraryAsset; archived: boolean; canOrderPrints: boolean; folders: FolderSummary[]; tags: MediaTagSummary[]; onClose: () => void }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [printOpen, setPrintOpen] = useState(false);
+  const printable = canOrderPrints && !archived && !asset.builtIn &&
+    printPhotoTypes.some(type => type === asset.mimeType) && printPhotoDrivers.some(driver => driver === asset.driver);
   const [deleting, setDeleting] = useState(false);
   const inUse = Boolean(asset.usageCount || asset.isHero || asset.isLogo);
   const router = useRouter();
@@ -296,11 +303,17 @@ function AssetInspector({ asset, archived, folders, tags, onClose }: { asset: Me
         <Button className={styles.infoButton} aria-label={`Information about ${asset.filename}`} type="button" variant="secondary" onClick={() => setInfoOpen(true)}><Info size={18} aria-hidden="true" /></Button>
       </div>
       <div className={styles.inspectorOptions}>
+        {printable && <div className={styles.printAction}>
+          <Button type="button" variant="secondary" onClick={() => setPrintOpen(true)}>
+            <Printer aria-hidden="true" size={16} />Order prints
+          </Button>
+        </div>}
         {archived ? <div className={styles.restoreCard}><h2>{asset.filename}</h2><p>This file is archived.</p><form action={restoreMediaAssetAction}><input name="id" type="hidden" value={asset.id} /><Button size="sm" type="submit" variant="secondary"><RotateCcw size={14} />Restore asset</Button></form></div>
           : asset.builtIn ? <div><h2>{asset.filename}</h2><p>Built-in assets cannot be edited or deleted.</p></div>
           : <MetadataForm folders={folders} tags={tags} asset={asset} onDelete={() => { setConfirmDelete(true); }} />}
       </div>
     </div>
+    {printOpen && <StudioPrintDialog assetId={asset.id} filename={asset.filename} onClose={() => setPrintOpen(false)} />}
     <MediaInfoDialog asset={asset} open={infoOpen} onClose={() => setInfoOpen(false)} />
     <Modal open={confirmDelete} onClose={() => { if (!deleting) setConfirmDelete(false); }} title="Delete file" className={styles.folderModal}>
       <p>{inUse ? "This file is in use. Remove its references before deleting it." : `Delete “${asset.filename}”? You can restore it from Archived.`}</p>
@@ -322,6 +335,7 @@ export function MediaLibraryWorkspace({
   assets,
   builtInCount,
   canUpload,
+  canOrderPrints = false,
   errorMessage,
   filters,
   folders,
@@ -753,7 +767,7 @@ export function MediaLibraryWorkspace({
           ) : null}
         </section>
 
-        {selectedAsset ? <AssetInspector tags={tags} folders={folders} archived={filters.scope === "archived"} asset={selectedAsset} key={selectedAsset?.id || filters.scope} onClose={() => setSelectedId(null)} /> : null}
+        {selectedAsset ? <AssetInspector canOrderPrints={canOrderPrints} tags={tags} folders={folders} archived={filters.scope === "archived"} asset={selectedAsset} key={selectedAsset?.id || filters.scope} onClose={() => setSelectedId(null)} /> : null}
       </div>
 
       <UploadAssetsModal folders={folders.map(folder => folder.name)} defaultFolder={uploadFolder} initialFiles={uploadFiles} canUpload={canUpload} onClose={() => { setUploadOpen(false); setUploadFiles([]); }} open={uploadOpen} />

@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { assignedOffer, configureProduct } from "./configure";
 import { configuredPrintPrice } from "./pricing";
 import { livePrintsEnabled, liveWhccClient, whccRequest } from "./provider";
+import { requestWhccEditorLink } from "./hosted-editor";
 import { labImageUrl, localPrintImageUrl } from "./source";
 import { hostedPrintSandboxEnabled, localPrintFixturesEnabled } from "./whcc";
 import { galleryShoppingSelection } from "@/lib/portfolio/purchases";
@@ -92,18 +93,12 @@ async function printEditLink(session: { id: string; siteId: string; providerItem
   callback.searchParams.set("session", session.id);
   callback.searchParams.set("token", token);
   if (reopen) callback.searchParams.set("cart", "1");
-  const edit = await whccRequest(session.siteId, "commerce/configured-products/" + encodeURIComponent(session.providerItemId) + "/edit-link", {
-    redirects: {
+  return requestWhccEditorLink((path, body) => whccRequest(session.siteId, path, body),
+    session.providerItemId, session.environment, {
       complete: { text: reopen ? "Save to cart" : "Add to cart", url: callback.href + "&item=%EDITOR_ID%" },
       cancel: { text: reopen ? "Back to cart" : "Back to Jazzr", url: callback.href + "&cancel=1" },
-    },
-    settings: { hidePricing: true, disableUploads: true, productSwitcher: false, sizeSelector: true,
-      quantitySelector: false, multiProduct: false, addToProject: false, wallArrangement: false },
-  });
-  const url = new URL(edit.actions.edit.url);
-  const host = session.environment === "live" ? "https://editor.dragdrop.design" : "https://editor-stage.dragdrop.design";
-  if (url.origin !== host || url.username || url.password) throw new Error("Unrecognized print editor.");
-  return url.href;
+    }, { hidePricing: true, disableUploads: true, productSwitcher: false, sizeSelector: true,
+      quantitySelector: false, multiProduct: false, addToProject: false, wallArrangement: false });
 }
 
 export async function orderedPrints(db: Pick<Prisma.TransactionClient, "printCheckout">, siteId: string, designs: string[]) {

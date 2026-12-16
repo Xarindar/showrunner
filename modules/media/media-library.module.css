@@ -632,6 +632,7 @@
 .detailsModal .heroPreview { position: sticky; top: 0; aspect-ratio: auto; height: min(750px, calc(100svh - 140px)); background: var(--color-surface-sunken); }
 .inspectorOptions { min-width: 0; padding-inline-end: var(--space-2); }
 .inspectorOptions .inspectorSummary { padding-top: 0; }
+.printAction { margin-block-end: var(--space-4); }
 @media (max-width: 760px) {
   .detailsModal .inspectorScroll { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
   .detailsModal .heroPreview { position: relative; height: clamp(220px, 40svh, 360px); }

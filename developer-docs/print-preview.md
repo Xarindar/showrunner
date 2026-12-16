@@ -63,3 +63,13 @@ Saved designs are added to the cart once per editor session. The cart persists i
 For a hosted test shop with the website preview gate enabled, set the server-only `WHCC_TEST_PREVIEW_SITE_ID` to the studio's ID and connect its WHCC Test key. This routes that studio to WHCC staging and disables live payments and submissions. Artwork IDs prefixed `print-sandbox-` are available only while the hosted test shop is enabled.
 
 Run `node test/whcc-editor-browser.mjs` with the local Showrunner/Jazzr instances and the existing `PLAYWRIGHT_MODULE` and `CHROMIUM_PATH` options. The flow covers two saved prints, cart persistence, callback authorization and replay, one test shipping quote, cancellation, and removal.
+
+## Studio print orders from Media
+
+A studio owner or admin can open File details for a JPEG, PNG or WebP in Media and choose Order prints. The action requires a verified live WHCC connection and a public HTTPS Showrunner origin. Set the optional default under Settings → WHCC → Studio shipping address. A different shipping address applies only to that order. WHCC chooses the least costly shipping method it offers for the destination.
+
+Showrunner lists print and wall art types from the studio's live WHCC catalog. The selected type opens WHCC's hosted editor with the Media photo loaded. The editor owns product options, size, crop and quantity. A single-use return token reconnects the design to the studio administrator who opened it. The Showrunner review then offers the default studio address or a one-time shipping address and uses WHCC's wholesale quote, including shipping, available tax, and other lab charges. WHCC can reprice when it places the order, and bills the connected WHCC account. Studio orders use their own records and do not enter customer checkout.
+
+Showrunner keeps a reference for each confirmed submission attempt. On an interrupted response, Check status looks up the same reference. Retry same order reuses the original request and idempotency key while the quote remains current. The submission status distinguishes WHCC receipt from placement and shipping. Original media is served via an expiring, site- and file-scoped delivery URL for WHCC's production window.
+
+Run `node --import tsx --test test/studio-print-orders.test.mjs` to verify wholesale quoting, tenant and administrator scope, signed image delivery, and interrupted submission recovery with a provider double. Run `node test/media-library-browser.mjs --studio-print-only` with Playwright and Chromium to check the desktop and mobile dialogs with simulated WHCC responses.
