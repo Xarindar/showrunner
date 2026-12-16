@@ -4,9 +4,34 @@ import { Prisma } from "@prisma/client";
 import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getSiteSettings } from "@/lib/site";
-import { serviceLibraryInputSchema, type ServiceLibraryItem } from "@/lib/scheduling/service-library";
+import { serviceLibraryInputSchema, serviceLibraryItemSchema, type ServiceLibraryItem } from "@/lib/scheduling/service-library";
+import { slugify } from "@/lib/slug";
 
 import { libraryItemForDisplay } from "@/lib/scheduling/service-library-store";
+
+export async function saveServiceLibraryCategoryAction(input: unknown): Promise<{ category: string; error?: never } | { error: string; category?: never }> {
+  await requireAdmin("scheduling:manage");
+  const parsed = serviceLibraryItemSchema.shape.category.safeParse(input);
+  if (!parsed.success || !parsed.data) return { error: "Enter a category name between 1 and 120 characters." };
+  const { siteId } = await getSiteSettings();
+  const label = { equals: parsed.data, mode: "insensitive" } as const;
+  const saved = await prisma.serviceCategory.findFirst({ where: { siteId, name: label }, select: { name: true } });
+  if (saved) return { category: saved.name };
+
+  const legacy = await prisma.serviceLibraryItem.findFirst({ where: { siteId, category: label }, select: { category: true } });
+  const name = legacy?.category ?? parsed.data;
+  const baseSlug = slugify(name) || "category";
+  const sortOrder = await prisma.serviceCategory.count({ where: { siteId } });
+  for (let suffix = 1; ; suffix += 1) {
+    const slug = suffix === 1 ? baseSlug : `${baseSlug}-${suffix}`;
+    await prisma.serviceCategory.createMany({ data: { siteId, slug, name, sortOrder }, skipDuplicates: true });
+    const category = await prisma.serviceCategory.findUniqueOrThrow({
+      where: { siteId_slug: { siteId, slug } },
+      select: { name: true }
+    });
+    if (category.name.toLowerCase() === name.toLowerCase()) return { category: category.name };
+  }
+}
 
 export async function saveServiceLibraryItemAction(input: unknown): Promise<{ item: ServiceLibraryItem; error?: never } | { error: string; item?: never }> {
   await requireAdmin("scheduling:manage");
@@ -16,6 +41,11 @@ export async function saveServiceLibraryItemAction(input: unknown): Promise<{ it
   const { id, imageFraming, ...values } = parsed.data;
   if (values.mediaAssetId && !await prisma.mediaAsset.findFirst({ where: { id: values.mediaAssetId, siteId, isPrivate: false, deletedAt: null }, select: { id: true } })) return { error: "Choose a public photo from this business." };
   if (values.hourlyRateId && !await prisma.hourlyRate.findFirst({ where: { id: values.hourlyRateId, siteId }, select: { id: true } })) return { error: "Choose an hourly rate from this business." };
+  if (values.category
+    && !await prisma.serviceCategory.findFirst({ where: { siteId, name: values.category }, select: { id: true } })
+    && !await prisma.serviceLibraryItem.findFirst({ where: { siteId, category: values.category }, select: { id: true } })) {
+    return { error: "Choose a saved category, or use Add category to create one." };
+  }
   const data = { ...values, imageFraming: imageFraming ?? Prisma.DbNull, nameKey: values.name.toLowerCase() };
   try {
     if (id) {

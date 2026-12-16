@@ -12,9 +12,10 @@ export type SelectMenuOption = {
 type SelectMenuProps = {
   addAction?: { label: string; onClick: () => void };
   className?: string;
+  disabled?: boolean;
   id: string;
   label: string;
-  name: string;
+  name?: string;
   onValueChange?: (value: string) => void;
   options: SelectMenuOption[];
   value: string;
@@ -24,7 +25,7 @@ function normalizedValue(options: SelectMenuOption[], value: string) {
   return options.some((option) => option.value === value) ? value : options[0]?.value || "";
 }
 
-export function SelectMenu({ addAction, className, id, label, name, onValueChange, options, value }: SelectMenuProps) {
+export function SelectMenu({ addAction, className, disabled, id, label, name, onValueChange, options, value }: SelectMenuProps) {
   const generatedId = useId();
   const [open, setOpen] = useState(false);
   const [internalValue, setInternalValue] = useState(() => normalizedValue(options, value));
@@ -43,18 +44,9 @@ export function SelectMenu({ addAction, className, id, label, name, onValueChang
     const handlePointerDown = (event: PointerEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
     };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && rootRef.current?.contains(event.target as Node)) {
-        setOpen(false);
-        rootRef.current.querySelector<HTMLButtonElement>("button")?.focus();
-      }
-    };
-
     document.addEventListener("pointerdown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
     return () => {
       document.removeEventListener("pointerdown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
     };
   }, []);
 
@@ -87,8 +79,14 @@ export function SelectMenu({ addAction, className, id, label, name, onValueChang
 
   return (
     <div className={cx("ui-select-menu", className)} data-open={open ? "true" : undefined} ref={rootRef}
-      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
-      <input name={name} type="hidden" value={selectedOption.value} />
+      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
+      onKeyDown={event => {
+        if (event.key !== "Escape" || !open) return;
+        event.preventDefault();
+        setOpen(false);
+        rootRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+      }}>
+      {name && <input disabled={disabled} name={name} type="hidden" value={selectedOption.value} />}
       <label className="ui-select-label" htmlFor={id} id={labelId}>{label}</label>
       <div className="ui-select-control">
       <button
@@ -99,6 +97,7 @@ export function SelectMenu({ addAction, className, id, label, name, onValueChang
         aria-expanded={open}
         aria-haspopup="listbox"
         className="ui-select-trigger"
+        disabled={disabled}
         id={id}
         onClick={() => setOpen((current) => !current)}
         onKeyDown={handleTriggerKeyDown}

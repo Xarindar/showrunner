@@ -17,7 +17,7 @@ const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:
   build.onResolve({filter:/^\.\.\/rate-actions$/},()=>({path:'rates',namespace:'local-rates'}));
   build.onLoad({filter:/.*/,namespace:'local-rates'},()=>({contents:`import {hourlyRateInputSchema} from './lib/scheduling/pricing';export async function saveHourlyRateAction(input){const value=hourlyRateInputSchema.parse(input);return {rate:{id:'saved-rate',name:value.name,amountCents:value.amount}}}`,resolveDir:process.cwd(),loader:'js'}));
   build.onResolve({filter:/^\.\.\/service-library-actions$/},()=>({path:'library',namespace:'local-library'}));
-  build.onLoad({filter:/.*/,namespace:'local-library'},()=>({contents:'export async function saveServiceLibraryItemAction(){return {error:"Not used in this test"}}',loader:'js'}));
+  build.onLoad({filter:/.*/,namespace:'local-library'},()=>({contents:'export async function saveServiceLibraryCategoryAction(){}; export async function saveServiceLibraryItemAction(){return {error:"Not used in this test"}}',loader:'js'}));
 }}]});
 const css=bundle.outputFiles.find(file=>file.path.endsWith('.css')).text,js=bundle.outputFiles.find(file=>file.path.endsWith('.js')).text;
 const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});

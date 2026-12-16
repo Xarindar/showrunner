@@ -21,7 +21,9 @@ await build({ stdin: { resolveDir: process.cwd(), loader: 'tsx', contents: `
 ` }, bundle: true, outfile: `${output}.js`, jsx: 'automatic', loader: { '.woff2': 'dataurl', '.woff': 'dataurl' },
 define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}' }, logLevel: 'silent', plugins: [{ name: 'server-fixtures', setup(builder) {
   builder.onResolve({ filter: /\.\.\/(service-library-actions|rate-actions)$/ }, args => ({ path: args.path, namespace: 'server-fixture' }));
-  builder.onLoad({ filter: /.*/, namespace: 'server-fixture' }, () => ({ contents: 'export async function saveHourlyRateAction(){}; export async function saveServiceLibraryItemAction(input){window.savedLibraryInput=input;return {item:{...input,id:"extra",tags:[],priceCents:0}}}', loader: 'js' }));
+  builder.onResolve({ filter: /service-library-photo$/ }, () => ({ path: 'photo', namespace: 'server-fixture' }));
+  builder.onLoad({ filter: /^photo$/, namespace: 'server-fixture' }, () => ({ contents: 'export function ServiceLibraryPhoto(){return null}', loader: 'js' }));
+  builder.onLoad({ filter: /.*/, namespace: 'server-fixture' }, () => ({ contents: 'export async function saveHourlyRateAction(){}; export async function saveServiceLibraryCategoryAction(){}; export async function saveServiceLibraryItemAction(input){window.savedLibraryInput=input;return {item:{...input,id:"extra",tags:[],priceCents:0}}}', loader: 'js' }));
 } }] });
 const html = `<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${readFileSync(`${output}.css`, 'utf8')}</style></head><body><div id="root"></div><script>${readFileSync(`${output}.js`, 'utf8')}</script></body></html>`;
 const browser = await chromium.launch({ headless: true, ...(process.platform === 'win32' ? { channel: 'msedge' } : {}) });
