@@ -11,7 +11,7 @@
     "build": "prisma generate && next build --webpack",
     "start": "next start",
     "lint": "eslint .",
-    "test": "tsx --test test/**/*.test.ts test/gallery-print-shop.test.mjs test/gallery-mixed-cart.test.mjs test/print-editor-handoff.test.mjs && node --test test/site-preview.test.mjs",
+    "test": "tsx --test test/**/*.test.ts test/gallery-print-shop.test.mjs test/gallery-mixed-cart.test.mjs test/print-editor-handoff.test.mjs test/studio-print-orders.test.mjs && node --test test/site-preview.test.mjs",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",

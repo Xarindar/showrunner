@@ -7,6 +7,7 @@ import { summarizeMediaTags } from "@/lib/media-tags";
 import { mediaReferenceCount, mediaReferenceCountSelect } from "@/lib/media-usage";
 import { prisma } from "@/lib/prisma";
 import { getSiteSettings } from "@/lib/site";
+import { hasAdminPermission } from "@/lib/admin-permissions";
 import {
   MediaLibraryWorkspace,
   type MediaLibraryAsset,
@@ -255,7 +256,8 @@ export default async function MediaPage({ searchParams }: MediaPageProps) {
       assets={assets}
       builtInCount={globalMediaAssets.length}
       canUpload={isMediaUploadDriverConfigured(settings.mediaDriver)}
-      errorMessage={params.error === "missing-file" ? "Choose a file before uploading." : params.error || ""}
+      canOrderPrints={hasAdminPermission(user, "settings:update")}
+      errorMessage={params.error === "whcc-editor" ? "This WHCC editor return has expired. Start again from File details." : params.error === "missing-file" ? "Choose a file before uploading." : params.error || ""}
       filters={normalizedFilters}
       folders={Array.from(folderCounts, ([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name))}
       needsAltCount={needsAltCount}

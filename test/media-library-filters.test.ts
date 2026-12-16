@@ -31,6 +31,7 @@ test("home shows only unfiled assets; folders stay direct and search and filters
   const queries: unknown[] = [];
   const mocks: Record<string, unknown> = {
     "react/jsx-runtime": { jsx: (_type: unknown, props: unknown) => props },
+    "@/lib/admin-permissions": { hasAdminPermission: () => true },
     "@/lib/auth": { requireAdmin: async () => ({}), resolveDataScopeMode: async () => "ALL", getAccessibleMediaWhere: async (_user: unknown, _site: string, extra: object) => ({ siteId: "site-a", ...extra }) },
     "@/lib/global-media-assets": { globalMediaAssets: [] },
     "@/lib/media": { isMediaUploadDriverConfigured: () => true, mediaAssetIdFromUrl: () => "" },

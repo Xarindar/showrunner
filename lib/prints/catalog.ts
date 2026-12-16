@@ -1,18 +1,29 @@
 import "server-only";
 import { whccRequest } from "./provider";
 import { z } from "zod";
-const product = z.object({ ref: z.string(), name: z.string(), completion: z.enum(["api", "editor"]) });
+type CatalogRequest = (path: string, body?: unknown) => Promise<unknown>;
+
+const product = z.object({
+  ref: z.string(), name: z.string(), completion: z.enum(["api", "editor"]),
+  kind: z.string().nullish(),
+  quantity: z.object({ min: z.number().int().positive().optional(), default: z.number().int().positive().optional() }).nullish(),
+  requirements: z.object({ requiresDesign: z.boolean().optional() }).nullish(),
+});
 const page = z.object({ products: z.array(product), nextCursor: z.string().nullish() });
 const field = z.object({ field: z.string(), name: z.string(), values: z.array(z.object({ id: z.string(), name: z.string(), enabled: z.boolean().optional() })).optional() });
 
-export async function accountProducts(siteId: string) {
+export function accountProducts(siteId: string) {
+  return readAccountProducts(path => whccRequest(siteId, path));
+}
+
+export async function readAccountProducts(request: CatalogRequest) {
   const products: z.infer<typeof product>[] = [];
   const seen = new Set<string>();
   let cursor: string | null | undefined;
   do {
     const query = new URLSearchParams({ limit: "200" });
     if (cursor) query.set("cursor", cursor);
-    const result = page.parse(await whccRequest(siteId, "catalog/products?" + query));
+    const result = page.parse(await request("catalog/products?" + query));
     products.push(...result.products);
     cursor = result.nextCursor;
     if (cursor && seen.has(cursor)) throw new Error("WHCC returned an incomplete catalog.");
@@ -20,13 +31,22 @@ export async function accountProducts(siteId: string) {
   } while (cursor);
   return products;
 }
-export async function productDetail(siteId: string, ref: string) {
-  return product.extend({ sizedBy: z.array(z.string()).default([]), configuration: z.object({ fields: z.array(field) }).optional() }).parse(await whccRequest(siteId, "catalog/products/" + encodeURIComponent(ref)));
+export function productDetail(siteId: string, ref: string) {
+  return readProductDetail(path => whccRequest(siteId, path), ref);
 }
-export async function exploreOptions(siteId: string, ref: string, selections: Record<string, string>) {
+
+export async function readProductDetail(request: CatalogRequest, ref: string) {
+  return product.extend({ sizedBy: z.array(z.string()).default([]), configuration: z.object({ fields: z.array(field) }).optional() })
+    .parse(await request("catalog/products/" + encodeURIComponent(ref)));
+}
+export function exploreOptions(siteId: string, ref: string, selections: Record<string, string>) {
+  return readProductOptions((path, body) => whccRequest(siteId, path, body), ref, selections);
+}
+
+export async function readProductOptions(request: CatalogRequest, ref: string, selections: Record<string, string>, quantity = 1) {
   const choice = z.object({ allowedValues: z.array(z.string()).optional(), value: z.string().optional(),
     workflowChanges: z.record(z.string(), z.string()).optional() }).passthrough();
-  const response = await whccRequest(siteId, "catalog/products/" + encodeURIComponent(ref) + "/explorer", { quantity: 1, selections });
+  const response = await request("catalog/products/" + encodeURIComponent(ref) + "/explorer", { quantity, selections });
   return z.object({
     required: z.record(z.string(), choice), optional: z.record(z.string(), choice).default({}),
     invalid: z.record(z.string(), z.unknown()).default({}), canCreate: z.boolean(),

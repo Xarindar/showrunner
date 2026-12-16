@@ -43,6 +43,9 @@ model Site {
   printPricing              PrintPricing?
   whccLiveConnection       WhccLiveConnection?
   whccConnection           WhccConnection?
+  whccStudioSettings       WhccStudioSettings?
+  studioPrintOrders        StudioPrintOrder[]
+  studioPrintDesigns       StudioPrintDesign[]
   galleryPrintPlans        GalleryPrintPlan[]
   id                       String                       @id @default(cuid())
   tenantId                 String

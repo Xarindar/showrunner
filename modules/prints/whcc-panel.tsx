@@ -21,7 +21,7 @@ export function WhccPanel({ connection, liveRevision, fixtures }: { liveRevision
       instructions: [live ? "Under API access, choose Live. Request live access if it is pending." : "Under API access, choose Test to work with the WHCC test catalog.", "Create a key for Showrunner, then return here."] },
     { kind: "field", title: "Enter your WHCC API key", lead: `Copy the ${environment} key from WHCC Connected Accounts.`, link,
       field: { name: live ? "key" : "apiKey", label: `WHCC ${environment} API key`, secret: true, pattern: /^\S{1,512}$/ } },
-    { kind: "review", title: "Verify your WHCC connection", lead: live ? "Showrunner will check live fulfillment access. Once Payments is connected, paid print orders can be submitted to WHCC for production." : "Showrunner will check access to the test catalog. This verification places no order." }
+    { kind: "review", title: "Verify your WHCC connection", lead: live ? "Showrunner will check live fulfillment access. You can order your own prints from Media. Customer print checkout also requires a connected payment provider." : "Showrunner will check access to the test catalog. This verification places no order." }
   ], action: async (_previous, data) => {
     data.set("revision", String(live ? liveRevision : connection?.revision || 0));
     data.set("intent", "connect");

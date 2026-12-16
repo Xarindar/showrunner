@@ -48,6 +48,7 @@ export function isServiceAddOn(item: { pricingType?: string; priceCents?: number
 export type ServiceLibraryResults = {
   items: ServiceLibraryItem[];
   categories: string[];
+  editingCategory?: string;
   tags: string[];
   page: number;
   pageCount: number;

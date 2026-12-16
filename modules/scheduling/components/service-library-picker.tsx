@@ -5,11 +5,12 @@ import { useEffect, useId, useState } from "react";
 import { ArrowLeft, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
+import { SelectMenu } from "@/components/ui/select-menu";
 import { Switch } from "@/components/ui/switch";
 import { Modal } from "@/components/ui/modal";
 import { isServiceAddOn, serviceLibraryInputSchema, type ServiceLibraryItem, type ServiceLibraryResults } from "@/lib/scheduling/service-library";
 import type { SessionOffering } from "@/lib/scheduling/session-offering";
-import { saveServiceLibraryItemAction } from "../service-library-actions";
+import { saveServiceLibraryCategoryAction, saveServiceLibraryItemAction } from "../service-library-actions";
 import styles from "./service-library-picker.module.css";
 import type { HourlyRate, AddOnPricingType } from "@/lib/scheduling/pricing";
 import { ServicePricingFields } from "./service-pricing-fields";
@@ -20,6 +21,50 @@ type PackageServices = Pick<SessionOffering["tiers"][number], "coverageIds"> & {
 
 import { ServiceLibraryPhoto } from "./service-library-photo";
 import { centeredFraming } from "@/modules/content/studio/image-framing";
+
+function AddCategoryDialog({ onSave, onClose }: { onSave: (category: string) => void; onClose: () => void }) {
+  const [name, setName] = useState("");
+  const [saving, setSaving] = useState(false);
+  const notify = useNotify();
+
+  async function save() {
+    if (saving) return;
+    if (!name.trim()) {
+      notify("Enter a category name.", "danger");
+      return;
+    }
+    setSaving(true);
+    try {
+      const result = await saveServiceLibraryCategoryAction(name);
+      if (result.error) notify(result.error, "danger");
+      else if (result.category) {
+        notify(`Category “${result.category}” selected.`);
+        onSave(result.category);
+      }
+    } catch {
+      notify("The category could not be saved. Please try again.", "danger");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <Modal open title="Add category" onClose={() => { if (!saving) onClose(); }}>
+    <div className="stack">
+      <Field label="Category name"><Input autoFocus maxLength={120} value={name} disabled={saving}
+        onChange={event => setName(event.target.value)}
+        onKeyDown={event => {
+          if (event.key !== "Enter") return;
+          event.preventDefault();
+          event.stopPropagation();
+          void save();
+        }} /></Field>
+      <div className="module-modal-actions">
+        <Button type="button" variant="secondary" disabled={saving} onClick={onClose}>Cancel</Button>
+        <Button type="button" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save category"}</Button>
+      </div>
+    </div>
+  </Modal>;
+}
 
 export function ServiceLibraryPicker({ canUpload = false, packageFields = [...packageFieldNames], selectedItems, editingItem, onChoose, onClose, embedded = false, rates, onRateSaved, optional = false, packageServices }: {
   canUpload?: boolean;
@@ -36,7 +81,7 @@ export function ServiceLibraryPicker({ canUpload = false, packageFields = [...pa
   const id = useId();
   const notify = useNotify();
   const [view, setView] = useState<"library" | "edit">(editingItem ? "edit" : "library");
-  const [form, setForm] = useState({ id: editingItem?.libraryItemId, mediaAssetId: editingItem?.mediaAssetId || null, imageUrl: editingItem?.imageUrl || "", imageFraming: editingItem?.imageFraming || centeredFraming, name: editingItem?.name || "", description: editingItem?.description || "", category: editingItem?.category || "", tags: editingItem?.tags?.join(", ") || "", pricingType: (editingItem?.pricingType ?? "FLAT_RATE") as AddOnPricingType, hourlyRateId: editingItem?.hourlyRateId ?? "", price: editingItem?.priceCents == null ? "" : (editingItem.priceCents / 100).toFixed(2) });
+  const [form, setForm] = useState({ id: editingItem?.libraryItemId, mediaAssetId: editingItem?.mediaAssetId || null, imageUrl: editingItem?.imageUrl || "", imageFraming: editingItem?.imageFraming || centeredFraming, name: editingItem?.name || "", description: editingItem?.description || "", category: editingItem?.libraryItemId ? undefined : editingItem?.category ?? "", tags: editingItem?.tags?.join(", ") || "", pricingType: (editingItem?.pricingType ?? "FLAT_RATE") as AddOnPricingType, hourlyRateId: editingItem?.hourlyRateId ?? "", price: editingItem?.priceCents == null ? "" : (editingItem.priceCents / 100).toFixed(2) });
   const [deliverableChanges, setDeliverableChanges] = useState(editingItem?.deliverables || {});
   const [availableAsAddOn, setAvailableAsAddOn] = useState(isServiceAddOn(editingItem ?? {}));
   const [q, setQ] = useState("");
@@ -48,22 +93,24 @@ export function ServiceLibraryPicker({ canUpload = false, packageFields = [...pa
   const [coverageIds, setCoverageIds] = useState(packageServices?.coverageIds ?? []);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [addingCategory, setAddingCategory] = useState(false);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
   const remaining = (optional ? 50 : 100) - selectedItems.length;
+  const editId = editingItem?.libraryItemId;
+  const selectedCategory = form.category ?? results.editingCategory ?? editingItem?.category;
 
   useEffect(() => {
     document.getElementById(`${id}-${view === "library" ? "search" : "name"}`)?.focus();
   }, [id, view]);
 
   useEffect(() => {
-    if (view !== "library") return;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       setLoading(true);
       setError("");
       try {
-        const params = new URLSearchParams({ q, category, tag, page: String(page), ...(optional ? { addOnsOnly: "true" } : {}) });
+        const params = new URLSearchParams({ q, category, tag, page: String(page), ...(optional ? { addOnsOnly: "true" } : {}), ...(editId ? { editId } : {}) });
         const response = await fetch(`/api/scheduling/service-library?${params}`, { signal: controller.signal, cache: "no-store" });
         if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) throw new Error("Library unavailable");
         const data: ServiceLibraryResults = await response.json();
@@ -75,7 +122,7 @@ export function ServiceLibraryPicker({ canUpload = false, packageFields = [...pa
       }
     }, 200);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [q, category, tag, page, view, reload, optional]);
+  }, [q, category, tag, page, reload, optional, editId]);
 
   function changeFilter(setValue: (value: string) => void, value: string) {
     setValue(value);
@@ -84,7 +131,9 @@ export function ServiceLibraryPicker({ canUpload = false, packageFields = [...pa
   }
 
   async function save() {
-    const parsed = serviceLibraryInputSchema.safeParse({ ...form, deliverables: deliverableChanges, availableAsAddOn });
+    if (selectedCategory === undefined) return;
+    const input = { ...form, category: selectedCategory, deliverables: deliverableChanges, availableAsAddOn };
+    const parsed = serviceLibraryInputSchema.safeParse(input);
     if (!parsed.success) {
       notify(parsed.error.issues[0].message, "danger");
       document.getElementById(`${id}-${String(parsed.error.issues[0].path[0])}`)?.focus();
@@ -92,9 +141,8 @@ export function ServiceLibraryPicker({ canUpload = false, packageFields = [...pa
     }
     if (optional && !isServiceAddOn(parsed.data)) { notify("Enable Available as an add-on and set its price before adding it to Suggested Add-Ons.", "danger"); return; }
     setSaving(true);
-    setError("");
     try {
-      const result = await saveServiceLibraryItemAction({ ...form, deliverables: deliverableChanges, availableAsAddOn });
+      const result = await saveServiceLibraryItemAction(input);
       if (result.error) { notify(result.error, "danger"); return; }
       if (result.item) {
         const selection = [...picked.filter(item => item.id !== result.item.id), result.item];
@@ -117,7 +165,7 @@ export function ServiceLibraryPicker({ canUpload = false, packageFields = [...pa
     {view === "library" ? <>
       <div className={styles.toolbar}>
         <Field label="Search services"><Input id={`${id}-search`} type="search" value={q} maxLength={120} placeholder="Name, description or tag" onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} onChange={event => changeFilter(setQ, event.target.value)} /></Field>
-        <Button type="button" variant="secondary" disabled={picked.length >= remaining} onClick={() => { setForm({ id: undefined, mediaAssetId: null, imageUrl: "", imageFraming: centeredFraming, name: q.trim(), description: "", category: "", tags: "", pricingType: "FLAT_RATE", hourlyRateId: "", price: "" }); setAvailableAsAddOn(optional); setError(""); setView("edit"); }}><Plus size={16} />New service</Button>
+        <Button type="button" variant="secondary" disabled={picked.length >= remaining} onClick={() => { setForm({ id: undefined, mediaAssetId: null, imageUrl: "", imageFraming: centeredFraming, name: q.trim(), description: "", category: "", tags: "", pricingType: "FLAT_RATE", hourlyRateId: "", price: "" }); setAvailableAsAddOn(optional); setView("edit"); }}><Plus size={16} />New service</Button>
       </div>
       <div className={styles.filters}>
         <Field label="Category"><Select value={category} onChange={event => changeFilter(setCategory, event.target.value)}><option value="">All categories</option>{results.categories.map(value => <option key={value}>{value}</option>)}</Select></Field>
@@ -170,10 +218,20 @@ export function ServiceLibraryPicker({ canUpload = false, packageFields = [...pa
       </div></footer>
     </> : <>
       <div className={`ui-dialog-scroll ${styles.editBody}`} onKeyDown={event => { if (event.key === "Enter" && event.target instanceof HTMLInputElement) { event.preventDefault(); if (!saving) void save(); } }}>
-        {!editingItem && <Button type="button" variant="ghost" className={styles.back} disabled={saving} onClick={() => { setError(""); setView("library"); }}><ArrowLeft size={16} />Service library</Button>}
+        {!editingItem && <Button type="button" variant="ghost" className={styles.back} disabled={saving} onClick={() => setView("library")}><ArrowLeft size={16} />Service library</Button>}
         <p className={styles.hint}>Save a reusable service. Its description can be used in client-facing session and package details.</p>
         <ServiceLibraryPhoto canUpload={canUpload} value={form} onChange={photo => setForm(current => ({ ...current, ...photo }))} />
         <Field label="Service name"><Input id={`${id}-name`} value={form.name} required maxLength={120} disabled={saving} onChange={event => setForm({ ...form, name: event.target.value })} /></Field>
+        <SelectMenu id={`${id}-category`} label="Category" className="ui-select-field"
+          disabled={saving || selectedCategory === undefined}
+          value={selectedCategory ?? ""} onValueChange={value => setForm(current => ({ ...current, category: value }))}
+          options={[
+            { label: selectedCategory === undefined ? (error ? "Category unavailable" : "Loading category…") : "No category", value: "" },
+            ...[...new Set([...results.categories, selectedCategory ?? ""])].filter(Boolean).sort((a, b) => a.localeCompare(b))
+              .map(value => ({ label: value, value }))
+          ]}
+          addAction={{ label: "Add category", onClick: () => setAddingCategory(true) }} />
+        {error && <Button type="button" variant="ghost" className={styles.back} onClick={() => setReload(value => value + 1)}>Retry loading categories</Button>}
         <Field label="Description" hint="Describe what the client receives. Avoid private or internal notes."><Textarea id={`${id}-description`} value={form.description} maxLength={2000} rows={4} disabled={saving} onChange={event => setForm({ ...form, description: event.target.value })} /></Field>
         <Switch label="Available as an add-on" description="Charge only when added separately. Including this service in a package doesn't change its price." variant="inline" checked={availableAsAddOn} disabled={saving} onChange={event => setAvailableAsAddOn(event.target.checked)} />
         {availableAsAddOn && <div className={styles.addOnPricing}>
@@ -186,13 +244,17 @@ export function ServiceLibraryPicker({ canUpload = false, packageFields = [...pa
           <p className={styles.hint}>Add these amounts when this service is included or selected. Per-unit add-ons multiply them by the chosen quantity.</p>
           {([ ["finalPhotos", "Additional photos"], ["locations", "Additional locations"], ["outfitChanges", "Additional outfit changes"] ] as const).filter(([key]) => packageFields.includes(key)).map(([key, label]) => <Field key={key} label={label}><Input type="number" min={0} max={10000} step={1} disabled={saving} value={deliverableChanges[key] ?? ""} onChange={event => setDeliverableChanges({ ...deliverableChanges, [key]: event.target.value === "" ? undefined : Number(event.target.value) })} /></Field>)}
         </details>}
-        <Field label="Category" hint="For example, Weddings or Portraits."><Input id={`${id}-category`} value={form.category} maxLength={120} disabled={saving} onChange={event => setForm({ ...form, category: event.target.value })} /></Field>
         <Field label="Tags" hint="Separate tags with commas."><Input id={`${id}-tags`} value={form.tags} maxLength={1500} disabled={saving} onChange={event => setForm({ ...form, tags: event.target.value })} /></Field>
       </div>
       <footer className={styles.footer}><span className={styles.hint}>Library changes are saved immediately.</span><div className="module-modal-actions">
         <Button type="button" variant="ghost" disabled={saving} onClick={onClose}>Cancel</Button>
-        <Button type="button" disabled={saving} onClick={save}>{saving ? "Saving…" : editingItem?.name ? "Save changes" : "Create and add"}</Button>
+        <Button type="button" disabled={saving || selectedCategory === undefined} onClick={save}>{saving ? "Saving…" : editingItem?.name ? "Save changes" : "Create and add"}</Button>
       </div></footer>
+      {addingCategory && <AddCategoryDialog onClose={() => setAddingCategory(false)} onSave={value => {
+        setForm(current => ({ ...current, category: value }));
+        setReload(current => current + 1);
+        setAddingCategory(false);
+      }} />}
     </>}
   </>;
   if (embedded) return <div className={`${styles.modal} ${styles.embedded}`} role="region" aria-label="Package service selection">{content}</div>;
