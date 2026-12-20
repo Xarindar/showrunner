@@ -94,7 +94,7 @@ The app queues email through the shared outbox. `SMTP_HOST` is required for prod
 
 ## Workers and operations
 
-These commands exist in `package.json`; provision the workers needed by enabled features. The web process does not run them on an implicit timer.
+The production web process checks the email delivery queue every minute. Use the email command for a manual run. Schedule the other jobs when their features are enabled and verify execution from recent results.
 
 | Command | Job |
 | --- | --- |

@@ -284,7 +284,6 @@ export default async function BillingPage({ searchParams }: BillingPageProps) {
         <div>
           <p className="eyebrow">Billing</p>
           <h1>Billing</h1>
-          <p>Create billing records, compute totals server-side, attach documents, and track status through paid or accepted.</p>
         </div>
       </header>
 
@@ -446,26 +445,19 @@ export default async function BillingPage({ searchParams }: BillingPageProps) {
             null}
             </div>
             <div className="subpanel form-grid">
-              <h3 className="subsection-title">Client link and payment handoff</h3>
-              <EqualGrid>
-                <div>
-                  <p className="ui-zero">Client document</p>
-                  <span className="ui-badge">Customer document links are unavailable</span>
-                </div>
-              </EqualGrid>
               <div className="subpanel form-grid">
                 <div className="page-header flush-header">
                   <div>
-                    <h3 className="subsection-title">Stripe Checkout link</h3>
+                    <h3 className="subsection-title">Payment link</h3>
                     <p>
                       {selectedDocument.checkoutUrl ?
-                    "Hosted payment link is attached." :
-                    "No hosted payment link is attached."}
+                    "Payment link added." :
+                    "No payment link."}
                     </p>
                   </div>
                   {selectedDocument.checkoutUrl ?
                 <ButtonAnchor href={selectedDocument.checkoutUrl} target="_blank" rel="noreferrer" variant="secondary">
-                      Open link
+                      Open payment link
                     </ButtonAnchor> :
                 null}
                 </div>
@@ -474,7 +466,7 @@ export default async function BillingPage({ searchParams }: BillingPageProps) {
                     <input type="hidden" name="id" value={selectedDocument.id} />
                     <EqualGrid>
                       <div className="ui-field">
-                        <label htmlFor={`billing-${selectedDocument.id}-checkout`}>Stripe Checkout URL</label>
+                        <label htmlFor={`billing-${selectedDocument.id}-checkout`}>Payment link URL</label>
                         <input
                       id={`billing-${selectedDocument.id}-checkout`}
                       name="checkoutUrl"

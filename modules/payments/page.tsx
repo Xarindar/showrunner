@@ -112,7 +112,7 @@ export default async function PaymentsPage({ searchParams }: PaymentsPageProps) 
         : "Connect your own Stripe account with guided setup for cards and eligible wallets.",
       manageDetail: stripeConnected
         ? `${stripeCredential?.displayName || "Stripe account"} · ${stripeMode}.${lastChecked(stripeCredential)}`
-        : "Stripe is not connected yet."
+        : "Connect Stripe to accept its payment methods."
     },
     {
       provider: "SQUARE",
@@ -129,7 +129,7 @@ export default async function PaymentsPage({ searchParams }: PaymentsPageProps) 
         ? `Square's refresh authorization was lost. Reconnect now; the current access token expires on ${squareCredential?.expiresAt?.toISOString().slice(0, 10) || "its existing expiry date"}.`
         : squareConnected
         ? `${squareCredential?.displayName || "Square"} · ${squareEnv}.${squareAutomatic ? squareSyncStale ? " Automatic payment updates are delayed. Re-check the connection or replace its credentials." : " Payment and refund updates are checked automatically, usually within a minute." : lastChecked(squareCredential)}`
-        : "Square is not connected yet."
+        : "Connect Square to accept payments."
     },
     {
       provider: "PAYPAL",
@@ -139,7 +139,7 @@ export default async function PaymentsPage({ searchParams }: PaymentsPageProps) 
       headline: paypalConnected
         ? `${paypalEnv} app connected.${lastChecked(paypalCredential)}`
         : "Connect your own PayPal Business account with guided setup.",
-      manageDetail: paypalConnected ? `${paypalEnv} app connected.${lastChecked(paypalCredential)}` : "PayPal is not connected yet."
+      manageDetail: paypalConnected ? `${paypalEnv} app connected.${lastChecked(paypalCredential)}` : "Connect PayPal to accept payments."
     }
   ];
 

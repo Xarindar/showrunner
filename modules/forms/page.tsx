@@ -483,7 +483,7 @@ export default async function FormsPage({ searchParams }: FormsPageProps) {
           <input id="form-name" name="name" required />
         </div>
         <div className="ui-field">
-          <label htmlFor="form-slug">Public URL slug</label>
+          <label htmlFor="form-slug">Page address</label>
           <input id="form-slug" name="slug" placeholder="contact-inquiry" />
         </div>
       </EqualGrid>
@@ -555,7 +555,7 @@ export default async function FormsPage({ searchParams }: FormsPageProps) {
           <ClipboardList size={22} />
           <h3>{activeCount} active forms</h3>
           <p className="lead lead-compact">
-            Available for public pages, inquiry flows, and intake links.
+            Publish a form before sharing it.
           </p>
         </Card>
         <Card>
@@ -688,7 +688,7 @@ export default async function FormsPage({ searchParams }: FormsPageProps) {
                 <input id={`selected-${selectedForm.id}-name`} name="name" defaultValue={selectedForm.name} required />
               </div>
               <div className="ui-field">
-                <label htmlFor={`selected-${selectedForm.id}-slug`}>Public URL slug</label>
+                <label htmlFor={`selected-${selectedForm.id}-slug`}>Page address</label>
                 <input id={`selected-${selectedForm.id}-slug`} name="slug" defaultValue={selectedForm.slug} />
               </div>
             </EqualGrid>

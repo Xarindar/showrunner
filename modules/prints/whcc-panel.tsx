@@ -8,20 +8,20 @@ import { ConnectWizard, type WizardConfig } from "@/modules/payments/components/
 import { updateLiveLab } from "./pricing-actions";
 import styles from "./prints.module.css";
 
-export function WhccPanel({ connection, liveRevision, fixtures }: { liveRevision: number; connection: { revision: number; mocked: boolean } | null; fixtures: boolean }) {
+export function WhccPanel({ connection, liveRevision, fixtures, orderStatus }: { liveRevision: number; connection: { revision: number; mocked: boolean } | null; fixtures: boolean; orderStatus: string }) {
   const [open, setOpen] = useState(false);
   const [state, action, pending] = useActionState(saveWhccConnection, {});
   const [environment, setEnvironment] = useState<"test" | "live" | null>(null);
   const [liveState, disconnectLive, livePending] = useActionState(updateLiveLab, {});
   const live = environment === "live";
-  const name = live ? "WHCC Live" : "WHCC Test";
+  const name = live ? "live WHCC" : "test WHCC";
   const link = { href: "https://www.whcc.com/account/connected-accounts/", label: "Open WHCC Connected Accounts" };
   const wizard: WizardConfig = { provider: "WHCC", name, steps: [
     { kind: "intro", title: "Open your studio’s WHCC account", lead: "Sign in to the account that will produce your prints.", link,
       instructions: [live ? "Under API access, choose Live. Request live access if it is pending." : "Under API access, choose Test to work with the WHCC test catalog.", "Create a key for Showrunner, then return here."] },
     { kind: "field", title: "Enter your WHCC API key", lead: `Copy the ${environment} key from WHCC Connected Accounts.`, link,
       field: { name: live ? "key" : "apiKey", label: `WHCC ${environment} API key`, secret: true, pattern: /^\S{1,512}$/ } },
-    { kind: "review", title: "Verify your WHCC connection", lead: live ? "Showrunner will check live fulfillment access. You can order your own prints from Media. Customer print checkout also requires a connected payment provider." : "Showrunner will check access to the test catalog. This verification places no order." }
+    { kind: "review", title: "Verify your WHCC connection", lead: live ? "Live WHCC fulfills real print orders. Customer orders also require a live checkout account." : "Check the test catalog. This won’t place an order." }
   ], action: async (_previous, data) => {
     data.set("revision", String(live ? liveRevision : connection?.revision || 0));
     data.set("intent", "connect");
@@ -33,15 +33,14 @@ export function WhccPanel({ connection, liveRevision, fixtures }: { liveRevision
   return <div className={styles.panel}>
     {state.error ? <Notification eventKey={state} tone="danger">{state.error}</Notification> : null}
     {state.message ? <Notification eventKey={state}>{state.message}</Notification> : null}
-    <h2>{connection ? connection.mocked ? "Mock test connection" : "Test connection verified" : "WHCC is disconnected"}</h2>
-    <p>Use your own WHCC test API key. Showrunner verifies read-only catalog access on WHCC’s test host and encrypts the key for this studio.</p>
-    <p>Customers pay shipping on print orders, including package prints.</p>
-    <Button onClick={() => setEnvironment("test")}>{connection ? "Replace WHCC connection" : "Connect WHCC"}</Button>
-    {connection ? <form action={action}><input type="hidden" name="revision" value={connection.revision} /><Button variant="secondary" name="intent" value="disconnect" disabled={pending}>Disconnect WHCC</Button></form> : null}
-    <h2>Live fulfillment</h2>
-    <p>{liveRevision ? "Live WHCC connection verified" : "Live WHCC is disconnected"}</p>
-    <Button variant="secondary" onClick={() => setEnvironment("live")}>{liveRevision ? "Replace live WHCC connection" : "Connect live WHCC"}</Button>
-    {liveRevision > 0 && <form action={disconnectLive}><input type="hidden" name="revision" value={liveRevision} /><Button name="intent" value="disconnect" variant="secondary" disabled={livePending}>Disconnect live WHCC</Button></form>}
+    <h2>Print orders</h2>
+    <p>{orderStatus}</p>
+    <h3>Live account</h3>
+    <Button variant="secondary" onClick={() => setEnvironment("live")}>{liveRevision ? "Replace live account" : "Connect live account"}</Button>
+    {liveRevision > 0 && <form action={disconnectLive}><input type="hidden" name="revision" value={liveRevision} /><Button name="intent" value="disconnect" variant="secondary" disabled={livePending}>Disconnect live account</Button></form>}
+    <h3>Test account</h3>
+    <Button variant="secondary" onClick={() => setEnvironment("test")}>{connection ? "Replace test account" : "Connect test account"}</Button>
+    {connection ? <form action={action}><input type="hidden" name="revision" value={connection.revision} /><Button variant="secondary" name="intent" value="disconnect" disabled={pending}>Disconnect test account</Button></form> : null}
     {liveState.error && <Notification tone="danger" eventKey={liveState}>{liveState.error}</Notification>}
     {liveState.message && <Notification eventKey={liveState}>{liveState.message}</Notification>}
     {environment && <ConnectWizard open config={wizard} defaultUseForCheckout={false} onClose={() => setEnvironment(null)} />}

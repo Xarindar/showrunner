@@ -379,16 +379,13 @@ export function ManageProviderModal({
       {disconnectState.status === "error" ? <Notification tone="danger" eventKey={disconnectState}>{disconnectState.message}</Notification> : null}
 
       {provider === "STRIPE" && webhookMissing ? (
-        <p className="error ui-zero">
-          Stripe is connected, but the payment webhook could not be created automatically, so payment
-          updates will not arrive. Choose &quot;Replace connection&quot; to repair payment notifications.
-        </p>
+        <p>Payment updates aren’t reaching Showrunner. Replace the Stripe connection to restore them.</p>
       ) : null}
 
       {provider === "SQUARE" && webhookMissing && webhookKeyState.status !== "success" ? (
         <form action={webhookKeyAction} className="form-grid">
           <Field
-            hint="One-click connect stores your Square tokens, but Square only shares webhook signature keys in its Developer dashboard. Paste the key for the webhook subscription that points at this site."
+            hint="Copy the signature key for this website from the Square Developer Dashboard."
             label="Square webhook signature key">
             <Input autoComplete="off" name="squareWebhookSignatureKey" placeholder="Signature key" type="password" />
           </Field>

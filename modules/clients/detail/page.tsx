@@ -614,7 +614,7 @@ export default async function ClientDetailPage({ params, searchParams }: ClientD
         variant="document"
       />
       {!clientDocumentUploadEnabled ? (
-        <p className="muted-text ui-zero">Document uploads need Server asset folder, S3, or R2 media storage configured.</p>
+        <p className="muted-text ui-zero">Document uploads are unavailable. Contact support to turn them on.</p>
       ) : null}
       <div className="ui-field">
         <label htmlFor="client-document-notes">Notes</label>

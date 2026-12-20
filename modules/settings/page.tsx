@@ -1,5 +1,4 @@
 import { Notification } from "@/components/ui/notifications";
-import Link from "next/link";
 import { Save } from "lucide-react";
 import { MediaDriver, MediaVariantType } from "@prisma/client";
 import { dataScopePresets, parseDataScopeConfig, requireAdmin, scopableModules } from "@/lib/auth";
@@ -8,9 +7,7 @@ import { EMBED_SCOPES } from "@/lib/embed/scopes";
 import { enumLabel } from "@/lib/format";
 import { isMediaUploadDriverConfigured, mediaAssetDisplayUrl, mediaAssetIdFromUrl } from "@/lib/media";
 import { prisma } from "@/lib/prisma";
-import { isRequiredModule } from "@/shell/modules";
-import type { ModuleStatus } from "@/shell/module-types";
-import { getPlatformStatus, platformFoundationItems } from "@/lib/platform-status";
+import { isRequiredModule, moduleRegistry } from "@/shell/modules";
 import { getSiteSettings } from "@/lib/site";
 import { emailBrandProfiles } from "@/lib/email/brand-profiles";
 import { publicEmailImage } from "@/lib/email/customer-brand";
@@ -39,8 +36,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
   await requireAdmin("settings:update");
   const [{ saved, error }, settings] = await Promise.all([searchParams, getSiteSettings()]);
   const currentLogoAssetId = mediaAssetIdFromUrl(settings.logoImageUrl);
-  const [platformStatus, apiKeys, logoAssets, currentLogoAsset, emailLogos] = await Promise.all([
-    getPlatformStatus(settings),
+  const [apiKeys, logoAssets, currentLogoAsset, emailLogos] = await Promise.all([
     listSiteApiKeys(settings.siteId),
     prisma.mediaAsset.findMany({
       where: { siteId: settings.siteId, deletedAt: null, isPrivate: false },
@@ -94,9 +90,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
     <div className="stack">
       <header className="page-header">
         <div>
-          <p className="eyebrow">Settings</p>
           <h1>Settings</h1>
-          <p>Business details, visual basics, media mode, module state, and platform foundations for multi-site, roles, audit, and policy controls.</p>
         </div>
       </header>
 
@@ -108,10 +102,6 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
       <Card aria-label="Payments" as="section" minHeight="none" bodyClassName="form-grid">
         <div>
           <h2 className="compact-title">Payments</h2>
-          <p>
-            Connecting payment accounts and choosing how customers pay now lives in the dedicated{" "}
-            <Link href="/admin/modules/payments">Payments</Link> module, with a guided step-by-step setup.
-          </p>
         </div>
         <div>
           <ButtonLink href="/admin/modules/payments">Open Payments</ButtonLink>
@@ -135,7 +125,6 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
         <section className="subpanel form-grid">
           <div>
             <h2 className="compact-title">Analytics and privacy</h2>
-            <p>Configure client-side adapter IDs and the server-enforced retention window. Consent UI remains a separate release gate.</p>
           </div>
           <EqualGrid>
             <div className="ui-field">
@@ -153,7 +142,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
               <input id="metaPixelId" name="metaPixelId" defaultValue={settings.metaPixelId} placeholder="123456789012345" />
             </div>
             <div className="ui-field">
-              <label htmlFor="analyticsRetentionDays">Analytics retention (days)</label>
+              <label htmlFor="analyticsRetentionDays">Keep analytics data for (days)</label>
               <input
                 id="analyticsRetentionDays"
                 name="analyticsRetentionDays"
@@ -177,51 +166,41 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
 
         <section className="subpanel form-grid">
           <div>
-            <h2 className="compact-title">Module enablement</h2>
-            <p>Enabled modules appear in the sidebar. Required platform modules stay on so the admin shell remains reachable.</p>
+            <h2 className="compact-title">Tools in the sidebar</h2>
           </div>
           <div className="module-toggle-grid">
-            {platformStatus.modules.map((item) => {
-              const status = item.module.status as ModuleStatus;
-              const required = isRequiredModule(item.module.id);
+            {moduleRegistry.filter(module => module.status === "active").map((module) => {
+              const required = isRequiredModule(module.id);
 
               return (
-                <div key={item.module.id} className="module-toggle-row">
-                  {required ? <input type="hidden" name="enabledModules" value={item.module.id} /> : null}
+                <div key={module.id} className="module-toggle-row">
+                  {required ? <input type="hidden" name="enabledModules" value={module.id} /> : null}
                   <Switch
-                    aria-label={`Enable ${item.module.label}`}
+                    aria-label={`Enable ${module.label}`}
                     name="enabledModules"
-                    value={item.module.id}
-                    defaultChecked={item.enabled || required}
-                    disabled={status === "future" || required} />
+                    value={module.id}
+                    defaultChecked={settings.enabledModuleIds.includes(module.id) || required}
+                    disabled={required} />
                   
                   <span className="module-toggle-main">
                     <span>
-                      <strong>{item.module.label}</strong>
+                      <strong>{module.label}</strong>
                       {required ? <span className="ui-badge">Required</span> : null}
                     </span>
-                    <small>{item.module.readiness.summary}</small>
-                    {item.module.readiness.primaryGap ? <small>{item.module.readiness.primaryGap}</small> : null}
                   </span>
-                  <span className={item.pillClassName}>{item.readinessLabel}</span>
                 </div>);
 
             })}
           </div>
         </section>
 
-        <section className="subpanel form-grid">
-          <div>
-            <h2 className="compact-title">Security and data foundations</h2>
-            <p>These schema and policy items track what is in place and what remains before multi-site rollout.</p>
-          </div>
-          {dataScopeModules.length ?
+        {dataScopeModules.length ? <section className="subpanel form-grid">
           <div className="subpanel form-grid">
               <EqualGrid>
                 <div>
                   <h3>Record access scope</h3>
                   <p className="ui-zero">
-                    Choose whether constrained roles can see all records in a module or only records they own.
+                    Choose which records each role can see.
                   </p>
                 </div>
                 <div className="ui-field">
@@ -241,7 +220,6 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
               <div className="module-toggle-row" key={module.id}>
                     <span className="module-toggle-main">
                       <strong>{module.label}</strong>
-                      <small>Manifest-owned scope for {module.id} records.</small>
                     </span>
                     <span className="ui-zero">
                       {module.scopableRoles.map((role) =>
@@ -257,21 +235,8 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
                   </div>
               )}
               </div>
-            </div> :
-          null}
-          <div className="foundation-list">
-            {platformFoundationItems.map((item) =>
-            <div className="foundation-row" key={item.key}>
-                <span className={item.status === "schema-ready" ? "ui-badge ui-badge-success" : "ui-badge ui-badge-warning"}>{item.status.replaceAll("-", " ")}</span>
-                <span>
-                  <strong>{item.title}</strong>
-                  <small>{item.detail}</small>
-                  <small>Models: {item.models.join(", ")}</small>
-                </span>
-              </div>
-            )}
-          </div>
-        </section>
+            </div>
+        </section> : null}
 
         <Button type="submit">
           <Save size={18} />
@@ -289,14 +254,11 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
         </div>
       ))}
 
+      <details className="ui-disclosure">
+      <summary>Developer settings</summary>
       <Card aria-label="Embeds and public API" as="section" minHeight="none" bodyClassName="form-grid">
         <div>
           <h2 className="compact-title">Embeds &amp; public API</h2>
-          <p>
-            Publishable keys let booking, gallery, and storefront widgets call the public API from another website.
-            Browser use only works from the origins you list below, so widget keys are safe to ship in page source
-            (like a Stripe publishable key). Originless backend use must be enabled explicitly. Test a key against <code>/api/public/v1/ping</code>.
-          </p>
         </div>
 
         {apiKeys.length ?
@@ -383,6 +345,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
           <Button type="submit">Create key</Button>
         </form>
       </Card>
+      </details>
     </div></div>
     </div>);
 

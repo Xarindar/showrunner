@@ -176,7 +176,7 @@ export default async function AutomationPage({ searchParams }: AutomationPagePro
         <textarea id="automation-body" name="bodyTemplate" />
       </div>
       <div className="ui-field">
-        <label htmlFor="automation-config">Action config JSON</label>
+        <label htmlFor="automation-config">Advanced action settings (JSON)</label>
         <textarea
           id="automation-config"
           name="actionConfig"
@@ -297,7 +297,7 @@ export default async function AutomationPage({ searchParams }: AutomationPagePro
         <div>
           <p className="eyebrow">Automation</p>
           <h1>Automation</h1>
-          <p>Define trigger-action rules, keep run records, and prepare signed outbound webhooks for integrations.</p>
+          <p>Choose what should happen when a booking, order or other event occurs.</p>
         </div>
       </header>
 
@@ -316,14 +316,14 @@ export default async function AutomationPage({ searchParams }: AutomationPagePro
           <Play size={22} />
           <h3>{runCount} run records</h3>
           <p className="lead lead-compact">
-            Live event matches, queued executors, and {deadLetterCount} dead-lettered runs.
+            Includes {deadLetterCount} runs that need a retry.
           </p>
         </Card>
         <Card>
           <Webhook size={22} />
           <h3>{endpoints.length} webhook endpoints</h3>
           <p className="lead lead-compact">
-            Destinations ready for signed outbound event delivery.
+            Connected destinations for event updates.
           </p>
         </Card>
       </EqualGrid>
@@ -473,7 +473,7 @@ export default async function AutomationPage({ searchParams }: AutomationPagePro
                     <textarea id={`automation-${selectedAutomation.id}-body`} name="bodyTemplate" defaultValue={selectedAutomation.bodyTemplate} />
                   </div>
                   <div className="ui-field">
-                    <label htmlFor={`automation-${selectedAutomation.id}-config`}>Action config JSON</label>
+                    <label htmlFor={`automation-${selectedAutomation.id}-config`}>Advanced action settings (JSON)</label>
                     <textarea
                     id={`automation-${selectedAutomation.id}-config`}
                     name="actionConfig"

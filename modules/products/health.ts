@@ -24,10 +24,10 @@ export const getHealth: ModuleHealthCheck = async ({ settings }) => {
     warnings.push(
       warning(
         "No payment provider connected",
-        "Storefront checkout needs a connected payment account. Add your own Stripe (or Square/PayPal) credentials in Settings → Payments before live payment collection.",
+        "Connect a payment account before accepting orders.",
         "critical",
         "products",
-        "/admin/modules/settings"
+        "/admin/modules/payments"
       )
     );
   }
@@ -36,7 +36,7 @@ export const getHealth: ModuleHealthCheck = async ({ settings }) => {
     warnings.push(
       warning(
         "Orders need checkout links",
-        `${pendingCheckoutCount} pending commerce orders do not have hosted checkout links attached yet.`,
+        `${pendingCheckoutCount} unpaid orders are missing payment links.`,
         "warning",
         "products",
         "/admin/modules/products"

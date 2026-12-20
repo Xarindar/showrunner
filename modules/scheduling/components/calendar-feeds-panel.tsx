@@ -104,7 +104,7 @@ export function CalendarFeedsPanel({ googleConnections, siteFeedUrl, staff, staf
 
       <div>
         <h3>ICS feeds</h3>
-        <p className="ui-zero">Token-protected read-only feeds for upcoming pending and confirmed bookings.</p>
+        <p className="ui-zero">Subscribe to bookings in your calendar. Keep the link private.</p>
       </div>
 
       <div className="ui-field">

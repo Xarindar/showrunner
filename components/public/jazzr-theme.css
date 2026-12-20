@@ -1,0 +1,14 @@
+/* Jazzr public colors from Photosite/src/styles/tokens.css and new-design/tokens.css. */
+:root {
+  --jazzr-page: #f7f8f7;
+  --jazzr-surface: #fff;
+  --jazzr-soft: #eef0ef;
+  --jazzr-text: #17201d;
+  --jazzr-muted: #505a55;
+  --jazzr-line: #d7dcd9;
+  --jazzr-accent: #304f48;
+  --jazzr-accent-soft: #e8eeeb;
+  --jazzr-gallery: #202124;
+  --jazzr-serif: "DM Serif Display", "Times New Roman", serif;
+  --jazzr-sans: Poppins, var(--font-geist-sans), sans-serif;
+}

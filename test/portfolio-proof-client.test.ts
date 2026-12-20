@@ -183,19 +183,19 @@ test("proof UI locks a pending selection and withholds even supplied download UR
   assert.match(html, /Awaiting payment/);
   assert.match(html, /Resume or renew checkout/);
   assert.doesNotMatch(html, /original-private|>Next</);
-  assert.doesNotMatch(html, /Download ZIP|Photo proofs/);
+  assert.doesNotMatch(html, /Download photos|Photo proofs/);
 });
 
 test("finalizing replaces the gallery with preparation, then one ZIP and a share action", () => {
   const purchase = { id: "purchase", downloadExpiresAt: "2026-11-28T19:00:00Z", downloadExpiresLabel: "November 28, 2026 at 1:00 PM CST", status: "RELEASED", canRetryCheckout: false, selectedItemIds: ["photo-1"], includedCount: 2, extraCount: 0, extraImagePriceCents: 2500, totalCents: 0, currency: "USD", checkoutUrl: null };
   const preparing = clientMarkup({ ...initialView, purchase: { ...purchase, bundle: { state: "BUILDING", sizeBytes: null } } });
   assert.match(preparing, /Preparing your photos/);
-  assert.doesNotMatch(preparing, /Download ZIP|Photo proofs/);
+  assert.doesNotMatch(preparing, /Download photos|Photo proofs/);
   const ready = clientMarkup({ ...initialView, purchase: { ...purchase, bundle: { state: "READY", sizeBytes: 12e6 } } });
   assert.match(ready, /Your photos are ready/);
-  assert.match(ready, /Download ZIP/);
+  assert.match(ready, /Download photos/);
   assert.doesNotMatch(ready, /Save to Google Drive|Google Drive save and status/);
-  assert.match(ready, /> Share<\/button>/);
+  assert.match(ready, /> Share gallery link<\/button>/);
   assert.match(ready, /12\s?MB/);
   assert.doesNotMatch(ready, /Photo proofs|iCloud|Dropbox|variant=DOWNLOAD/);
 });

@@ -96,11 +96,11 @@ export async function getOnboardingChecklist(settings: SiteSettingsWithModules):
   if (isEnabled("appointments")) {
     steps.push({
       id: "first-booking",
-      title: "Prepare the booking rebuild",
-      description: "Review services and availability before the new client booking surface is wired up.",
+      title: "Take your first booking",
+      description: "Check your sessions and weekly hours before sharing the booking page.",
       done: bookings > 0,
-      href: "/admin/modules/services",
-      cta: "Open services"
+      href: "/admin/modules/appointments",
+      cta: "Open bookings"
     });
   }
 

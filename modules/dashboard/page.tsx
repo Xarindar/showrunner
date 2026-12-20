@@ -120,9 +120,7 @@ export default async function AdminDashboardPage({ searchParams }: DashboardPage
     <div className="stack">
       <header className="page-header">
         <div>
-          <p className="eyebrow">Dashboard</p>
           <h1>{settings.businessName}</h1>
-          <p>Build a home dashboard from the module cards you actually use.</p>
         </div>
       </header>
 
@@ -132,10 +130,9 @@ export default async function AdminDashboardPage({ searchParams }: DashboardPage
         <section className="onboarding-card" aria-label="Setup checklist">
           <div className="onboarding-head">
             <div>
-              <p className="eyebrow">Getting started</p>
               <h2>Finish setting up your booking site</h2>
               <p>
-                {onboarding.completed} of {onboarding.total} done - a few quick steps to start taking bookings.
+                {onboarding.completed} of {onboarding.total} complete
               </p>
             </div>
             <span className="onboarding-progress-count" aria-hidden="true">
@@ -165,23 +162,6 @@ export default async function AdminDashboardPage({ searchParams }: DashboardPage
               </li>
             ))}
           </ol>
-        </section>
-      ) : null}
-
-      {onboarding.allDone ? (
-        <section className="onboarding-card onboarding-card-done" aria-label="Setup complete">
-          <div className="onboarding-done">
-            <span className="onboarding-done-icon" aria-hidden="true">
-              <CheckCircle2 size={24} />
-            </span>
-            <span className="onboarding-done-body">
-              <strong>Admin setup is ready</strong>
-              <small>The new client booking surface is being rebuilt under clients/booking.</small>
-            </span>
-            <ButtonLink href="/admin/modules/services" variant="secondary" size="sm">
-              Review services
-            </ButtonLink>
-          </div>
         </section>
       ) : null}
 

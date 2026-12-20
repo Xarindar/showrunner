@@ -15,7 +15,6 @@ import { useCatalogTablePagination } from "./use-catalog-table-pagination";
 type ServerAction = (formData: FormData) => void | Promise<void>;
 
 export type ServiceCatalogTableService = {
-  bookingPath: string;
   category: string;
   description: string;
   durationMinutes: number;
@@ -30,6 +29,7 @@ export type ServiceCatalogTableService = {
 };
 
 type ServiceCatalogTableProps = {
+  onlineBookingStatus: string;
   categoryOptions: SelectMenuOption[];
   createAction: ReactNode;
   emptyCreateAction?: ReactNode;
@@ -57,7 +57,6 @@ function serviceMatchesSearch(service: ServiceCatalogTableService, searchQuery: 
   if (!searchQuery) return true;
   const haystack = [
     service.name,
-    service.bookingPath,
     service.description,
     service.location,
     service.category,
@@ -70,6 +69,7 @@ function serviceMatchesSearch(service: ServiceCatalogTableService, searchQuery: 
 
 export function ServiceCatalogTable({
   categoryOptions,
+  onlineBookingStatus,
   createAction,
   emptyCreateAction,
   initialCategory,
@@ -115,7 +115,7 @@ export function ServiceCatalogTable({
   const toggleModalCopy =
     statusModalService?.isActive
       ? "This session will be hidden from new bookings. Its details and existing appointments will stay in place."
-      : "This session will be available when booking a client. Online package selection is not available yet.";
+      : "This session can be selected for new bookings once saved.";
   const servicesHref = "/admin/modules/services";
 
   const resetFilters = () => {
@@ -136,7 +136,7 @@ export function ServiceCatalogTable({
           </p>
         </div>
         <div className="catalog-board-actions">
-          <span className="ui-badge">Online booking unavailable</span>
+          <span className="ui-badge">{onlineBookingStatus}</span>
           {createAction}
         </div>
       </div>

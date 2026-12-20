@@ -2,7 +2,7 @@ import "server-only";
 
 import { EmailCheckStatus, EmailOutboxStatus, EmailSendingDomainStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { envLooksDefault, warning, type ModuleHealthCheck } from "@/lib/platform-health";
+import { warning, type ModuleHealthCheck } from "@/lib/platform-health";
 
 export const getHealth: ModuleHealthCheck = async ({ settings, now }) => {
   const warnings = [];
@@ -39,26 +39,14 @@ export const getHealth: ModuleHealthCheck = async ({ settings, now }) => {
   }
 
   if (emailConnection?.connectionError) {
-    warnings.push(warning("Email provider needs attention", emailConnection.connectionError, "critical", "communications", "/admin/modules/settings/email"));
-  }
-
-  if (envLooksDefault(process.env.EMAIL_WORKER_SECRET)) {
-    warnings.push(
-      warning(
-        "Email worker secret needs setup",
-        "Set a strong EMAIL_WORKER_SECRET and provision the scheduled worker before relying on queued email delivery.",
-        "warning",
-        "communications",
-        "/admin/modules/communications"
-      )
-    );
+    warnings.push(warning("Email provider needs attention", "Reconnect your email account or send a test message from Email settings.", "critical", "communications", "/admin/modules/settings/email"));
   }
 
   if (failedEmailCount > 0) {
     warnings.push(
       warning(
-        "Failed email in outbox",
-        `${failedEmailCount} email${failedEmailCount === 1 ? "" : "s"} are failed and need review.`,
+        "Email failed to send",
+        `${failedEmailCount} message${failedEmailCount === 1 ? " needs" : "s need"} review.`,
         "critical",
         "communications",
         "/admin/modules/communications"
@@ -69,8 +57,8 @@ export const getHealth: ModuleHealthCheck = async ({ settings, now }) => {
   if (staleQueuedEmailCount > 0) {
     warnings.push(
       warning(
-        "Queued email may be stuck",
-        `${staleQueuedEmailCount} queued email${staleQueuedEmailCount === 1 ? "" : "s"} are past their retry time.`,
+        "Email delivery is delayed",
+        `${staleQueuedEmailCount} queued email${staleQueuedEmailCount === 1 ? "" : "s"} waiting to send.`,
         "warning",
         "communications",
         "/admin/modules/communications"
@@ -81,8 +69,8 @@ export const getHealth: ModuleHealthCheck = async ({ settings, now }) => {
   if (failingSendingDomainCount > 0) {
     warnings.push(
       warning(
-        "Sender domain check failed",
-        `${failingSendingDomainCount} sender domain${failingSendingDomainCount === 1 ? "" : "s"} have failed SPF, DKIM, DMARC, or verification status.`,
+        "Email domain needs verification",
+        `${failingSendingDomainCount} sender domain${failingSendingDomainCount === 1 ? "" : "s"} need attention. Review the verification steps in Communications.`,
         "warning",
         "communications",
         "/admin/modules/communications"
@@ -93,8 +81,8 @@ export const getHealth: ModuleHealthCheck = async ({ settings, now }) => {
   if (verifiedSenderCount === 0) {
     warnings.push(
       warning(
-        "No verified sender identity",
-        "Marketing email is blocked until a verified sender identity exists; transactional email may fall back to SMTP_FROM/contact email.",
+        "Marketing sender needs verification",
+        "Verify a sender before sending marketing emails.",
         "info",
         "communications",
         "/admin/modules/communications"

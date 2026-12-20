@@ -365,7 +365,7 @@ export function EmailTemplateBuilder(props: EmailTemplateBuilderProps) {
               </div>
 
               <div>
-                <h3>Tokens</h3>
+                <h3>Insert details</h3>
                 <p className="muted-text">Click to insert at the cursor and copy.</p>
                 <div className="email-token-list" aria-label={tokenLabel}>
                   {props.availableTokens.map((token) => (
@@ -403,7 +403,7 @@ export function EmailTemplateBuilder(props: EmailTemplateBuilderProps) {
                   </div>
                   <div className="email-playground-note">
                     <CheckCircle2 size={18} />
-                    <span>Required tokens: {props.requiredTokens.join(", ") || "none"}</span>
+                    <span>Required details: {props.requiredTokens.join(", ") || "none"}</span>
                   </div>
                 </div>
               </section>
@@ -432,7 +432,7 @@ export function EmailTemplateBuilder(props: EmailTemplateBuilderProps) {
                   <div className="email-review-fallback">
                     <div>
                       <h3>Text fallback</h3>
-                      <p className="muted-text">Plain text is sent alongside the HTML for accessibility and stricter inboxes.</p>
+                      <p className="muted-text">This version is used when an inbox displays plain text.</p>
                     </div>
                     <textarea value={textBody} onChange={(event) => updateTextFallback(event.target.value)} />
                   </div>
