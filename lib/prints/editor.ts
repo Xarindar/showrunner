@@ -15,6 +15,7 @@ import { MAX_PRINT_QUANTITY, printFinishLabel } from "@/clients/print-preview/ca
 
 const uuid = z.string().uuid();
 const trim = z.string().trim().min(1).max(250);
+const quickAddSchema = z.object({ label: trim, priceCents: z.number().int().positive() });
 const hour = 60 * 60_000;
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
@@ -34,7 +35,7 @@ export async function printEditorEnvironment(siteId: string) {
   return null;
 }
 
-export async function openPrintEditor(siteId: string, artworkId: string, offerId: string, origin: string, returnPath: string, selections?: Record<string, string>, galleryGrant?: string, quickQuantity?: number, wall?: { size: string; unitCents: number }) {
+export async function openPrintEditor(siteId: string, artworkId: string, offerId: string, origin: string, returnPath: string, selections?: Record<string, string>, galleryGrant?: string, quickQuantity?: number, wall?: { size: string; unitCents: number }, defer = false) {
   const quick = quickQuantity !== undefined;
   const galleryPreview = ["/prints?gallery-print", "/jazz/prints?gallery-print"].includes(returnPath);
   if (!galleryPreview && !["/prints", "/jazz/prints"].includes(returnPath)) return null;
@@ -55,7 +56,10 @@ export async function openPrintEditor(siteId: string, artworkId: string, offerId
   if (wall && !preset) return null;
   const options = await configureProduct(siteId, item.offer, item.markupBps, preset?.selections ?? selections ?? item.offer.selections);
   if (!options.ready) return null;
-  if (quick && options.priceCents !== (wall?.unitCents ?? configuredPrintPrice(item.offer, item.offer.costCents, item.markupBps).priceCents)) return null;
+  if (quick && (!options.priceCents || options.priceCents !== (wall?.unitCents ?? configuredPrintPrice(item.offer, item.offer.costCents, item.markupBps).priceCents))) return null;
+  const quickAdd = quick && defer && options.priceCents
+    ? { label: preset ? preset.label : [item.offer.size, item.offer.name].join(" "), priceCents: options.priceCents }
+    : undefined;
   const sample = gallery ? undefined : localPrintImageUrl(item.art.mediaAssetId);
   const image = gallery ? {
     url: new URL(await galleryPrintImagePath(gallery.source, true), process.env.NEXT_PUBLIC_APP_URL).href,
@@ -68,16 +72,9 @@ export async function openPrintEditor(siteId: string, artworkId: string, offerId
     configuredProducts: [{ productId: item.offer.ref, selections: options.effective, images: [image] }],
   });
   const configured = z.object({ configuredProductId: trim, productId: trim, status: z.enum(["ready", "processing"]) }).parse(built.items?.[0]);
-  // The editor snapshots the artwork when the link is created.
-  let status: string | undefined = configured.status;
-  // Live wall art can take over a minute to process. Leave time for the final price check.
-  const deadline = Date.now() + 95_000;
-  for (let delay = 2500; status === "processing" && Date.now() < deadline; delay = Math.min(5000, delay + 1000)) {
-    await new Promise(resolve => setTimeout(resolve, delay));
-    const progress = await request("commerce/configured-products?ids=" + encodeURIComponent(configured.configuredProductId));
-    status = progress.items?.find((row: { configuredProductId: string }) => row.configuredProductId === configured.configuredProductId)?.status;
+  if (!quickAdd) {
+    await waitForConfiguredPrint(request, configured);
   }
-  if (status !== "ready") throw new Error("The photo could not be prepared for editing.");
 
   const token = randomBytes(32).toString("hex");
   await prisma.printEditorSession.deleteMany({ where: { siteId, expiresAt: { lte: new Date() } } });
@@ -86,14 +83,32 @@ export async function openPrintEditor(siteId: string, artworkId: string, offerId
   const session = await prisma.printEditorSession.create({ data: {
     siteId, artworkId, offerId, environment, providerItemId: configured.configuredProductId, providerProductId: configured.productId,
     ...(gallery ? { gallerySource: { ...gallery.source, title: gallery.art.title } } : {}),
-    returnUrl: returnUrl.href, returnTokenHash: quick ? null : hash(token), completedAt: quick ? new Date() : null, expiresAt: new Date(Date.now() + 24 * hour),
+    returnUrl: returnUrl.href, returnTokenHash: quick ? null : hash(token),
+    quickAdd, completedAt: quick && !quickAdd ? new Date() : null, expiresAt: new Date(Date.now() + 24 * hour),
   } });
+  if (quickAdd) return session.id;
   if (quick) {
     const [review] = await printEditorCartReview(siteId, [{ design: session.id, quantity: quickQuantity }]);
     if (!review.print || !options.priceCents || review.print.priceCents > options.priceCents) return null;
     return session.id;
   }
   return printEditLink(session, callbackOrigin, token, false);
+}
+
+async function waitForConfiguredPrint(
+  request: (path: string) => Promise<{ items?: { configuredProductId: string; status: string }[] }>,
+  configured: { configuredProductId: string; status: string },
+) {
+  // The editor snapshots the artwork when the link is created.
+  let status: string | undefined = configured.status;
+  // Live wall art can take over a minute to process. Leave time for the final price check.
+  const deadline = Date.now() + 95_000;
+  for (let delay = 2500; status === "processing" && Date.now() < deadline; delay = Math.min(5000, delay + 1000)) {
+    await new Promise(resolve => setTimeout(resolve, delay));
+    const progress = await request("commerce/configured-products?ids=" + encodeURIComponent(configured.configuredProductId));
+    status = progress.items?.find(row => row.configuredProductId === configured.configuredProductId)?.status;
+  }
+  if (status !== "ready") throw new Error("The photo could not be prepared for editing.");
 }
 
 async function printEditLink(session: { id: string; siteId: string; providerItemId: string; environment: string }, callbackOrigin: string, token: string, reopen: boolean) {
@@ -128,7 +143,7 @@ export async function reopenPrintEditor(siteId: string, design: string, origin: 
   const callbackOrigin = editorCallbackOrigin();
   if (!callbackOrigin) return null;
   const item = await loadPrintEditor(siteId, design);
-  if (!item || new URL(item.session.returnUrl).origin !== origin) return null;
+  if (!item || (!item.session.completedAt && item.session.quickAdd && !item.session.returnTokenHash) || new URL(item.session.returnUrl).origin !== origin) return null;
   const { session } = item;
   const token = randomBytes(32).toString("hex");
 
@@ -190,7 +205,7 @@ async function loadPrintEditor(siteId: string, design: string, artworkId?: strin
   const item = gallery ? await galleryPrintOffer(gallery, session.offerId, gallery.title) : await assignedOffer(siteId, session.artworkId, session.offerId);
   if (!item?.offer.dynamic) return null;
   const clientPhoto = Boolean(gallery) || new URL(session.returnUrl).searchParams.has("gallery-print");
-  return { ...item, session, clientPhoto, accessId: gallery?.accessId, purchaseId: selection?.purchaseId, downloads: selection?.downloads };
+  return { ...item, session, clientPhoto, previewSource: gallery, accessId: gallery?.accessId, purchaseId: selection?.purchaseId, downloads: selection?.downloads };
 }
 
 export function finishedPrintEditor(siteId: string, design: string, artworkId?: string) {
@@ -256,14 +271,54 @@ export async function printEditorCartReview(siteId: string, lines: PrintCartLine
     Promise.all(designs.map(id => loadPrintEditor(siteId, id))),
     orderedPrints(prisma, siteId, designs),
   ]);
-  const items = selections.flatMap((item, index) => item?.session.completedAt ? [{ configuredProductId: item.session.providerItemId, quantity: lines[index].quantity }] : []);
+  const pending = selections.map(item => item && !item.session.completedAt && !item.session.returnTokenHash
+    ? quickAddSchema.safeParse(item.session.quickAdd).data : undefined);
+  const pendingIds = selections.flatMap((item, index) => item && pending[index] ? [item.session.providerItemId] : []);
+  const status = new Map<string, string>();
+  if (pendingIds.length) {
+    const progress = await whccRequest(siteId, "commerce/configured-products?ids=" + encodeURIComponent(pendingIds.join(",")));
+    for (const row of progress.items ?? []) status.set(row.configuredProductId, row.status);
+  }
+  const items = selections.flatMap((item, index) => item && (item.session.completedAt || status.get(item.session.providerItemId) === "ready")
+    ? [{ configuredProductId: item.session.providerItemId, quantity: lines[index].quantity }] : []);
   const basket = items.length ? await whccRequest(siteId, "commerce/submissions/calculate", { items, shipping: {} }) : null;
-  return selections.map((item, index) => ({
-    design: designs[index],
-    ordered: ordered.has(designs[index]),
-    editable: Boolean(item) && !ordered.has(designs[index]),
-    editing: item && !item.session.completedAt ? { title: item.clientPhoto ? "Photo print" : item.art.title } : null,
-    print: item?.session.completedAt ? reviewEditorItem(item, basket?.items?.find((row: { configuredProductId: string }) => row.configuredProductId === item.session.providerItemId), lines[index].quantity) : null,
+  return Promise.all(selections.map(async (item, index) => {
+    const design = designs[index];
+    const row = { design, ordered: ordered.has(design), editable: false, editing: null as { title: string } | null };
+    if (!item) return { ...row, print: null };
+    const { session } = item;
+    const result = basket?.items?.find((entry: { configuredProductId: string }) => entry.configuredProductId === session.providerItemId);
+    if (session.completedAt) {
+      return { ...row, editable: !row.ordered, print: reviewEditorItem(item, result, lines[index].quantity) };
+    }
+    const quick = pending[index];
+    const title = item.clientPhoto ? quick?.label || "Photo print" : item.art.title;
+    if (!quick) return { ...row, editable: !row.ordered, print: null, editing: { title } };
+
+    const progress = status.get(session.providerItemId);
+    if (progress === "ready") {
+      if (result?.isValidForOrder === false) return { ...row, print: null };
+      if (result?.previewUrl) {
+        const print = reviewEditorItem(item, result, lines[index].quantity);
+        if (!print || print.priceCents > quick.priceCents) return { ...row, print: null };
+        const saved = await prisma.printEditorSession.updateMany({
+          where: { id: design, siteId, completedAt: null, returnTokenHash: null, expiresAt: { gt: new Date() } },
+          data: { completedAt: new Date() },
+        });
+        if (saved.count) return { ...row, editable: !row.ordered, print };
+        // Another cart read or edit may have changed the session. Refresh it on the next poll.
+      }
+    } else if (progress && progress !== "processing") {
+      return { ...row, print: null };
+    }
+
+    const previewUrl = item.previewSource
+      ? new URL(await galleryPrintImagePath(item.previewSource, true), process.env.NEXT_PUBLIC_APP_URL).href
+      : localPrintImageUrl(item.art.mediaAssetId) || labImageUrl(siteId, session.artworkId, true);
+    return { ...row, pending: true, print: {
+      artworkId: session.artworkId, slug: "whcc-print-" + item.offer.id, title, clientPhoto: item.clientPhoto,
+      product: quick.label, priceCents: quick.priceCents, upgradeCents: 0, previewUrl, selections: [],
+    } };
   }));
 }
 

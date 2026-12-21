@@ -101,6 +101,7 @@ model PrintEditorSession {
   returnUrl         String
   returnTokenHash   String?
   gallerySource     Json?
+  quickAdd          Json?
   completedAt       DateTime?
   expiresAt         DateTime
   @@index([siteId, expiresAt])

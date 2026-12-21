@@ -71,7 +71,6 @@ html:has(.checkout) { scrollbar-gutter: stable; }
 }
 .addressLookup:focus-within .addressSuggestions { display: block; }
 .addressSuggestions ul { padding: 0; list-style: none; }
-.addressSuggestions .addressSearchStatus { padding: 6px 10px; color: var(--print-accent); font-size: .8125rem; }
 .addressSuggestionRow {
   display: flex;
   align-items: center;

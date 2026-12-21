@@ -40,9 +40,11 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, chil
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
+        const form = addressLookup.current?.closest("form");
+        const address = form ? new FormData(form) : null;
         const response = await fetch("/api/prints/address-suggestions", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ query, country }), signal: controller.signal,
+          body: JSON.stringify({ query, country, city: address?.get("city"), state: address?.get("state"), zip: address?.get("zip") }), signal: controller.signal,
         });
         const suggestions = response.ok ? (await response.json()).suggestions : null;
         if (!controller.signal.aborted) setLookup({ query, country, suggestions });
@@ -68,10 +70,10 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, chil
     input.value = match.address;
     for (const name of ["city", "state", "zip"] as const) {
       const field = input.form?.elements.namedItem(name);
-      if (field instanceof HTMLInputElement || field instanceof HTMLSelectElement) field.value = match[name];
+      if (match[name] && (field instanceof HTMLInputElement || field instanceof HTMLSelectElement)) field.value = match[name];
     }
-    setQuery("");
     input.focus({ preventScroll: true });
+    setQuery("");
   }
 
   return <div className={styles.checkoutLayout}>
@@ -101,13 +103,12 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, chil
             event.currentTarget.querySelector("button")?.focus();
           }
         }}>
-          <Field label="Street address"><Input name="addr1" autoComplete="address-line1"
-            required readOnly={Boolean(q)} maxLength={100} onChange={event => setQuery(event.currentTarget.value.trim())} /></Field>
-          {searching && <div className={styles.addressSuggestions}>
-            <p className={suggestions.length ? "skeleton-status" : styles.addressSearchStatus} role="status">
-              {!result ? "Finding addresses…" : !result.suggestions ? "Address search is unavailable. You can enter it manually."
-                : suggestions.length ? `${suggestions.length} address suggestions` : "No matches. You can enter the address manually."}
-            </p>
+          <Field label="Street address"><Input name="addr1" autoComplete="off" autoCorrect="off" spellCheck={false}
+            required readOnly={Boolean(q)} maxLength={100} onFocus={event => setQuery(event.currentTarget.value.trim())}
+            onChange={event => setQuery(event.currentTarget.value.trim())} /></Field>
+          <span className="skeleton-status" role="status">{searching && suggestions.length
+            ? `${suggestions.length} address suggestions` : ""}</span>
+          {searching && (!result || suggestions.length > 0) && <div className={styles.addressSuggestions}>
             {!result && <div className={styles.addressSuggestionRow} aria-hidden="true">
               <span className={styles.addressPin}><MapPin size={16} /></span>
               <span className={styles.addressSuggestionText}><SkeletonLine width="10rem" /><SkeletonLine width="6rem" /></span>

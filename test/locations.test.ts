@@ -25,6 +25,8 @@ test("shipping lookups suggest street addresses and fill the region accepted by 
   assert.deepEqual(locationMatches({ features }, true), [
     { label: "12 Main St, Chicago, Illinois, 60601", address: "12 Main St", city: "Chicago", state: "Illinois", zip: "60601" },
   ]);
+  assert.deepEqual(locationMatches({ features }, true, "13"), []);
+  assert.equal(locationMatches({ features }, true, "12")[0]?.zip, "60601");
   assert.equal(printShippingRegion("US", "Illinois"), "IL");
   assert.equal(printShippingRegion("US", "MO"), "MO");
   assert.equal(printShippingRegion("CA", "Québec"), "QC");

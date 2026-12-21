@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
     if (wallSize !== null && (!quick || !Number.isSafeInteger(unitCents) || unitCents <= 0)) throw new EmbedRequestError("Invalid wall print.", 400);
     const url = design !== null
       ? await reopenPrintEditor(context.siteId, design, context.origin)
-      : await openPrintEditor(context.siteId, artwork, params.get("offer") || "", context.origin, params.get("returnPath") || "", choices, request.headers.get(galleryPrintHeader) ?? undefined, quantity, wallSize === null ? undefined : { size: wallSize, unitCents });
+      : await openPrintEditor(context.siteId, artwork, params.get("offer") || "", context.origin, params.get("returnPath") || "", choices, request.headers.get(galleryPrintHeader) ?? undefined, quantity, wallSize === null ? undefined : { size: wallSize, unitCents }, params.get("defer") === "1");
     if (!url) throw new EmbedRequestError("This print cannot be opened in the editor.", 404);
     const response = embedJson(quick ? { design: url } : { url }, context);
     response.headers.set("Cache-Control", "no-store");
