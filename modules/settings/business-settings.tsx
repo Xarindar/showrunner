@@ -1,47 +1,34 @@
 import NextImage from "next/image";
-import Link from "next/link";
 import { Upload, X } from "lucide-react";
-import { AssetPicker, Button, EqualGrid, type AssetPickerAsset } from "@/components/ui";
+import { AssetPicker, Button, type AssetPickerAsset } from "@/components/ui";
 
 type Logo = { alt: string; url: string } | null;
 
-type BusinessSettingsProps = {
+type LogoSettingsProps = {
   attachFormId: string;
   canUploadLogo: boolean;
   logo: Logo;
   emailLogoFields: { key: string; name: string; formId: string; logo: Logo }[];
   logoAssets: AssetPickerAsset[];
   removeFormId: string;
-  settings: {
-    businessName: string;
-    contactEmail: string;
-    timezone: string;
-    enabledModuleIds?: string[];
-  };
+  businessName: string;
   uploadFormId: string;
 };
 
-export function BusinessSettings({
+export function LogoSettings({
   attachFormId,
   canUploadLogo,
   emailLogoFields,
   logo,
   logoAssets,
   removeFormId,
-  settings,
+  businessName,
   uploadFormId
-}: BusinessSettingsProps) {
-  const contactInContent = settings.enabledModuleIds?.includes("content");
-
+}: LogoSettingsProps) {
   return (
-    <section className="subpanel form-grid">
-      <div>
-        <h2 className="compact-title">Business</h2>
-        <p>Identity, contact email, and the reusable logo shown across client-facing surfaces.</p>
-      </div>
-
+    <section className="stack">
       <LogoField
-        title="Site logo" logo={logo} alt={`${settings.businessName} logo`} assets={logoAssets} canUpload={canUploadLogo}
+        title="Site logo" logo={logo} alt={`${businessName} logo`} assets={logoAssets} canUpload={canUploadLogo}
         attachFormId={attachFormId} uploadFormId={uploadFormId} removeFormId={removeFormId}
         help="Upload a reusable logo or choose one from the media library."
       />
@@ -55,19 +42,6 @@ export function BusinessSettings({
         />
       ))}
 
-      <EqualGrid>
-        <div className="ui-field">
-          <label htmlFor="businessName">Business name</label>
-          <input id="businessName" name="businessName" defaultValue={settings.businessName} readOnly={contactInContent} required />
-        </div>
-        <div className="ui-field">
-          <label htmlFor="contactEmail">Contact email</label>
-          <input id="contactEmail" name="contactEmail" type="email" defaultValue={settings.contactEmail} readOnly={contactInContent} required />
-        </div>
-      </EqualGrid>
-
-      <input type="hidden" name="timezone" value={settings.timezone} />
-      {contactInContent ? <Link href="/admin/modules/content?section=business-info">Edit contact details in Content → Contact / Business Info</Link> : null}
     </section>
   );
 }
@@ -105,15 +79,6 @@ function LogoField({ title, logo, alt, assets, canUpload, attachFormId, uploadFo
         <div className="ui-logo-copy">
           <strong>{title}</strong>
           {!logo ? <small>{help}</small> : null}
-          <span className="ui-logo-actions">
-            <span className={logo ? "ui-badge ui-badge-success" : "ui-badge"}>{logo ? "Active" : "Not set"}</span>
-            {!logo ? (
-              <span className="ui-badge">
-                <Upload size={13} />
-                Brand asset
-              </span>
-            ) : null}
-          </span>
         </div>
 
         {logo ? (

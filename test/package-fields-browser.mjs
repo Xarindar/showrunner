@@ -7,7 +7,9 @@ import { join } from 'node:path';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const output = join(mkdtempSync(join(tmpdir(), 'package-fields-')), 'fixture');
 const counts = { finalPhotos: 10, locations: 2, outfitChanges: 1 };
-const offering = { coverageItems: [], tiers: [{ id: 'standard', name: 'Standard', durationMinutes: 60, priceCents: 10000, coverageIds: [], deliverables: counts }], addOns: [] };
+const offering = { coverageItems: [], tiers: [{ id: 'standard', name: 'Standard', durationMinutes: 60, priceCents: 10000, coverageIds: [], deliverables: counts }], addOns: [
+  { id: 'location', libraryItemId: 'library-location', name: 'Extra location', pricingType: 'PER_UNIT', priceCents: 7500, deliverables: { locations: 1 } }
+] };
 await build({ stdin: { resolveDir: process.cwd(), loader: 'tsx', contents: `
   import React from 'react'; import {createRoot} from 'react-dom/client';
   import {SessionPackagesEditor} from './modules/scheduling/components/session-packages-editor';
@@ -50,6 +52,12 @@ try {
     assert.equal(await page.getByLabel('Additional locations', { exact: true }).count(), cottage ? 0 : 1);
     assert.equal(await page.getByLabel('Additional outfit changes', { exact: true }).count(), cottage ? 0 : 1);
   }
+  await page.goto('https://fixture.example/');
+  await page.getByRole('button', { name: 'Edit add-on Extra location' }).click();
+  const sharedExtra = page.getByRole('dialog');
+  assert.equal(await sharedExtra.getByRole('link', { name: /Session extras/ }).getAttribute('href'), '/admin/modules/settings/modules?section=extras');
+  assert.equal(await sharedExtra.getByText('Price per unit (USD)').count(), 0);
+  assert.equal(await sharedExtra.getByText('Adds to the session').count(), 0);
   await page.goto('https://fixture.example/?cottage=1&library=1');
   const library = page.getByRole('dialog');
   await library.waitFor();

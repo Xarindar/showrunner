@@ -229,7 +229,7 @@ export function ArtworkForm({ offer, draft, initialPhoto, catalog, categories, m
                 </div>}
               </div>;
             })}
-            {!formats.size && <p>Configure available print formats in WHCC Settings.</p>}
+            {!formats.size && <p>No print formats are available for this photo.</p>}
             {canManageSettings && (markup === null || !catalog.length) && <Link href="/admin/modules/settings/whcc">WHCC Settings</Link>}
           </div>
         </section>

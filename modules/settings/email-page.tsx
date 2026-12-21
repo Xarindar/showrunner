@@ -1,9 +1,9 @@
-import { Mail } from "lucide-react";
 import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getSiteSettings } from "@/lib/site";
 import { Notification } from "@/components/ui/notifications";
-import { SettingsNav } from "./settings-nav";
+import styles from "./settings.module.css";
+import { SettingsHeader } from "./settings-nav";
 import { EmailConnectionPanel } from "./email-connection-panel";
 
 export const dynamic = "force-dynamic";
@@ -23,11 +23,11 @@ export default async function EmailSettingsPage({ searchParams }: { searchParams
     test: "Test email sent. Check your inbox.", disconnected: "Email provider disconnected."
   };
   return <div className="stack">
-    <header className="page-header"><h1><Mail size={22} aria-hidden="true" /> Email</h1></header>
-    <div className="admin-settings-layout"><SettingsNav active="email" /><div className="stack">
+    <SettingsHeader title="Email" />
+    <div className={styles.editor}>
       {params.saved && savedMessages[params.saved] ? <Notification tone="success" queryKey="saved">{savedMessages[params.saved]}</Notification> : null}
       {params.error ? <Notification tone="danger" queryKey="error">{params.error}</Notification> : null}
       <EmailConnectionPanel key={connection?.revision || 0} connection={connection} businessName={settings.businessName} contactEmail={settings.contactEmail} />
-    </div></div>
+    </div>
   </div>;
 }

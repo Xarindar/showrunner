@@ -423,10 +423,22 @@ test("PostgreSQL gives only one cart a one-use coupon before opening checkout", 
 test("gallery pricing uses the linked studio service, preserves standalone settings and never writes a second rate", async () => {
   const require = createRequire(import.meta.url);
   let value: unknown = { serviceLibraryItemId: "photo" };
-  const photo = { id: "photo", name: "Extra photo", priceCents: 1000 };
+  const photo = { id: "photo", name: "Extra photo", priceCents: 1000, pricingType: "PER_UNIT", deliverables: { finalPhotos: 1 } };
+  const services = [
+    photo,
+    { ...photo, id: "outfit", deliverables: { outfitChanges: 1 } },
+    { ...photo, id: "location", deliverables: { locations: 1 } },
+    { ...photo, id: "bundle", deliverables: { finalPhotos: 5 } },
+    { ...photo, id: "combo", deliverables: { finalPhotos: 1, locations: 1 } }
+  ];
   const db = {
     moduleSetting: { findUnique: async () => ({ value }) },
     serviceLibraryItem: {
+      findMany: async ({ where }: any) => {
+        assert.equal(where.siteId, "studio");
+        assert.equal(where.pricingType, "PER_UNIT");
+        return services;
+      },
       findFirstOrThrow: async ({ where }: any) => {
         assert.equal(where.siteId, "studio");
         assert.equal(where.id, photo.id);
@@ -435,8 +447,8 @@ test("gallery pricing uses the linked studio service, preserves standalone setti
       },
       update: async ({ where, data }: any) => {
         assert.equal(where.siteId, "studio");
-        assert.equal(where.id, photo.id);
-        photo.priceCents = data.priceCents;
+        assert.equal(where.pricingType, "PER_UNIT");
+        services.find(item => item.id === where.id)!.priceCents = data.priceCents;
       }
     },
     $transaction: (fn: any) => fn(db)
@@ -449,6 +461,31 @@ test("gallery pricing uses the linked studio service, preserves standalone setti
   await api.saveGalleryDownloadPrice("studio", 1250);
   assert.equal(photo.priceCents, 1250);
   assert.equal(await api.getGalleryDownloadPrice("studio"), 1250);
+
+  const extras: Record<string, any> = {};
+  mocks["@/lib/portfolio/download-pricing"] = api;
+  mocks["./package-fields"] = require("../lib/scheduling/package-fields");
+  mocks["./session-input"] = require("../lib/scheduling/session-input");
+  runInNewContext(ts.transpileModule(readFileSync("lib/scheduling/extra-pricing.ts", "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText,
+    { exports: extras, require: (id: string) => mocks[id] ?? require(id) });
+  const studio = { siteId: "studio", enabledModuleIds: ["portfolio", "scheduling"] };
+  const prices = await extras.getSessionExtraPrices(studio);
+  assert.deepEqual(Array.from(prices, (item: any) => item.key), ["gallery-photo", "service-location", "service-outfit"]);
+  const form = new FormData();
+  for (const row of prices) {
+    form.append("rate", row.key);
+    form.set("original-" + row.key, String(row.price));
+    form.set(row.key, "15.50");
+  }
+  form.set("service-outfit", "-1");
+  await assert.rejects(extras.saveSessionExtraPrices(studio, form));
+  assert.equal(photo.priceCents, 1250);
+  form.set("service-outfit", "25");
+  form.set("service-bundle", "99");
+  await extras.saveSessionExtraPrices(studio, form);
+  assert.deepEqual(services.map(item => item.priceCents), [1550, 2500, 1550, 1000, 1000]);
+  assert.equal(await api.getGalleryDownloadPrice("studio"), 1550);
+  await assert.rejects(extras.saveSessionExtraPrices(studio, form), /Prices changed/);
   value = 800;
   assert.equal(await api.getGalleryDownloadPrice("studio"), 800);
 });

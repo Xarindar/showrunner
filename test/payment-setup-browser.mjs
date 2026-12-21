@@ -45,6 +45,7 @@ try{
     const next=()=>page.getByRole('button',{name:'Next',exact:true}).click();
     const setup=async i=>{await visit();await page.getByRole('button',{name:'Set up',exact:true}).nth(i).click();};
     await setup(0);const dialog=page.getByRole('dialog');
+    assert.equal(await page.getByText('Only available with Stripe', {exact:true}).count(), 1);
     assert.equal(await dialog.getByRole('link',{name:'Open Stripe',exact:false}).getAttribute('target'),'_blank');
     await next();const key=page.getByLabel('Stripe secret key',{exact:true});
     assert.equal(await key.inputValue(),'');assert(await page.getByRole('button',{name:'Next',exact:true}).isDisabled());

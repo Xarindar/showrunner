@@ -1,6 +1,6 @@
 "use client";
 
-import { packageFieldNames, type PackageField } from "@/lib/scheduling/package-fields";
+import { packageFieldNames, sessionExtraKind, type PackageField } from "@/lib/scheduling/package-fields";
 import { useEffect, useId, useState } from "react";
 import { ArrowLeft, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -98,6 +98,7 @@ export function ServiceLibraryPicker({ canUpload = false, packageFields = [...pa
   const [reload, setReload] = useState(0);
   const remaining = (optional ? 50 : 100) - selectedItems.length;
   const editId = editingItem?.libraryItemId;
+  const sharedPrice = editId && editingItem.priceCents != null && sessionExtraKind(editingItem);
   const selectedCategory = form.category ?? results.editingCategory ?? editingItem?.category;
 
   useEffect(() => {
@@ -233,17 +234,21 @@ export function ServiceLibraryPicker({ canUpload = false, packageFields = [...pa
           addAction={{ label: "Add category", onClick: () => setAddingCategory(true) }} />
         {error && <Button type="button" variant="ghost" className={styles.back} onClick={() => setReload(value => value + 1)}>Retry loading categories</Button>}
         <Field label="Description" hint="Describe what the client receives. Avoid private or internal notes."><Textarea id={`${id}-description`} value={form.description} maxLength={2000} rows={4} disabled={saving} onChange={event => setForm({ ...form, description: event.target.value })} /></Field>
-        <Switch label="Available as an add-on" description="Charge only when added separately. Including this service in a package doesn't change its price." variant="inline" checked={availableAsAddOn} disabled={saving} onChange={event => setAvailableAsAddOn(event.target.checked)} />
-        {availableAsAddOn && <div className={styles.addOnPricing}>
-          <ServicePricingFields allowPerUnit pricingType={form.pricingType} hourlyRateId={form.hourlyRateId} rates={rates} onRateSaved={onRateSaved} onChange={(pricingType, hourlyRateId) => setForm({ ...form, pricingType, hourlyRateId })}
-            priceField={<Field label={form.pricingType === "PER_UNIT" ? "Price per unit (USD)" : "Add-on price (USD)"}><Input id={`${id}-price`} required type="number" min="0" max="9999999.99" step="0.01" inputMode="decimal" value={form.price} disabled={saving} onChange={event => setForm({ ...form, price: event.target.value })} /></Field>} />
-          {form.pricingType === "HOURLY" && <p className={styles.hint}>Uses the booking’s selected duration.</p>}
-        </div>}
-        {packageFields.length > 0 && <details>
-          <summary>Adds to the session</summary>
-          <p className={styles.hint}>Add these amounts when this service is included or selected. Per-unit add-ons multiply them by the chosen quantity.</p>
-          {([ ["finalPhotos", "Additional photos"], ["locations", "Additional locations"], ["outfitChanges", "Additional outfit changes"] ] as const).filter(([key]) => packageFields.includes(key)).map(([key, label]) => <Field key={key} label={label}><Input type="number" min={0} max={10000} step={1} disabled={saving} value={deliverableChanges[key] ?? ""} onChange={event => setDeliverableChanges({ ...deliverableChanges, [key]: event.target.value === "" ? undefined : Number(event.target.value) })} /></Field>)}
-        </details>}
+        {sharedPrice ? (
+          <p className={styles.hint}>Manage this price in <a href="/admin/modules/settings/modules?section=extras" target="_blank" rel="noopener noreferrer">Settings → Session extras</a>.</p>
+        ) : <>
+          <Switch label="Available as an add-on" description="Charge only when added separately. Including this service in a package doesn't change its price." variant="inline" checked={availableAsAddOn} disabled={saving} onChange={event => setAvailableAsAddOn(event.target.checked)} />
+          {availableAsAddOn && <div className={styles.addOnPricing}>
+            <ServicePricingFields allowPerUnit pricingType={form.pricingType} hourlyRateId={form.hourlyRateId} rates={rates} onRateSaved={onRateSaved} onChange={(pricingType, hourlyRateId) => setForm({ ...form, pricingType, hourlyRateId })}
+              priceField={<Field label={form.pricingType === "PER_UNIT" ? "Price per unit (USD)" : "Add-on price (USD)"}><Input id={`${id}-price`} required type="number" min="0" max="9999999.99" step="0.01" inputMode="decimal" value={form.price} disabled={saving} onChange={event => setForm({ ...form, price: event.target.value })} /></Field>} />
+            {form.pricingType === "HOURLY" && <p className={styles.hint}>Uses the booking’s selected duration.</p>}
+          </div>}
+          {packageFields.length > 0 && <details>
+            <summary>Adds to the session</summary>
+            <p className={styles.hint}>Add these amounts when this service is included or selected. Per-unit add-ons multiply them by the chosen quantity.</p>
+            {([ ["finalPhotos", "Additional photos"], ["locations", "Additional locations"], ["outfitChanges", "Additional outfit changes"] ] as const).filter(([key]) => packageFields.includes(key)).map(([key, label]) => <Field key={key} label={label}><Input type="number" min={0} max={10000} step={1} disabled={saving} value={deliverableChanges[key] ?? ""} onChange={event => setDeliverableChanges({ ...deliverableChanges, [key]: event.target.value === "" ? undefined : Number(event.target.value) })} /></Field>)}
+          </details>}
+        </>}
         <Field label="Tags" hint="Separate tags with commas."><Input id={`${id}-tags`} value={form.tags} maxLength={1500} disabled={saving} onChange={event => setForm({ ...form, tags: event.target.value })} /></Field>
       </div>
       <footer className={styles.footer}><span className={styles.hint}>Library changes are saved immediately.</span><div className="module-modal-actions">

@@ -22,6 +22,10 @@ function harness(options: { conflict?: boolean; missingService?: boolean; busy?:
   const writes: RecordData[] = [];
   const service = { id: "type", name: "Family photos", bufferBeforeMinutes: 0, bufferAfterMinutes: 15, staffAssignments: [], resourceAssignments: [{ resourceId: "room" }], sessionOffering: options.offering, ...(options.hourlyRate ? { pricingType: "HOURLY", hourlyRate: options.hourlyRate } : {}) };
   const db = {
+    serviceLibraryItem: { findMany: async ({ where }: RecordData) => {
+      assert.equal(where.siteId, "site-a");
+      return [{ id: "location", pricingType: "PER_UNIT", priceCents: 7500, updatedAt: new Date() }];
+    } },
     hourlyRate: { findFirst: async ({ where }: RecordData) => options.hourlyRate?.id === where.id && options.hourlyRate?.siteId === where.siteId ? options.hourlyRate : null },
     service: { findFirst: async (query: RecordData) => { assert.equal(query.where.siteId, "site-a"); return options.missingService ? null : service; }, create: async ({ data }: RecordData) => { writes.push({ kind: "service", ...data }); return { ...service, id: "private" }; } },
     staffMember: { findFirst: async () => ({ id: "staff" }) },
@@ -181,6 +185,15 @@ test("additive session migration preserves existing links and unknown historical
     assert.equal(service.priceCents, null);
     assert.equal((await db.query<RecordData>('SELECT * FROM "Booking"')).rows[0].isManual, false);
   } finally { await db.close(); }
+});
+
+test("manual bookings use the current studio price for linked extras", async () => {
+  const offering = { coverageItems: [], tiers: [{ id: "standard", name: "Standard", durationMinutes: 60, priceCents: 10000, coverageIds: [] }],
+    addOns: [{ id: "extra", libraryItemId: "location", name: "Extra location", pricingType: "PER_UNIT", priceCents: 300 }] };
+  const h = harness({ offering });
+  const booking = await h.api.createManualSession({ ...input, serviceId: "type", tierId: "standard", addOnIds: ["extra"], addOnQuantities: { extra: 2 } });
+  assert.equal(booking.packageSnapshot.extras[0].unitPriceCents, 7500);
+  assert.equal(booking.packageSnapshot.extras[0].priceCents, 15000);
 });
 
 test("manual sessions snapshot per-unit add-on quantities and unit prices", async () => {

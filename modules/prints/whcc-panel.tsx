@@ -1,5 +1,6 @@
 "use client";
 import { useActionState, useEffect, useRef, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Notification } from "@/components/ui/notifications";
@@ -33,14 +34,24 @@ export function WhccPanel({ connection, liveRevision, fixtures, orderStatus }: {
   return <div className={styles.panel}>
     {state.error ? <Notification eventKey={state} tone="danger">{state.error}</Notification> : null}
     {state.message ? <Notification eventKey={state}>{state.message}</Notification> : null}
-    <h2>Print orders</h2>
-    <p>{orderStatus}</p>
-    <h3>Live account</h3>
-    <Button variant="secondary" onClick={() => setEnvironment("live")}>{liveRevision ? "Replace live account" : "Connect live account"}</Button>
-    {liveRevision > 0 && <form action={disconnectLive}><input type="hidden" name="revision" value={liveRevision} /><Button name="intent" value="disconnect" variant="secondary" disabled={livePending}>Disconnect live account</Button></form>}
-    <h3>Test account</h3>
-    <Button variant="secondary" onClick={() => setEnvironment("test")}>{connection ? "Replace test account" : "Connect test account"}</Button>
-    {connection ? <form action={action}><input type="hidden" name="revision" value={connection.revision} /><Button variant="secondary" name="intent" value="disconnect" disabled={pending}>Disconnect test account</Button></form> : null}
+    <div>
+      <h2>WHCC print lab</h2>
+      <p>{orderStatus}</p>
+    </div>
+    <div className="ui-inline-actions">
+      <Button variant="secondary" onClick={() => setEnvironment("live")}>{liveRevision ? "Replace live account" : "Connect live account"}</Button>
+      {liveRevision > 0 && <form action={disconnectLive}><input type="hidden" name="revision" value={liveRevision} /><Button name="intent" value="disconnect" variant="secondary" disabled={livePending}>Disconnect live account</Button></form>}
+    </div>
+    <details className="ui-disclosure">
+      <summary><span>Test account</span><ChevronDown size={16} className="ui-disclosure-caret" aria-hidden="true" /></summary>
+      <div className="stack">
+        <p>Use a test account to try the print catalog without placing real orders.</p>
+        <div className="ui-inline-actions">
+          <Button variant="secondary" onClick={() => setEnvironment("test")}>{connection ? "Replace test account" : "Connect test account"}</Button>
+          {connection ? <form action={action}><input type="hidden" name="revision" value={connection.revision} /><Button variant="secondary" name="intent" value="disconnect" disabled={pending}>Disconnect test account</Button></form> : null}
+        </div>
+      </div>
+    </details>
     {liveState.error && <Notification tone="danger" eventKey={liveState}>{liveState.error}</Notification>}
     {liveState.message && <Notification eventKey={liveState}>{liveState.message}</Notification>}
     {environment && <ConnectWizard open config={wizard} defaultUseForCheckout={false} onClose={() => setEnvironment(null)} />}

@@ -2,8 +2,8 @@
 import { Notification } from "@/components/ui/notifications";
 
 import { useMemo, useState } from "react";
-import { TicketPlus } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { ArrowLeft, TicketPlus } from "lucide-react";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { SettingRow, SettingsGroup } from "@/components/ui/settings";
 import { Table } from "@/components/ui/table";
@@ -50,6 +50,7 @@ export type ActiveCoupon = {
 };
 
 export type PaymentsWorkspaceProps = {
+  fromSettings?: boolean;
   timezone: string;
   providers: ProviderCard[];
   methods: { connected: boolean; enabledKeys: string[]; options: MethodOption[]; applePayStatus?: string };
@@ -104,6 +105,7 @@ function percentLabel(basisPoints?: number | null) {
 }
 
 export function PaymentsWorkspace({
+  fromSettings,
   checkout,
   checkoutTotals,
   coupons,
@@ -152,8 +154,10 @@ export function PaymentsWorkspace({
   return (
     <div className="stack">
       <header className="page-header">
-        <div>
-          <p className="eyebrow">Payments</p>
+        <div className="ui-inline-actions">
+          {fromSettings && <ButtonLink href="/admin/modules/settings" variant="ghost" aria-label="Back to settings">
+            <ArrowLeft size={18} aria-hidden="true" />
+          </ButtonLink>}
           <h1>Payments</h1>
         </div>
         <span className="ui-badge">{connectedCount} connected</span>
@@ -211,7 +215,7 @@ export function PaymentsWorkspace({
           description={
             methods.connected
               ? `On now: ${enabledMethodLabels.join(", ") || "none"}. Cash App Pay and Affirm are included with Stripe — no separate accounts to create.`
-              : "Cards, wallets, Cash App Pay, and Affirm all come from the Stripe connection. Connect Stripe above to switch them on."
+              : "Connect Stripe to choose which cards, wallets and other payment methods to accept."
           }
           title={
             <span className="pay-row-title">
@@ -219,7 +223,7 @@ export function PaymentsWorkspace({
               {methods.connected ? (
                 <span className="ui-badge ui-badge-success">{methods.enabledKeys.length} on</span>
               ) : (
-                <span className="ui-badge ui-badge-warning">Waiting on Stripe</span>
+                <span className="ui-badge ui-badge-warning">Only available with Stripe</span>
               )}
             </span>
           }>

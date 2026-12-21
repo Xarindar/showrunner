@@ -51,7 +51,7 @@ test("US shipping lookup accepts a full address and drops unrelated streets with
     } }] });
   });
 
-  const input = { country: "US", query: "123 W  Example st Example City MO" };
+  const input = { country: "US", query: "123 W  Example st Example City MO", state: null };
   const matches = await shippingAddressSuggestions(input);
   assert.equal(matches[0]?.address, "123 W EXAMPLE ST");
   assert.equal(matches[0]?.zip, "63900");

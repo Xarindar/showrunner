@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { upsertPublicClient } from "@/lib/clients/public-client";
 import { blockoutConflictWhere, getBufferedWindow } from "@/lib/bookings/conflicts";
 import { listGoogleBusyWindows } from "@/lib/scheduling/google-calendar";
+import { bookingUnitRates } from "@/lib/scheduling/unit-rates";
 import { priceSessionOffering, readSessionOffering, selectSessionPackage } from "@/lib/scheduling/session-offering";
 import { hourlyPriceCents, pricingTypeSchema } from "@/lib/scheduling/pricing";
 import { getZonedDayBounds } from "@/lib/timezone";
@@ -60,6 +61,7 @@ export async function createManualSession(input: {
     let service = input.serviceId ? await tx.service.findFirst({ where: { id: input.serviceId, siteId: input.siteId, isActive: true, isOneOff: false }, include: { staffAssignments: true, resourceAssignments: true, hourlyRate: true } }) : null;
     if (input.serviceId && !service) throw new Error("Choose an available session type.");
     let offering = readSessionOffering(service?.sessionOffering);
+    if (service && offering) offering = (await bookingUnitRates(tx, input.siteId, offering, service.updatedAt)).offering;
     if (offering?.addOns.some(item => item.pricingType === "HOURLY")) offering = priceSessionOffering(offering, await tx.hourlyRate.findMany({ where: { siteId: input.siteId } }), { pricingType: pricingTypeSchema.parse(service?.pricingType ?? "FLAT_RATE"), hourlyRateId: service?.hourlyRateId ?? "" });
     let packageSnapshot = selectSessionPackage(offering, input.tierId, input.addOnIds, input.durationMinutes, input.addOnQuantities);
     if (!service && deliverables && Object.keys(deliverables).length) packageSnapshot = {

@@ -5,9 +5,9 @@ The original preview runs in the real Showrunner app and the existing Jazzr prin
 ## Review routes
 
 - Jazzr: `http://localhost:5173/jazz/prints`
-- Products → WHCC print products: `http://localhost:3100/admin/modules/products`
+- Products → Storefront photos: `http://localhost:3100/admin/modules/products`
 - Content → Prints: `http://localhost:3100/admin/modules/content/prints`
-- Settings → WHCC: `http://localhost:3100/admin/modules/settings/whcc`
+- Settings → Sales → Print orders: `http://localhost:3100/admin/modules/settings/whcc`
 - Client selection: use the `print-local-access` record's private `/proofs/{accessToken}` link. The browser test reads it locally without hard-coding the capability in source.
 
 Showrunner uses the existing local admin account and isolated `jazz_showrunner_local` PostgreSQL database. Jazzr runs from `../jazz-whcc-prints-preview`, with ignored `.env.local` pointing to this Showrunner instance. The original `../jazz` working tree is untouched.
@@ -36,15 +36,15 @@ No real WHCC credential was used for verification. Actual account connectivity, 
 
 ## Storefront and product setup
 
-Products opens the WHCC print catalog for Jazzr and manages fixed USD prices and product configurations. Settings → WHCC owns the default studio markup. Content → Prints sets the order of published photos and assigns product options. Legacy per-artwork prices are preserved. Product templates, layout and pricing have independent lifecycles.
+Products opens storefront photos for Jazzr. Customers choose sizes and finishes in the hosted WHCC editor. Print orders keeps lab setup, the studio address and retry controls for paid orders awaiting submission. Settings → Sales → Print pricing sets the default markup and previews the customer price for a $10 lab cost. Content → Prints sets the order of published photos and assigns product options. Legacy per-artwork prices are preserved. Product templates, layout and pricing have independent lifecycles.
 
 The shared wizard distributes the photographed WHCC examples and a searchable index of the 129 official hosted templates to Jazzr. Provenance is in `clients/print-preview/mockups`. Prepared photos have openings for the selected artwork. The labeled examples have fixed physical sizes. Photo crop uses the selected aspect ratio. No customer image leaves the page to render an example.
 
 ### Production checkout
 
-A verified WHCC configuration from Products is required for public checkout. Lab-built items are validated and priced against the customer's address before payment. Fixed retail prices override the studio markup. Shipping is charged to the customer and retail tax follows the studio commerce settings. The provider receives a time-limited HTTPS link to print-resolution artwork after the customer requests a shipping quote.
+A verified WHCC connection in Print orders is required for public checkout. Lab-built items are validated and priced against the customer's address before payment. Fixed retail prices override the studio markup. Shipping is charged to the customer and retail tax follows the studio commerce settings. The provider receives a time-limited HTTPS link to print-resolution artwork after the customer requests a shipping quote.
 
-Studio owners connect their live account in Settings → WHCC. The live key is encrypted per site, stored separately from staging, and used only in production with a public HTTPS `NEXT_PUBLIC_APP_URL`. Production uses the studio’s connected live payment provider. A confirmed payment submits the immutable quoted basket to WHCC with the Showrunner order ID as its idempotency key. The stored reference acknowledges a WHCC submission rather than a shipment. Test credentials in WHCC settings only use the staging catalog.
+Studio owners connect their live account in Settings → Sales → Print orders. The live key is encrypted per site, stored separately from staging, and used only in production with a public HTTPS `NEXT_PUBLIC_APP_URL`. Production uses the studio’s connected live payment provider. A confirmed payment submits the immutable quoted basket to WHCC with the Showrunner order ID as its idempotency key. The stored reference acknowledges a WHCC submission rather than a shipment. Test credentials in WHCC settings only use the staging catalog.
 
 ## Hosted print editing
 
@@ -60,7 +60,7 @@ Run `node test/whcc-editor-browser.mjs` with the local Showrunner/Jazzr instance
 
 ## Studio print orders from Media
 
-A studio owner or admin can open File details for a JPEG, PNG or WebP in Media and choose Order prints. The action requires a verified live WHCC connection and a public HTTPS Showrunner origin. Set the optional default under Settings → WHCC → Studio shipping address. A different shipping address applies only to that order. WHCC chooses the least costly shipping method it offers for the destination.
+A studio owner or admin can open File details for a JPEG, PNG or WebP in Media and choose Order prints. The action requires a verified live WHCC connection and a public HTTPS Showrunner origin. Set the optional default under Settings → Sales → Print orders → Studio shipping address. A different shipping address applies only to that order. WHCC chooses the least costly shipping method it offers for the destination.
 
 Showrunner lists print and wall art types from the studio's live WHCC catalog. The selected type opens WHCC's hosted editor with the Media photo loaded. The editor owns product options, size, crop and quantity. A single-use return token reconnects the design to the studio administrator who opened it. The Showrunner review then offers the default studio address or a one-time shipping address and uses WHCC's wholesale quote, including shipping, available tax, and other lab charges. WHCC can reprice when it places the order, and bills the connected WHCC account. Studio orders use their own records and do not enter customer checkout.
 

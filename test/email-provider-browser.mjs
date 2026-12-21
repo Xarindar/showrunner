@@ -18,11 +18,11 @@ await build({
     import {NotificationProvider} from './components/ui/notifications';
     import './app/admin/notifications.css';
     import {EmailConnectionPanel} from './modules/settings/email-connection-panel';
-    import {SettingsNav} from './modules/settings/settings-nav';
+    import styles from "./modules/settings/settings.module.css"; import {SettingsHeader} from './modules/settings/settings-nav';
     import './app/globals.css'; import './app/admin/design-tokens.css'; import './app/admin/design-system.css';
     const state=new URLSearchParams(location.search).get('state'); window.actions=[];
     const connection=state==='empty'?null:{kind:'ionos',fromName:'Studio',fromEmail:'bookings@studio.example',replyToEmail:'owner@example.com',smtpHost:'smtp.ionos.com',smtpPort:465,smtpUser:'bookings@studio.example',revision:1,connectionError:state==='error'?'Check the API key and verify your sender domain.':''};
-    createRoot(document.getElementById('root')).render(<div className="showrunner-admin"><NotificationProvider><main className="admin-main"><div className="stack"><header className="page-header"><h1>Email</h1></header><div className="admin-settings-layout"><SettingsNav active="email"/><div className="stack"><EmailConnectionPanel connection={connection} businessName="Studio" contactEmail="owner@example.com"/></div></div></div></main></NotificationProvider></div>);
+    createRoot(document.getElementById('root')).render(<div className="showrunner-admin"><NotificationProvider><main className="admin-main"><div className="stack"><SettingsHeader title="Email"/><div className={styles.editor}><EmailConnectionPanel connection={connection} businessName="Studio" contactEmail="owner@example.com"/></div></div></main></NotificationProvider></div>);
   ` }, bundle: true, outfile: output + ".js", jsx: "automatic",
   plugins: [{ name: "fixture", setup(b) {
     b.onResolve({ filter: /email-actions$/ }, () => ({ path: "actions", namespace: "fixture" }));

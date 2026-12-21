@@ -13,6 +13,46 @@ html:has(.checkout) { scrollbar-gutter: stable; }
 }
 .checkout :global(.print-wizard__topbar) { margin-inline: 0; }
 .checkout :global(.print-wizard__brand) { color: inherit; text-decoration: none; }
+.brandButton {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.exitDialog {
+  width: min(27rem, calc(100% - 2rem));
+  box-sizing: border-box;
+  margin: auto;
+  padding: clamp(20px, 4vw, 28px);
+  border: 1px solid var(--print-line);
+  border-radius: 16px;
+  color: inherit;
+  background: white;
+}
+.exitDialog::backdrop { background: rgb(23 32 29 / 45%); }
+.exitDialog h2 { margin: 0; font: 400 1.75rem/1.15 var(--print-display); }
+.exitDialog p { margin: 10px 0 20px; }
+.exitActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.exitActions :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding-inline: 16px;
+  border: 1px solid var(--print-accent);
+  border-radius: 999px;
+  color: var(--print-accent);
+  background: white;
+  font: inherit;
+  text-decoration: none;
+}
+.exitActions button { color: white; background: var(--print-accent); cursor: pointer; }
+.exitActions a:hover { background: var(--print-bg); }
+.exitActions button:hover { background: #17201d; }
+@media (max-width: 380px) {
+  .exitActions > * { flex: 1 1 100%; }
+}
 .checkout a:focus-visible,
 .checkout :is(input, select, button):focus-visible { outline: 2px solid var(--print-accent); outline-offset: 3px; }
 .checkoutBody {

@@ -3,7 +3,7 @@ import { readBoundedText, RequestBodyTooLarge } from "@/lib/api/bounded-body";
 import { publicRateLimitMessage } from "@/lib/public-rate-limit";
 import { shippingAddressSuggestions } from "@/lib/prints/shipping-address-lookup";
 
-const contextField = z.string().trim().max(100).optional();
+const contextField = z.string().trim().max(100).nullish();
 const search = z.object({
   query: z.string().trim().min(3).max(100), country: z.string().regex(/^[A-Z]{2}$/),
   city: contextField, state: contextField, zip: contextField,

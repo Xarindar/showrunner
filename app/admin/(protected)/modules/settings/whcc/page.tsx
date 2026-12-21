@@ -1,6 +1,9 @@
+import { ChevronDown } from "lucide-react";
+import styles from "@/modules/settings/settings.module.css";
 import { Card } from "@/components/ui/card";
 import { ButtonLink } from "@/components/ui/button";
-import { PrintPricingForm } from "@/modules/prints/pricing-form";
+import { Table } from "@/components/ui/table";
+import { PrintPricingForm, RetryPrintHandoff } from "@/modules/prints/pricing-form";
 import { requireAdmin } from "@/lib/auth";
 import { getSiteSettings } from "@/lib/site";
 import { prisma } from "@/lib/prisma";
@@ -12,13 +15,13 @@ import { WhccPanel } from "@/modules/prints/whcc-panel";
 import { StudioAddressForm } from "@/modules/prints/studio-address-form";
 import { getStudioPrintAddress } from "@/lib/prints/studio-settings";
 import { shippingCountries } from "@/lib/prints/shipping-countries";
-import { SettingsNav } from "@/modules/settings/settings-nav";
-import { WhccProductsView, type WhccProductParams } from "@/modules/products/whcc-products-view";
+import { SettingsHeader } from "@/modules/settings/settings-nav";
+
 export const dynamic = "force-dynamic";
-export default async function WhccPage({ searchParams }: { searchParams: Promise<WhccProductParams & { printDraft?: string; from?: string }> }) {
+export default async function WhccPage({ searchParams }: { searchParams: Promise<{ printDraft?: string; from?: string }> }) {
   await requireAdmin("settings:update");
   const { siteId } = await getSiteSettings();
-  const [connection, live, pricing, studio, params, environment, catalog] = await Promise.all([
+  const [connection, live, pricing, studio, params, environment, catalog, pending] = await Promise.all([
     prisma.whccConnection.findUnique({ where: { siteId }, select: { revision: true, mocked: true } }),
     prisma.whccLiveConnection.findUnique({ where: { siteId }, select: { revision: true } }),
     prisma.printPricing.findUnique({ where: { siteId }, select: { revision: true, markupBps: true, normalizePrices: true } }),
@@ -26,6 +29,12 @@ export default async function WhccPage({ searchParams }: { searchParams: Promise
     searchParams,
     printEditorEnvironment(siteId),
     publicPrintCollection(siteId),
+    prisma.order.findMany({
+      where: { siteId, status: "PAID", printLabName: "WHCC", printLabHandoffAt: null },
+      select: { id: true, orderNumber: true },
+      take: 100,
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }]
+    })
   ]);
   const orderStatus = hostedPrintSandboxEnabled(siteId) || environment === "test" ? "Test mode. Customers can’t place print orders." :
     environment !== "live" ? "Print orders are off. Connect live WHCC or ask support to check the connection." :
@@ -37,24 +46,33 @@ export default async function WhccPage({ searchParams }: { searchParams: Promise
     : null;
   return (
     <div className="stack">
-      <header className="page-header"><h1>WHCC</h1></header>
-      <div className="admin-settings-layout">
-        <SettingsNav active="whcc" />
-        <div className="stack">
-          {!params.ref && <WhccPanel connection={connection} liveRevision={live?.revision ?? 0} fixtures={localPrintFixturesEnabled()} orderStatus={orderStatus} />}
-          {!params.ref && <Card as="section" aria-labelledby="whcc-studio-address" bodyClassName="stack">
-            <h2 id="whcc-studio-address">Studio shipping address</h2>
-            <p>Showrunner offers this address when you order your own prints from Media.</p>
+      <SettingsHeader title="Print orders" />
+      <div className={styles.editor}>
+        <WhccPanel connection={connection} liveRevision={live?.revision ?? 0} fixtures={localPrintFixturesEnabled()} orderStatus={orderStatus} />
+        <details className="ui-disclosure">
+          <summary><span>Studio shipping address</span><ChevronDown size={16} className="ui-disclosure-caret" aria-hidden="true" /></summary>
+          <div className="stack">
+            <p>Use this address when you order prints for yourself from Media.</p>
             <StudioAddressForm address={studio.address} revision={studio.revision} countries={shippingCountries} />
-          </Card>}
-          {!params.ref && <Card as="section" aria-labelledby="whcc-default-markup" bodyClassName="stack">
-            <h2 id="whcc-default-markup">Default markup</h2>
-            <PrintPricingForm revision={pricing?.revision ?? 0} markup={pricing?.markupBps ?? null} normalizePrices={pricing?.normalizePrices} />
-            {draftPath && <div><ButtonLink href={draftPath} variant="secondary">Back to print draft</ButtonLink></div>}
-          </Card>}
-          <WhccProductsView siteId={siteId} params={params} />
-        </div>
+          </div>
+        </details>
+        <Card as="section" aria-labelledby="whcc-default-markup" bodyClassName="stack">
+          <h2 id="whcc-default-markup">Default markup</h2>
+          <PrintPricingForm revision={pricing?.revision ?? 0} markup={pricing?.markupBps ?? null} normalizePrices={pricing?.normalizePrices} />
+          {draftPath && <div><ButtonLink href={draftPath} variant="secondary">Back to print draft</ButtonLink></div>}
+        </Card>
       </div>
+      {pending.length > 0 && (
+        <section aria-labelledby="whcc-handoff" className="ui-data-table-shell">
+          <header className="ui-data-table-titlebar"><h2 id="whcc-handoff">Paid orders awaiting WHCC</h2></header>
+          <Table aria-label="Paid orders awaiting WHCC" tableClassName="ui-data-table">
+            <thead><tr><th scope="col">Order</th><th scope="col">Actions</th></tr></thead>
+            <tbody>{pending.map(order => (
+              <tr key={order.id}><td>{order.orderNumber}</td><td><RetryPrintHandoff orderId={order.id} /></td></tr>
+            ))}</tbody>
+          </Table>
+        </section>
+      )}
     </div>
   );
 }
