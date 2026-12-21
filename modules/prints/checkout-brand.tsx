@@ -17,8 +17,8 @@ export function CheckoutBrand({ homeHref }: { homeHref?: string }) {
       <h2 id={title}>Leave checkout?</h2>
       <p id={description}>Your prints will stay in your cart.</p>
       <div className={styles.exitActions}>
+        <button type="button" onClick={() => setOpen(false)}>Stay in checkout</button>
         <a href={homeHref}>Leave checkout</a>
-        <button type="button" autoFocus onClick={() => setOpen(false)}>Stay in checkout</button>
       </div>
     </Dialog>
   </>;
