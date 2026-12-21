@@ -33,15 +33,11 @@ export default async function PrintCheckout({ params, searchParams }: { params: 
       <nav className="print-wizard__steps" aria-label="Print steps">
         {shopUrl ? <a href={shopUrl.href}>Photo</a> : <span>Photo</span>}
         <span>Prints</span>
-        {cartUrl ? <a href={cartUrl.href} aria-current="step">Review</a> : <span aria-current="step">Review</span>}
+        <span aria-current="step">Checkout</span>
       </nav>
     </header>
     <main className={styles.checkoutBody}>
-      <div className={styles.checkoutHeading}>
-        <h1 id="shipping-details">Shipping Details</h1>
-        {cartUrl && <a href={cartUrl.href}>Back to cart</a>}
-      </div>
-      <ShippingQuote artworkId={artworkId} optionId={option} printCount={selections?.reduce((total, line) => total + line.quantity, 0) ?? 1} countries={shippingCountries}>
+      <ShippingQuote cartHref={cartUrl?.href} artworkId={artworkId} optionId={option} printCount={selections?.reduce((total, line) => total + line.quantity, 0) ?? 1} countries={shippingCountries}>
         {selections?.[0].downloads && <p>{selections[0].downloads.count} extra downloads · ${(selections[0].downloads.cents / 100).toFixed(2)}</p>}
         {selections && (selections.length > 1 || selections[0].quantity > 1) ? <ul>{selections.map(({ art, session, offer, clientPhoto, quantity }) => <li key={session.id}>{quantity > 1 && `${quantity} × `}{clientPhoto ? offer.name : `${art.title} · ${offer.name}`}</li>)}</ul>
           : <p>{!selections?.[0].clientPhoto && <>{first.art.title} · </>}
