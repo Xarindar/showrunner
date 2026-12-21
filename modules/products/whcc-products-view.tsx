@@ -8,7 +8,7 @@ import { TableFilterBar } from "@/components/ui/table-filter-bar";
 import { tablePageSize } from "@/lib/admin-table-pagination";
 import { formatMoney } from "@/lib/format";
 import { accountProducts, defaultProductCost, productDetail } from "@/lib/prints/catalog";
-import { retailCents, studioOffers, type StudioOffer } from "@/lib/prints/pricing";
+import { retailCents, pricedOffers, type StudioOffer } from "@/lib/prints/pricing";
 import { livePrintsEnabled } from "@/lib/prints/provider";
 import { prisma } from "@/lib/prisma";
 import { PrintPricingForm, RetryPrintHandoff } from "@/modules/prints/pricing-form";
@@ -59,7 +59,7 @@ export async function WhccProductsView({ siteId, params }: {
     })
   ]);
 
-  const offers = studioOffers.parse(pricing?.offers ?? []);
+  const offers = pricedOffers(pricing);
   const revision = pricing?.revision ?? 0;
   const markup = pricing?.markupBps ?? null;
 

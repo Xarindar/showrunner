@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
+import { Switch } from "@/components/ui/switch";
 import { Notification } from "@/components/ui/notifications";
 import { formatMoney } from "@/lib/format";
 import { retryPrintHandoff, savePrintPricing } from "./pricing-actions";
@@ -14,9 +15,10 @@ type Detail = {
   configuration?: { fields: { field: string; name: string; values?: { id: string; name: string; enabled?: boolean }[] }[] };
 };
 
-export function PrintPricingForm({ revision, markup, detail, fixedCents = null, costCents = null, costIsSaved = false }: {
+export function PrintPricingForm({ revision, markup, normalizePrices, detail, fixedCents = null, costCents = null, costIsSaved = false }: {
   revision: number;
   markup: number | null;
+  normalizePrices?: boolean;
   detail?: Detail;
   fixedCents?: number | null;
   costCents?: number | null;
@@ -78,7 +80,9 @@ export function PrintPricingForm({ revision, markup, detail, fixedCents = null, 
           <Field label="Default markup above WHCC cost (%)" hint="Applies to lab-priced items. Customers pay shipping.">
             <Input name="markup" type="number" min="0" max="1000" step=".01" defaultValue={markup === null ? "" : markup / 100} />
           </Field>
-          <div className="module-modal-actions"><Button disabled={pending}>Save markup</Button></div>
+          <Switch name="normalizePrices" defaultChecked={normalizePrices} label="Round marked-up prices to .99"
+            description="Round up to a whole dollar, then add 99¢. For example, $158.59 becomes $159.99. Prices already ending in .99, fixed prices and at-cost prints stay the same." />
+          <div className="module-modal-actions"><Button disabled={pending}>Save pricing</Button></div>
         </form>
       )}
     </div>

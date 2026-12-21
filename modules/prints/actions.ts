@@ -10,7 +10,7 @@ import { prisma } from "@/lib/prisma";
 import { getSiteSettings } from "@/lib/site";
 import { artworkFormatSelectionsSchema, printOptionsSchema, savedArtworkOptionsSchema } from "@/lib/prints/validation";
 import { artworkSourceWhere, printPhotoDrivers, printPhotoTypes } from "@/lib/prints/artwork-source";
-import { artworkOffer, publishedOption, studioOffers } from "@/lib/prints/pricing";
+import { artworkOffer, publishedOption, pricedOffers } from "@/lib/prints/pricing";
 import { encryptWhccKey, localPrintFixturesEnabled, validateWhccTestKey } from "@/lib/prints/whcc";
 import { uploadLibraryAsset } from "@/modules/media/actions";
 
@@ -99,7 +99,7 @@ async function persistArtwork(actor: Awaited<ReturnType<typeof requireAdmin>>, f
     prisma.printPricing.findUnique({ where: { siteId } }),
     id ? prisma.printArtwork.findFirst({ where: { id, siteId }, select: { options: true, published: true } }) : null
   ]);
-  const catalog = new Map(studioOffers.parse(pricing?.offers ?? []).map(offer => [offer.id, offer]));
+  const catalog = new Map(pricedOffers(pricing).map(offer => [offer.id, offer]));
   const prior = previous ? savedArtworkOptionsSchema.parse(previous.options) : [];
   const source = { ...artworkSourceWhere(siteId), id: mediaAssetId };
   const accessibleSource = id ? source : await getAccessibleMediaWhere(actor, siteId, source);

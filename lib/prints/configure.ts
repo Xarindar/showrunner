@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { publishedPrintArtworkWhere } from "./store";
 import { printOptionsSchema } from "./validation";
-import { artworkOffer, configuredPrintPrice, studioOffers, type StudioOffer } from "./pricing";
+import { artworkOffer, configuredPrintPrice, pricedOffers, type StudioOffer } from "./pricing";
 import { productDetail, exploreOptions } from "./catalog";
 
 export const selectionsSchema = z.record(z.string().regex(/^[\w-]{1,80}$/), z.string().min(1).max(160))
@@ -17,7 +17,7 @@ export async function assignedOffer(siteId: string, artworkId: string, id: strin
   if (!art || !pricing) return null;
   const assignment = printOptionsSchema.parse(art.options).find(o => o.id === id);
   if (!assignment) return null;
-  const offer = studioOffers.parse(pricing.offers).find(o => o.id === id);
+  const offer = pricedOffers(pricing).find(o => o.id === id);
   return offer ? { art, offer: artworkOffer(offer, assignment.retailOverrideCents), markupBps: assignment.retailMarkupBps ?? pricing.markupBps } : null;
 }
 

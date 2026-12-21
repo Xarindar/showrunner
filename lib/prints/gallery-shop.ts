@@ -3,7 +3,7 @@ import { jwtVerify, SignJWT } from "jose";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { galleryPrintLabAsset, galleryShoppingSelection } from "@/lib/portfolio/purchases";
-import { publishedOption, studioOffers } from "./pricing";
+import { publishedOption, pricedOffers } from "./pricing";
 
 const id = z.string().regex(/^[\w-]{1,128}$/);
 const scopeSchema = z.object({ siteId: id, galleryId: id, accessId: id });
@@ -90,7 +90,7 @@ export async function readGalleryPrintImage(scope: { galleryId: string; itemId: 
 async function dynamicOffers(siteId: string) {
   const prices = await prisma.printPricing.findUnique({ where: { siteId } });
   const markupBps = prices?.markupBps ?? null;
-  return { markupBps, offers: studioOffers.parse(prices?.offers ?? []).flatMap(offer => {
+  return { markupBps, offers: pricedOffers(prices).flatMap(offer => {
     const option = offer.dynamic && publishedOption(offer, markupBps);
     return option ? [{ offer, option }] : [];
   }) };

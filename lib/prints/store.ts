@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { resolvePaymentProviderForSite } from "@/lib/payments/registry";
 import { livePrintsEnabled } from "./provider";
 import { hostedPrintSandboxEnabled } from "./whcc";
-import { artworkOffer, publishedOption, studioOffers } from "./pricing";
+import { artworkOffer, publishedOption, pricedOffers } from "./pricing";
 import { printOptionsSchema } from "./validation";
 import { validCoverPhotoIds } from "./gallery-cover";
 
@@ -20,7 +20,7 @@ export function publishedPrintArtworkWhere(siteId: string): Prisma.PrintArtworkW
 
 export async function publicPrintCollection(siteId: string) {
   const pricing = await prisma.printPricing.findUnique({ where: { siteId } });
-  const catalog = new Map(studioOffers.parse(pricing?.offers ?? []).map(offer => [offer.id, offer]));
+  const catalog = new Map(pricedOffers(pricing).map(offer => [offer.id, offer]));
   const rows = await prisma.printArtwork.findMany({
     where: publishedPrintArtworkWhere(siteId),
     orderBy: [{ sortOrder: "asc" }, { title: "asc" }, { id: "asc" }],

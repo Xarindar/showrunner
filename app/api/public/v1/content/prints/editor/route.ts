@@ -4,7 +4,7 @@ import { openPrintEditor, parsePrintCart, printEditorCartReview, printEditorRevi
 import { selectionsSchema } from "@/lib/prints/configure";
 import { galleryPrintHeader } from "@/lib/prints/gallery-shop";
 
-export const maxDuration = 60;
+export const maxDuration = 130;
 export async function OPTIONS(request: NextRequest) { return handleEmbedPreflight(request); }
 
 export async function POST(request: NextRequest) {

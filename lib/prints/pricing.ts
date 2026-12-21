@@ -9,7 +9,13 @@ export const offerSchema = z.object({
   costCents: z.number().int().nonnegative().max(1000000).nullable(),
 });
 export const studioOffers = z.array(offerSchema);
-export type StudioOffer = z.infer<typeof offerSchema>;
+export type StudioOffer = z.infer<typeof offerSchema> & { normalizePrices?: boolean };
+
+// Read the studio setting with the catalog so price changes also reach previously published art.
+export function pricedOffers(pricing: { offers: unknown; normalizePrices?: boolean } | null): StudioOffer[] {
+  const offers = studioOffers.parse(pricing?.offers ?? []);
+  return pricing?.normalizePrices ? offers.map(offer => ({ ...offer, normalizePrices: true })) : offers;
+}
 
 export function wallPrintPreset(ref: string, size: string): { label: string; selections: Record<string, string> } | null {
   const dimensions = size.replace("x", "×");
@@ -26,16 +32,19 @@ export function artworkOffer(offer: StudioOffer, retailOverrideCents: number | n
   return retailOverrideCents === undefined ? offer : { ...offer, fixedCents: retailOverrideCents };
 }
 
-export function retailCents(offer: Pick<StudioOffer, "fixedCents" | "costCents">, markupBps: number | null) {
+export function retailCents(offer: Pick<StudioOffer, "fixedCents" | "costCents" | "normalizePrices">, markupBps: number | null) {
   if (offer.fixedCents !== null) return offer.fixedCents;
   if (offer.costCents === null || markupBps === null) return null;
-  const price = Math.round(offer.costCents * (10000 + markupBps) / 10000);
+  const markedUp = Math.round(offer.costCents * (10000 + markupBps) / 10000);
+  const price = offer.normalizePrices && markupBps > 0 && markedUp > 0 && markedUp % 100 !== 99
+    ? Math.ceil(markedUp / 100) * 100 + 99
+    : markedUp;
   return price > 0 && price <= 1000000 ? price : null;
 }
 
 export function configuredPrintPrice(offer: StudioOffer, costCents: number | null, markupBps: number | null) {
   if (!offer.dynamic || offer.fixedCents === null) {
-    return { priceCents: retailCents({ fixedCents: offer.fixedCents, costCents }, markupBps), upgradeCents: 0 };
+    return { priceCents: retailCents({ ...offer, costCents }, markupBps), upgradeCents: 0 };
   }
   if (offer.costCents === null || costCents === null) return { priceCents: null, upgradeCents: 0 };
   const upgradeCents = Math.max(0, costCents - offer.costCents);

@@ -61,6 +61,7 @@ model PrintPricing {
   siteId       String @id
   site         Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
   markupBps    Int?
+  normalizePrices Boolean @default(false)
   offers       Json @default("[]")
   revision     Int @default(1)
 }

@@ -26,13 +26,14 @@ export type PhotoFormat = { option: Omit<PrintOption, "priceCents">; costCents: 
 type PricingMode = "at-cost" | "markup" | "fixed";
 type FormatPrice = { mode: PricingMode; fixedPrice: string };
 
-export function ArtworkForm({ offer, draft, initialPhoto, catalog, categories, markup, productModule, canManageSettings, canUpload }: {
+export function ArtworkForm({ offer, draft, initialPhoto, catalog, categories, markup, normalizePrices, productModule, canManageSettings, canUpload }: {
   offer?: PrintPhoto;
   draft?: ArtworkDraft;
   initialPhoto: AssetPickerAsset | null;
   catalog: PhotoFormat[];
   categories: PrintCategory[];
   markup: number | null;
+  normalizePrices?: boolean;
   productModule: boolean;
   canManageSettings: boolean;
   canUpload: boolean;
@@ -189,7 +190,7 @@ export function ArtworkForm({ offer, draft, initialPhoto, catalog, categories, m
                 ? (canManageSettings ? undefined : "No markup is set. Ask a settings administrator to set the default markup.")
                 : `Lab cost ${displayRange(costs)}${dynamic ? " for the default configuration" : ""}`;
               const amount = displayRange(costs.map(costCents => retailCents({
-                fixedCents: null, costCents
+                fixedCents: null, costCents, normalizePrices
               }, price.mode === "at-cost" ? 0 : markup)));
               return <div key={id} className={styles.formatCard} data-enabled={enabled}>
                 <Switch label={label} checked={enabled} aria-controls={enabled ? panelId : undefined}

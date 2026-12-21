@@ -4,7 +4,11 @@ import test from "node:test";
 
 const require = createRequire(import.meta.url);
 
-test("the hosted editor waits for the selected photo and stops if WHCC rejects it", async () => {
+test("the hosted editor waits for the selected photo and stops if WHCC rejects it", async t => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(globalThis, "setTimeout", (fn, ms) => { now += ms; fn(); });
+  let readyAt = now;
   const calls = [];
   let polledStatus = "ready";
   const previousOrigin = process.env.WHCC_EDITOR_CALLBACK_ORIGIN;
@@ -37,7 +41,7 @@ test("the hosted editor waits for the selected photo and stops if WHCC rejects i
           return { items: [{ configuredProductId: "configured", productId: "framed", status: "processing" }] };
         }
         if (path === basePath + "?ids=configured") {
-          return { items: [{ configuredProductId: "configured", status: polledStatus }] };
+          return { items: [{ configuredProductId: "configured", status: now < readyAt ? "processing" : polledStatus }] };
         }
         if (path === "commerce/submissions/calculate") {
           assert.deepEqual(body.items, [{ configuredProductId: "configured", quantity: 2 }]);
@@ -84,6 +88,15 @@ test("the hosted editor waits for the selected photo and stops if WHCC rejects i
     assert.ok(saved.completedAt);
     assert.equal(saved.gallerySource, undefined);
     assert.deepEqual(calls.splice(0), [basePath, basePath + "?ids=configured", "commerce/submissions/calculate"]);
+    readyAt = now + 74000;
+    assert.equal(await quick(), saved.id);
+    assert.equal(calls.at(-1), "commerce/submissions/calculate");
+    calls.length = 0;
+    readyAt = now + 150000;
+    await assert.rejects(quick(), /could not be prepared/);
+    assert(!calls.includes("commerce/submissions/calculate"));
+    calls.length = 0;
+    readyAt = now;
     polledStatus = "failed";
     await assert.rejects(open(), /could not be prepared for editing/);
     assert.deepEqual(calls, [basePath, basePath + "?ids=configured"]);

@@ -70,8 +70,9 @@ export async function openPrintEditor(siteId: string, artworkId: string, offerId
   const configured = z.object({ configuredProductId: trim, productId: trim, status: z.enum(["ready", "processing"]) }).parse(built.items?.[0]);
   // The editor snapshots the artwork when the link is created.
   let status: string | undefined = configured.status;
-  for (const delay of [2500, 3000, 4000, 5000, 7500]) {
-    if (status !== "processing") break;
+  // Live wall art can take over a minute to process. Leave time for the final price check.
+  const deadline = Date.now() + 95_000;
+  for (let delay = 2500; status === "processing" && Date.now() < deadline; delay = Math.min(5000, delay + 1000)) {
     await new Promise(resolve => setTimeout(resolve, delay));
     const progress = await request("commerce/configured-products?ids=" + encodeURIComponent(configured.configuredProductId));
     status = progress.items?.find((row: { configuredProductId: string }) => row.configuredProductId === configured.configuredProductId)?.status;
