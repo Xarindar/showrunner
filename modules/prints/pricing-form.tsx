@@ -75,7 +75,7 @@ export function PrintPricingForm({ revision, markup, detail, fixedCents = null, 
         <form action={action} className={styles.form}>
           <input type="hidden" name="intent" value="markup" />
           <input type="hidden" name="revision" value={revision} />
-          <Field label="Default markup above WHCC cost (%)" hint="Applies to lab-priced items. Customers pay shipping, including on package prints.">
+          <Field label="Default markup above WHCC cost (%)" hint="Applies to lab-priced items. Customers pay shipping.">
             <Input name="markup" type="number" min="0" max="1000" step=".01" defaultValue={markup === null ? "" : markup / 100} />
           </Field>
           <div className="module-modal-actions"><Button disabled={pending}>Save markup</Button></div>

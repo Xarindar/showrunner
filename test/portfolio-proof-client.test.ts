@@ -153,7 +153,6 @@ function clientMarkup(view: ProofSelectionView, brand?: { name: string; logoUrl:
   const button = ({ children, ...props }: Record<string, unknown>) => createElement("button", props, children as string);
   const anchor = ({ children, ...props }: Record<string, unknown>) => createElement("a", props, children as string);
   const loaded = mockedModule("modules/portfolio/proof-client.tsx", {
-    "@/modules/prints/gallery-print-picker": { GalleryPrintPicker: () => null },
     "./proof-tutorial": { ProofTutorialIntro: () => null },
     "./proof-client.module.css": {}, "@/components/public/photo-image": { PhotoImage: ({ src, alt }: { src: string; alt: string }) => createElement("img", { src, alt }) }, "@/components/ui/button": { Button: button, ButtonAnchor: anchor }, "@/components/ui/modal": { Modal: () => null }
   });

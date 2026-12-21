@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { PRINT_PRODUCTS, printDimensions, printFinishLabel, printProduct } from "../clients/print-preview/catalog";
 import { configuredPrintPrice, publishedOption, retailCents } from "../lib/prints/pricing";
-import { printOptionsSchema, quotePrints } from "../lib/prints/validation";
+import { printOptionsSchema } from "../lib/prints/validation";
 
 test("legacy photo offers and six WHCC display families retain distinct server terms", () => {
   assert.equal(PRINT_PRODUCTS.length, 6);
@@ -18,13 +18,6 @@ test("legacy photo offers and six WHCC display families retain distinct server t
   assert.equal(printOptionsSchema.parse(options).length, 3);
   assert.throws(() => printOptionsSchema.parse([...options, { ...options[1], id: "duplicate" }]));
   assert.throws(() => printOptionsSchema.parse([{ ...options[0], product: "unsupported-lab-product" }]));
-  const quote = quotePrints(options, [{ optionId: "photo", quantity: 1 }], [
-    { itemId: "image", optionId: "photo", quantity: 1, kind: "included" },
-    { itemId: "image", optionId: "metal", quantity: 2, kind: "extra" }
-  ], ["image"]);
-  assert.equal(quote.extraTotalCents, 11000);
-  assert.equal(quote.remaining[0].remaining, 0);
-  assert.throws(() => quotePrints(options, [{ optionId: "photo", quantity: 1 }], [{ itemId: "image", optionId: "metal", quantity: 1, kind: "included" }], ["image"]));
 });
 
 test("fixed studio prices take precedence over markup, and unpriced products stay unavailable", () => {

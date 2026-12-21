@@ -12,8 +12,6 @@ import { desktopGalleryMedia, galleryIntroLimit, mobileIntroLimit } from "@/lib/
 import type { ProofSelectionView } from "@/lib/portfolio/purchases";
 import styles from "./proof-client.module.css";
 import { guideInstructionId, ProofTutorialHint, ProofTutorialIntro, type GuideStep } from "./proof-tutorial";
-import { GalleryPrintPicker } from "@/modules/prints/gallery-print-picker";
-import type { GalleryPrintView } from "@/lib/prints/store";
 
 function money(cents: number, currency: string) {
   return new Intl.NumberFormat("en", { style: "currency", currency }).format(cents / 100);
@@ -55,9 +53,8 @@ function DeliveryPhotoStrips({ photos }: { photos: string[] }) {
   </>;
 }
 
-export function ProofClient({ initialView, token, prints, printShopHref, brand = { name: "Photography", logoUrl: "" } }: { initialView: ProofSelectionView; token: string; prints?: GalleryPrintView | null; printShopHref?: string; brand?: { name: string; logoUrl: string; theme?: "jazzr" } }) {
+export function ProofClient({ initialView, token, printShopHref, brand = { name: "Photography", logoUrl: "" } }: { initialView: ProofSelectionView; token: string; printShopHref?: string; brand?: { name: string; logoUrl: string; theme?: "jazzr" } }) {
   const [view, setView] = useState(initialView);
-  const [printMode, setPrintMode] = useState(false);
   const [selection, setSelection] = useState<string[]>(initialView.purchase?.selectedItemIds || []);
   const [helpOpen, setHelpOpen] = useState(false);
   const [tutorial, setTutorial] = useState<"welcome" | "package" | GuideStep | null>();
@@ -122,7 +119,7 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
   const guidePhoto = guideStep && (view.items.find(item => !failedImages.includes(item.id) && !selected.has(item.id))
     ?? view.items.find(item => !failedImages.includes(item.id)));
   const needsSample = guideStep === "select" || guideStep === "unselect" || guideStep === "expand";
-  const currentHint = guideStep && !printMode ? (needsSample && !guidePhoto ? "count" : guideStep) : null;
+  const currentHint = guideStep ? (needsSample && !guidePhoto ? "count" : guideStep) : null;
   const guideTarget = currentHint === "expand" ? tutorialExpand : currentHint === "close" ? tutorialClose :
     currentHint === "count" ? tutorialCount : currentHint === "help" ? tutorialHelp : tutorialTile;
 
@@ -483,7 +480,6 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
           <span aria-current="step">Delivery</span>
         </nav>}
       </header>}
-      {prints ? <GalleryPrintPicker initialView={prints} token={token} /> : null}
       <section className={`${styles.handoff}${hasPhotoBackdrop ? ` ${styles.photoDelivery}` : ""}`} aria-labelledby="delivery-heading">
         {hasPhotoBackdrop && <DeliveryPhotoStrips photos={previewPhotos} />}
         <div className={styles.deliveryContent}>
@@ -515,7 +511,7 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
       {preparingIntro ? <div className={`${styles.introScreen} ${styles.introLoading}`} role="status" aria-label="Loading gallery">
         <span className={styles.wordmark}>Jazzr</span>
       </div> : <>
-      <header style={printMode ? { display: "none" } : undefined} className={`${styles.header} ${compactHeader ? styles.compactHeader : ""}`}>
+      <header className={`${styles.header} ${compactHeader ? styles.compactHeader : ""}`}>
         <div ref={headerBrand} className={styles.brand}>{brand.logoUrl ? <Image alt={brand.name} height={70} width={280} src={brand.logoUrl} unoptimized referrerPolicy="no-referrer" /> : <span>{jazzrProof ? "Jazzr" : brand.name}</span>}</div>
         <h1 className={styles.srOnly}>{view.gallery.title}</h1>
         {jazzrProof && <>
@@ -531,9 +527,7 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
         </>}
       </header>
 
-      {prints && !printMode ? <nav className={styles.printNavigation} aria-label="Gallery choices"><button type="button" aria-pressed={!printMode} onClick={() => setPrintMode(false)}>Digital photos</button><button type="button" aria-pressed={printMode} onClick={() => setPrintMode(true)}>Print Shop</button></nav> : null}
-      {prints ? <div hidden={!printMode}><GalleryPrintPicker initialView={prints} token={token} onExit={() => setPrintMode(false)} /></div> : null}
-      <div hidden={printMode}>
+      <div>
       <div className={styles.workspace}>
         <section aria-label="Photo proofs" className={styles.photos} inert={openingPrintShop}>
           {!jazzrProof && <div className={styles.galleryToolbar}>

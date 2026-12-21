@@ -14,7 +14,6 @@
 .print-wizard__heading { padding: clamp(28px, 4vw, 56px) 0 28px; }
 .print-wizard__heading h2 { font-family: var(--print-display, inherit); font-size: clamp(30px, 3.7vw, 58px); font-weight: 400; margin: 0; line-height: 1.08; letter-spacing: -.025em; scroll-margin-top: 85px; outline: none; }
 .print-wizard__heading p { margin: 16px 0 0; color: var(--print-muted, #58625c); font-size: 15px; line-height: 1.6; max-width: 65ch; }
-.print-wizard__package { margin: 0 0 24px; font-size: 14px; line-height: 1.6; color: var(--print-muted, #58625c); }
 .print-wizard__gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: clamp(24px, 3vw, 44px); align-items: start; }
 .print-wizard__photo { display: block; text-align: left; background: transparent; border: 0; padding: 0; min-width: 0; }
 .print-wizard__photo-image { display: block; overflow: hidden; background: var(--print-panel, #e9edeb); aspect-ratio: 5/4; }
@@ -44,11 +43,8 @@
 .print-wizard__product-copy h3, .print-wizard__order-summary h3 { margin: 0; font-family: var(--print-display, inherit); font-size: 26px; font-weight: 400; }
 .print-wizard__product-copy p, .print-wizard__configuration > p { margin: 8px 0 0; color: var(--print-muted, #58625c); font-size: 14px; line-height: 1.6; }
 .print-wizard__choices { display: flex; flex-wrap: wrap; gap: 8px; }
-.print-wizard__choices button, .print-wizard__allocation button { border: 1px solid var(--print-line, #d7dcd9); background: var(--print-bg, #fff); padding: 10px 14px; min-height: 44px; font-size: 14px; }
-.print-wizard__choices [aria-pressed="true"], .print-wizard__allocation [aria-pressed="true"] { background: var(--print-ink, #17201d); color: var(--print-bg, #fff); border-color: var(--print-ink, #17201d); }
-.print-wizard__allocation { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.print-wizard__allocation button { text-align: left; }
-.print-wizard__allocation small { display: block; font-size: 11px; line-height: 1.5; margin-top: 6px; }
+.print-wizard__choices button { border: 1px solid var(--print-line, #d7dcd9); background: var(--print-bg, #fff); padding: 10px 14px; min-height: 44px; font-size: 14px; }
+.print-wizard__choices [aria-pressed="true"] { background: var(--print-ink, #17201d); color: var(--print-bg, #fff); border-color: var(--print-ink, #17201d); }
 .print-wizard__price { display: grid; gap: 6px; padding-top: 18px; border-top: 1px solid var(--print-line, #d7dcd9); font-variant-numeric: tabular-nums; }
 .print-wizard__price strong { font-size: 30px; font-weight: 500; }
 .print-wizard__price span { font-size: 12px; color: var(--print-muted, #58625c); }
@@ -57,11 +53,6 @@
 .print-wizard__primary:not(:disabled):hover { opacity: .85; }
 .print-wizard__text-button { border: 0; background: none; padding: 8px 0; min-height: 44px; text-align: left; text-decoration: underline; text-underline-offset: 4px; font-size: 13px; }
 .print-wizard__unoffered, .print-wizard__fine-print { color: var(--print-muted, #58625c); font-size: 13px; line-height: 1.6; }
-.print-wizard__review-list { min-width: 0; }
-.print-wizard__review-row { display: grid; grid-template-columns: 112px minmax(0,1fr) auto; gap: 20px; align-items: center; padding: 20px 0; border-bottom: 1px solid var(--print-line, #d7dcd9); }
-.print-wizard__review-row h3 { font-size: 17px; line-height: 1.4; font-weight: 500; margin: 0; }
-.print-wizard__review-row p { font-size: 13px; line-height: 1.6; color: var(--print-muted, #58625c); margin: 6px 0 0; }
-.print-wizard__review-list > button { margin-top: 24px; }
 .print-wizard__order-summary { padding: 28px; background: var(--print-panel, #edf0ee); }
 .print-wizard__feedback { margin-top: 24px; font-size: 14px; line-height: 1.6; }
 .print-mockup { position: relative; overflow: hidden; min-width: 0; }
@@ -99,8 +90,6 @@
   .print-wizard__gallery { grid-template-columns: 1fr; gap: 20px; }
   .print-wizard__photo-caption { font-size: 12px; }
   .print-wizard__photo-caption strong { font-size: 16px; }
-  .print-wizard__review-row { grid-template-columns: 84px minmax(0,1fr); gap: 14px; }
-  .print-wizard__review-row > button { grid-column: 2; justify-self: start; }
   .print-wizard__order-summary { padding: 22px; }
 }
 @media (prefers-reduced-motion: reduce) { .print-wizard__photo-image img { transition: none; } }

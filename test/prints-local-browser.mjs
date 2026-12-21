@@ -10,7 +10,6 @@ const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.
 const admin = 'http://localhost:3100', site = 'http://localhost:5173/jazz/';
 const access = await db.portfolioGalleryAccess.findUniqueOrThrow({ where: { id: 'print-local-access' } });
 const offer = await db.printArtwork.findUniqueOrThrow({ where: { id: 'print-local-art-0' } });
-const plan = await db.galleryPrintPlan.findUniqueOrThrow({ where: { galleryId: 'print-local-gallery' } });
 assert.equal(await db.whccConnection.count({ where: { siteId: access.siteId } }), 0, 'Start with WHCC disconnected; never replace an existing key for tests');
 const browser = await chromium.launch({ headless: true, ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}) });
 const captures = '.tmp/prints-review'; mkdirSync(captures, { recursive: true });
@@ -130,56 +129,14 @@ try {
     assert.equal(await db.whccConnection.count({ where: { siteId: access.siteId } }), 0);
     await screenshot(page, `whcc-disconnected-${device}`);
 
-    await db.galleryPrintPlan.update({ where: { galleryId: plan.galleryId }, data: { selections: [], revision: { increment: 1 } } });
-    await ready(page, `${admin}/proofs/${access.accessToken}`);
-    console.log(`${device}: checking client print choices`);
-    await page.getByRole('button', {name:'Print Shop',exact:true}).click();
-    await page.getByRole('button', {name:'Choose Test photo 1',exact:true}).click();
-    await page.getByRole('button', {name:/^Photo print/}).click();
-    await page.getByRole('button', {name:/Add included print/}).click();
-    await page.getByRole('button', {name:'Add another photograph'}).click();
-    await page.getByRole('button', {name:'Choose Test photo 2',exact:true}).click();
-    await page.getByRole('button', {name:/^Photo print/}).click();
-    await page.getByRole('button', {name:/Add included print/}).click();
-    await page.getByRole('button', {name:'Add another photograph'}).click();
-    await page.getByRole('button', {name:'Choose Test photo 3',exact:true}).click();
-    await page.getByRole('button', {name:/^Photo print/}).click();
-    assert(await page.getByRole('button', {name:/Use included print/}).isDisabled());
-    await page.getByRole('button', {name:'8\u00d710',exact:true}).click();
-    await page.getByRole('button', {name:/Add extra print/}).click();
-    await page.getByRole('button', { name: 'Save print choices', exact: true }).click();
-    await page.getByText('Print choices saved. Nothing has been ordered or charged.', { exact: true }).waitFor();
-    const saved = await db.galleryPrintPlan.findUniqueOrThrow({ where: { galleryId: plan.galleryId } });
-    assert.equal(saved.selections.length, 3);
-    assert.equal(await db.portfolioSelectionPurchase.count({ where: { galleryId: plan.galleryId } }), 0, 'Prints must not finalize digital selection');
-    await page.reload();
-    await page.getByRole('button', {name:'Print Shop',exact:true}).click();
-    await page.getByRole('button', {name:'Review (3)',exact:true}).click();
-    assert.match(await page.locator('.print-wizard__order-summary').innerText(), /\$25\.00/);
-    assert(await page.getByRole('button', { name: 'Pay for prints \u2014 unavailable' }).isDisabled());
-    await page.getByRole('button', {name:'Digital photos',exact:true}).click();
-    await page.getByLabel('Select Test photo 1', { exact: true }).check();
-    assert(await page.getByRole('button', { name: 'Next', exact: true }).isEnabled(), 'Existing digital photo selection still works');
-    await screenshot(page, `proof-verified-${device}`);
-
-    const endpoint = `${admin}/api/portfolio/proofs/${access.accessToken}/prints`;
-    const current = await (await context.request.get(endpoint)).json();
-    const post = (body, headers = { Origin: admin, 'X-Proof-Request': '1' }) => context.request.post(endpoint, { headers, data: body });
-    assert.equal((await post({ revision: current.revision, selections: [{ itemId: 'print-local-photo-0', optionId: '5x7-lustre', kind: 'included', quantity: 3 }] })).status(), 400);
-    assert.equal((await post({ revision: current.revision, selections: [{ itemId: 'foreign-photo', optionId: '5x7-lustre', kind: 'extra', quantity: 1 }] })).status(), 400);
-    assert.equal((await post({ revision: current.revision, selections: [{ itemId: 'print-local-photo-0', optionId: '5x7-lustre', kind: 'extra', quantity: 1, priceCents: 1 }] })).status(), 400);
-    assert.equal((await post({ revision: current.revision - 1, selections: [] })).status(), 409);
-    assert.equal((await post({ revision: current.revision, selections: [] }, { Origin: 'https://attacker.example', 'X-Proof-Request': '1' })).status(), 403);
-    for (const token of ['invalid-gallery-token', 'print-local-revoked', 'print-local-expired']) assert.equal((await context.request.get(`${admin}/api/portfolio/proofs/${token}/prints`)).status(), 404);
     assert.equal((await fetch(`${admin}/api/media/assets/print-local-photo-0?variant=CARD`)).status, 404);
     await context.close();
-    console.log(`${device}: publication, options/prices, repeated dialog toasts, WHCC mock connect/replace/disconnect, print choices and server access/limits verified`);
+    console.log(`${device}: publication, options/prices, repeated dialog toasts, WHCC mock connect/replace/disconnect, private media protection verified`);
   }
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ pageErrors: errors.length, blockedExternalBrowserRequests: [...new Set(external)] }));
 } finally {
   await db.printArtwork.update({ where: { id: offer.id }, data: { sortOrder: offer.sortOrder, title: offer.title, published: offer.published, options: offer.options, revision: { increment: 1 } } });
-  await db.galleryPrintPlan.update({ where: { galleryId: plan.galleryId }, data: { selections: plan.selections, revision: { increment: 1 } } });
   await db.whccConnection.deleteMany({ where: { siteId: access.siteId, mocked: true } });
   await browser.close(); await db.$disconnect();
 }

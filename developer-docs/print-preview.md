@@ -1,6 +1,6 @@
 # Local print preview
 
-The original preview runs in the real Showrunner app and the existing Jazzr print-preview worktree. It creates no checkout, payment, WHCC configured product, or lab submission. Customers pay shipping on package prints.
+The original preview runs in the real Showrunner app and the existing Jazzr print-preview worktree. It creates no checkout, payment, WHCC configured product, or lab submission.
 
 ## Review routes
 
@@ -15,10 +15,6 @@ Showrunner uses the existing local admin account and isolated `jazz_showrunner_l
 ## Data and boundaries
 
 `PrintArtwork` records explicitly opt public portfolio media into the print collection. Offers default to unpublished. The public API rechecks media privacy/deletion, studio, public publication and absence of private/client gallery links on every request, and returns only CARD preview routes, offered options and USD retail cents. Only JPEG/PNG/WebP assets on server storage, S3 or R2 are eligible, because those drivers generate preview bytes. Repository/external URL fallbacks cannot expose an original through the collection. Drafts and client photographs are excluded. Saved offers use revision checks.
-
-`GalleryPrintPlan` holds the gallery's studio-owned package snapshot, offered options, included quantities and separate included/extra selections. New galleries created from a paid package with `attributes.printOptions` and `attributes.printAllowances` snapshot those terms inside the existing gallery creation transaction. For this pass, the package fixture supplies these terms; there is no new package-design UI. Existing session-booking packages without a print snapshot keep their existing photo-selection behavior.
-
-Client reads and saves reuse the current proof-link/package checks. Saves recheck active access, client/studio/gallery ownership and available private photo IDs, lock the gallery, check the plan revision, enforce each included allowance and calculate extra prices from stored terms. The strict request schema rejects submitted prices. Saving prints does not finalize digital selections or reserve/pay for an order. A later order flow must revalidate terms before charging.
 
 `WhccConnection` stores only an AES-256-GCM encrypted key, mock status, verification time and revision, scoped to the current studio. Encryption derives a studio-specific key and authenticates the studio ID. Set a strong server-only `WHCC_CREDENTIAL_ENCRYPTION_KEY`, or use the existing strong `AUTH_SECRET`. Keep that encryption secret stable. Neither stored ciphertext nor plaintext returns to the page. Setup requires the existing `settings:update` permission, available to studio owners/admins. Replacing a connection requires successful validation and the current revision; failed tests preserve the previous connection. Disconnect deletes the stored credential.
 
@@ -49,8 +45,6 @@ The shared wizard distributes the photographed WHCC examples and a searchable in
 A verified WHCC configuration from Products is required for public checkout. Lab-built items are validated and priced against the customer's address before payment. Fixed retail prices override the studio markup. Shipping is charged to the customer and retail tax follows the studio commerce settings. The provider receives a time-limited HTTPS link to print-resolution artwork after the customer requests a shipping quote.
 
 Studio owners connect their live account in Settings → WHCC. The live key is encrypted per site, stored separately from staging, and used only in production with a public HTTPS `NEXT_PUBLIC_APP_URL`. Production uses the studio’s connected live payment provider. A confirmed payment submits the immutable quoted basket to WHCC with the Showrunner order ID as its idempotency key. The stored reference acknowledges a WHCC submission rather than a shipment. Test credentials in WHCC settings only use the staging catalog.
-
-Private gallery selections remain a saved package request. A live account test and package checkout require additional verification before launch.
 
 ## Hosted print editing
 

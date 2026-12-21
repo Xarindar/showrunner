@@ -41,7 +41,9 @@ model WhccConnection {
   verifiedAt      DateTime
 }
 
+// Preserve historical records without exposing retired print allowances to Prisma Client.
 model GalleryPrintPlan {
+  @@ignore
   galleryId    String @id
   gallery      PortfolioGallery @relation(fields: [galleryId], references: [id], onDelete: Cascade)
   siteId       String

@@ -15,7 +15,6 @@ import { hasAllPhotosDelivery, hasPhotoSelectionTerms, purchaseReleaseStatus, st
 import { getGalleryDownloadPrice } from "@/lib/portfolio/download-pricing";
 import { releaseAllSessionPhotos } from "@/lib/portfolio/purchases";
 import { slugify } from "@/lib/slug";
-import { packagePrintTerms } from "@/lib/prints/validation";
 import { queueEmail } from "@/lib/email";
 import { publicAppBaseUrl } from "@/lib/env";
 import {
@@ -184,10 +183,9 @@ export async function createClientGalleryAction(raw: unknown): Promise<ClientGal
         productId: packageInput.packageProductId, orderId: packageInput.purchasedOrderId,
         order: { siteId: ctx.siteId, clientId: client.id, status: { in: [OrderStatus.PAID, OrderStatus.FULFILLED] }, gallerySelectionPurchase: { is: null } },
         product: { siteId: ctx.siteId, type: ProductType.SERVICE_PACKAGE }
-      }, select: { id: true, product: { select: { name: true, attributes: true } } }
+      }, select: { id: true }
     }) : null;
     if (packageInput && !purchasedPackage) throw new GalleryInputError("Choose a service package from a paid or fulfilled order belonging to this client.");
-    const printTerms = packagePrintTerms(purchasedPackage?.product?.attributes);
     const ownerIds = await getOwnerStaffIds(ctx.user, ctx.siteId);
     if ((await resolveDataScopeMode(ctx.user, ctx.siteId, "portfolio")) === "OWN" && !ownerIds.length) {
       throw new GalleryInputError("Link your admin account to an active staff profile before creating a gallery.");
@@ -213,7 +211,6 @@ export async function createClientGalleryAction(raw: unknown): Promise<ClientGal
         selectionAllowance: packageInput?.selectionAllowance ?? null,
         visibility: PortfolioGalleryVisibility.PRIVATE, status: PortfolioGalleryStatus.PUBLISHED,
         proofingEnabled: Boolean(packageInput), downloadEnabled: true, publishedAt: new Date(),
-        ...(printTerms ? { printPlan: { create: { siteId: ctx.siteId, packageLabel: purchasedPackage!.product.name, ...printTerms } } } : {}),
         proofRounds: { create: { siteId: ctx.siteId, roundNumber: 1, title: "Client selection" } },
         accesses: { create: { siteId: ctx.siteId, clientId: client.id, recipientEmail: client.email.trim().toLowerCase(), accessToken: randomUUID() } }
       }, select: { id: true }

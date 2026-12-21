@@ -2,29 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
-import { quotePrints, printOptionsSchema, packagePrintTerms } from "../lib/prints/validation";
+import { printOptionsSchema } from "../lib/prints/validation";
 import { encryptWhccKey, decryptWhccKey, validateWhccTestKey, hostedPrintSandboxEnabled, localPrintFixturesEnabled, WHCC_TEST_URL } from "../lib/prints/whcc";
 import { hasAdminPermission } from "../lib/admin-permissions";
 
-const options = [{ id: "small", size: "5×7", finish: "Lustre", priceCents: 1500 }, { id: "large", size: "8×10", finish: "Matte", priceCents: 2500 }];
-const allowances = [{ optionId: "small", quantity: 2 }];
-const row = (change = {}) => ({ itemId: "photo", optionId: "small", kind: "included", quantity: 1, ...change });
-
-test("included prints and paid extras stay separate; all prices come from studio terms", () => {
-  assert.equal(packagePrintTerms({}), null);
-  assert.deepEqual(packagePrintTerms({ printOptions: options, printAllowances: allowances }), { options, allowances });
-  assert.throws(() => packagePrintTerms({ printOptions: options, printAllowances: [{ optionId: "unknown", quantity: 2 }] }));
-  const quote = quotePrints(options, allowances, [row({ quantity: 2 }), row({ kind: "extra", quantity: 3 }), row({ optionId: "large", kind: "extra" })], ["photo"]);
-  assert.equal(quote.remaining[0].remaining, 0);
-  assert.equal(quote.extraTotalCents, 7000);
-  assert.throws(() => quotePrints(options, allowances, [row({ quantity: 3 })], ["photo"]), /exceeds/);
-  assert.throws(() => quotePrints(options, allowances, [row({ optionId: "large" })], ["photo"]), /not included/);
-  for (const bad of [row({ itemId: "other-gallery" }), row({ optionId: "unknown" }), row({ quantity: -1 }), row({ quantity: 1.5 }), row({ priceCents: 1 }), row({ quantity: 1000 })]) {
-    assert.throws(() => quotePrints(options, allowances, [bad], ["photo"]));
-  }
-  assert.throws(() => quotePrints(options, allowances, [row(), row()], ["photo"]));
-  assert.throws(() => printOptionsSchema.parse([...options, { ...options[0], id: "duplicate-combination" }]));
-  assert.equal(quotePrints(options, [], [row({ kind: "extra" })], ["photo"]).extraTotalCents, 1500);
+test("print offers reject identical formats with different IDs", () => {
+  const offer = { id: "small", size: "5×7", finish: "Lustre", priceCents: 1500 };
+  assert.throws(() => printOptionsSchema.parse([offer, { ...offer, id: "duplicate-combination" }]));
 });
 
 test("WHCC encryption is randomized, authenticated and bound to the studio", () => {
