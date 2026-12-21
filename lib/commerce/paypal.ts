@@ -307,6 +307,7 @@ export async function createPayPalCheckoutSessionForOrder(orderId: string, siteI
     currency: order.currency,
     customId: payment.id,
     description: `Order ${order.orderNumber}`,
+    guestCheckout: order.printLabName === "WHCC",
     returnUrl: publicOrderUrl(order.orderNumber, "success", Boolean(order.gallerySelectionPurchase))
   });
   const checkoutUrl = approveUrl(paypalOrder);

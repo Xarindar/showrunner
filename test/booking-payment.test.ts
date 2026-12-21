@@ -410,3 +410,48 @@ test("PayPal booking checkout requests guest card entry and accepts the payer-ac
   const result = await createPayPalCheckoutSessionForBillingDocument({ billingDocumentId: "invoice", siteId: "owner", amountCents: 25000 });
   assert.equal(result.checkoutUrl, providerUrl);
 });
+
+test("WHCC print orders request guest card checkout and retain the total", async () => {
+  const providerUrl = "https://www.paypal.com/checkoutnow?token=print-guest";
+  const payment = { id: "print-payment" };
+  const order = { id: "print", status: "PENDING", totalCents: 37488, currency: "USD",
+    printLabName: "WHCC", orderNumber: "PR-test", notes: "", payments: [payment] };
+  let savedUrl = "";
+  const db = {
+    order: {
+      findFirst: async () => order,
+      update: async ({ data }: { data: { checkoutUrl: string } }) => { savedUrl = data.checkoutUrl; },
+      findUniqueOrThrow: async () => ({ ...order, checkoutUrl: savedUrl })
+    },
+    payment: { update: async () => ({}) },
+    $transaction: async (actions: Promise<unknown>[]) => Promise.all(actions)
+  };
+  const { createPayPalCheckoutSessionForOrder } = load<typeof import("../lib/commerce/paypal")>("lib/commerce/paypal.ts", {
+    "server-only": {},
+    "@/lib/portfolio/checkout-persistence": {},
+    "@/lib/portfolio/checkout-recovery-policy": {},
+    "@/lib/portfolio/refunds": {},
+    "@/lib/billing/documents": {},
+    "@/lib/billing/refund-ledger": {},
+    "@/lib/billing/payments": {},
+    "@/lib/env": { publicAppBaseUrl: () => "https://prints.example" },
+    "@/lib/payments/credentials": { getPayPalCredentialsForSite: async () => ({ clientId: "fixture", clientSecret: "fixture", merchantId: "merchant", environment: "live" }) },
+    "@/lib/payments/provider-onboarding": { paypalApiBaseUrl: () => "https://api-m.paypal.com" },
+    "@/lib/prisma": { prisma: db },
+    "@/lib/site": {},
+    "./orders": {}
+  }, {
+    AbortSignal, Buffer, Headers, URLSearchParams,
+    fetch: async (url: string, init: RequestInit) => {
+      if (url.endsWith("/v1/oauth2/token")) return Response.json({ access_token: "fixture" });
+      assert.equal(url, "https://api-m.paypal.com/v2/checkout/orders");
+      const request = JSON.parse(String(init.body));
+      assert.equal(request.payment_source.paypal.experience_context.landing_page, "GUEST_CHECKOUT");
+      assert.equal(request.payment_source.paypal.experience_context.shipping_preference, "NO_SHIPPING");
+      assert.equal(request.purchase_units[0].amount.value, "374.88");
+      return Response.json({ id: "print-guest", links: [{ rel: "payer-action", href: providerUrl }] });
+    }
+  });
+  const result = await createPayPalCheckoutSessionForOrder("print", "site");
+  assert.equal(result.checkoutUrl, providerUrl);
+});
