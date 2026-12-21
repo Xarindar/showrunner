@@ -11,18 +11,44 @@ export const galleryDownloadPriceSchema = z.string().trim().regex(/^\d+(\.\d{1,2
   .pipe(priceCents);
 const priceSetting = { moduleId: "portfolio", key: "extra-download-price-cents" };
 
-export async function getGalleryDownloadPrice(siteId: string, db: Pick<Prisma.TransactionClient, "moduleSetting"> = prisma) {
+type PricingDb = Pick<Prisma.TransactionClient, "moduleSetting" | "serviceLibraryItem">;
+const linkedService = z.object({ serviceLibraryItemId: z.string().min(1) });
+
+// A studio can link its per-photo library item instead of maintaining a second price.
+export async function galleryPricing(siteId: string, db: PricingDb = prisma) {
   const setting = await db.moduleSetting.findUnique({
     where: { siteId_moduleId_key: { siteId, ...priceSetting } },
     select: { value: true }
   });
-  return priceCents.safeParse(setting?.value).data ?? defaultGalleryDownloadPriceCents;
+  const link = linkedService.safeParse(setting?.value);
+  if (!link.success) {
+    return { price: priceCents.safeParse(setting?.value).data ?? defaultGalleryDownloadPriceCents, service: null };
+  }
+  const service = await db.serviceLibraryItem.findFirstOrThrow({
+    where: { siteId, id: link.data.serviceLibraryItemId, pricingType: "PER_UNIT", deliverables: { path: ["finalPhotos"], equals: 1 } },
+    select: { id: true, name: true, priceCents: true }
+  });
+  return { price: priceCents.parse(service.priceCents), service };
+}
+
+export async function getGalleryDownloadPrice(siteId: string, db: PricingDb = prisma) {
+  return (await galleryPricing(siteId, db)).price;
 }
 
 export async function saveGalleryDownloadPrice(siteId: string, value: number) {
-  await prisma.moduleSetting.upsert({
-    where: { siteId_moduleId_key: { siteId, ...priceSetting } },
-    update: { value },
-    create: { siteId, ...priceSetting, value }
+  await prisma.$transaction(async tx => {
+    const { service } = await galleryPricing(siteId, tx);
+    if (service) {
+      await tx.serviceLibraryItem.update({
+        where: { id: service.id, siteId, pricingType: "PER_UNIT" },
+        data: { priceCents: priceCents.max(999999999).parse(value) }
+      });
+      return;
+    }
+    await tx.moduleSetting.upsert({
+      where: { siteId_moduleId_key: { siteId, ...priceSetting } },
+      update: { value },
+      create: { siteId, ...priceSetting, value }
+    });
   });
 }
