@@ -6,7 +6,7 @@ import { getPackageFields } from "@/lib/scheduling/package-fields-store";
 import { listBookingDocuments } from "@/lib/scheduling/booking-document-store";
 import { resolveBookingRequirements } from "@/lib/scheduling/booking-documents";
 import { BookingRuleAnswerError, intakeAnswersSchema, readBookingRules } from "@/lib/scheduling/booking-rules";
-import { packagesInDisplayOrder, readSessionOffering, selectSessionPackage, suggestedSessionAddOns, sessionAddOnPriceCents, priceSessionOffering } from "@/lib/scheduling/session-offering";
+import { currentUnitRates, packagesInDisplayOrder, readSessionOffering, selectSessionPackage, suggestedSessionAddOns, sessionAddOnPriceCents, priceSessionOffering } from "@/lib/scheduling/session-offering";
 import { addOnQuantitiesSchema } from "@/lib/scheduling/session-input";
 import { servicePriceCents } from "@/lib/scheduling/pricing";
 import { readImageFraming } from "@/modules/content/studio/image-framing";
@@ -268,8 +268,8 @@ export async function listPublicSchedulingCatalog(siteId: string, options: { inc
   const categoriesByName = new Map(serviceCategories.map((category) => [categoryKey(category.name), category]));
   const serializedServices = services.map(service=>{
     const storedOffering = readSessionOffering(service.sessionOffering);
-    // Library presentation follows current photos; the session's agreed pricing stays unchanged.
-    const offering = storedOffering && { ...storedOffering, addOns: storedOffering.addOns.map(extra => {
+    const quote = storedOffering && currentUnitRates(storedOffering, service.updatedAt, libraryItems);
+    const offering = quote && { ...quote.offering, addOns: quote.offering.addOns.map(extra => {
       if (!extra.libraryItemId) return extra;
       const saved = presentation.get(extra.libraryItemId);
       return { ...extra, imageUrl: saved?.imageUrl || "", imageFraming: saved?.imageFraming, description: saved?.description ?? extra.description };
@@ -278,7 +278,7 @@ export async function listPublicSchedulingCatalog(siteId: string, options: { inc
     const requirements=resolveBookingRequirements(service,documents);
     const published = serializePublicService(service, categoriesByName.get(categoryKey(service.category)));
     const gallery = sessionPhotos?.get(service.id);
-    return {...published, media: gallery ? { ...published.media, gallery } : published.media,
+    return {...published, serviceRevision: quote?.revision?.toISOString() ?? published.serviceRevision, media: gallery ? { ...published.media, gallery } : published.media,
       bookingRules:requirements.bookingRules,policyText:requirements.policyText || null,requirePolicy:requirements.requirePolicy,bookingRequirementsRevision:requirements.revision,
       bookingFormTitle:requirements.documents.find(document=>document.kind==="INTAKE")?.name || "Session details",
       bookingTermsTitle:requirements.documents.find(document=>document.kind==="TERMS")?.name || "Booking terms"};

@@ -419,3 +419,36 @@ test("PostgreSQL gives only one cart a one-use coupon before opening checkout", 
     await db.$disconnect();
   }
 });
+
+test("gallery pricing uses the linked studio service, preserves standalone settings and never writes a second rate", async () => {
+  const require = createRequire(import.meta.url);
+  let value: unknown = { serviceLibraryItemId: "photo" };
+  const photo = { id: "photo", name: "Extra photo", priceCents: 1000 };
+  const db = {
+    moduleSetting: { findUnique: async () => ({ value }) },
+    serviceLibraryItem: {
+      findFirstOrThrow: async ({ where }: any) => {
+        assert.equal(where.siteId, "studio");
+        assert.equal(where.id, photo.id);
+        assert.equal(where.pricingType, "PER_UNIT");
+        return photo;
+      },
+      update: async ({ where, data }: any) => {
+        assert.equal(where.siteId, "studio");
+        assert.equal(where.id, photo.id);
+        photo.priceCents = data.priceCents;
+      }
+    },
+    $transaction: (fn: any) => fn(db)
+  };
+  const api: Record<string, any> = {};
+  const mocks: Record<string, unknown> = { "server-only": {}, "@/lib/prisma": { prisma: db }, "./selection-policy": policy };
+  runInNewContext(ts.transpileModule(readFileSync("lib/portfolio/download-pricing.ts", "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText,
+    { exports: api, require: (id: string) => mocks[id] ?? require(id) });
+  assert.equal(await api.getGalleryDownloadPrice("studio"), 1000);
+  await api.saveGalleryDownloadPrice("studio", 1250);
+  assert.equal(photo.priceCents, 1250);
+  assert.equal(await api.getGalleryDownloadPrice("studio"), 1250);
+  value = 800;
+  assert.equal(await api.getGalleryDownloadPrice("studio"), 800);
+});

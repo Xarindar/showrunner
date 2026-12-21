@@ -149,6 +149,21 @@ export function priceSessionOffering(offering: SessionOffering, rates: HourlyRat
   }) };
 }
 
+type UnitRate = { id: string; priceCents: number | null; pricingType: string; updatedAt: Date };
+
+// Resolve linked unit rates for a new quote only. Booked package snapshots stay immutable.
+export function currentUnitRates(offering: SessionOffering, updatedAt: Date, rates: UnitRate[]) {
+  let revision = updatedAt;
+  const addOns = offering.addOns.flatMap(extra => {
+    if (extra.pricingType !== "PER_UNIT" || !extra.libraryItemId) return [extra];
+    const rate = rates.find(item => item.id === extra.libraryItemId);
+    if (!rate || rate.pricingType !== "PER_UNIT" || rate.priceCents === null) return [];
+    if (rate.updatedAt > revision) revision = rate.updatedAt;
+    return [{ ...extra, priceCents: rate.priceCents }];
+  });
+  return { offering: { ...offering, addOns }, revision };
+}
+
 export function sessionAddOnPriceCents(item: SessionOffering["addOns"][number], durationMinutes: number, quantity = 1) {
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10000 || (item.pricingType !== "PER_UNIT" && quantity !== 1)) throw new Error("Choose a valid add-on quantity.");
   if (item.pricingType === "PER_UNIT") {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
-import { priceSessionOffering, sessionOfferingFormSchema, sessionOfferingDraft, sessionOfferingSchema, selectSessionPackage, sessionPackageSnapshotSchema } from "../lib/scheduling/session-offering";
+import { currentUnitRates, priceSessionOffering, sessionOfferingFormSchema, sessionOfferingDraft, sessionOfferingSchema, selectSessionPackage, sessionPackageSnapshotSchema } from "../lib/scheduling/session-offering";
 import { publicBookingDuration } from "../lib/scheduling/pricing";
 
 test("hourly bookings choose their length and hourly extras inherit it with server-calculated snapshots", () => {
@@ -170,4 +170,24 @@ test("unlimited package counts survive drafts, extras and immutable booking snap
   const roundtrip=sessionOfferingFormSchema.parse(JSON.stringify(sessionOfferingDraft(offering,60,null)));
   assert.equal(roundtrip.tiers[0].deliverables?.finalPhotos,null);
   assert.equal(roundtrip.tiers[1].deliverables?.finalPhotos,15);
+});
+
+test("linked unit rates update the quote without changing package coverage or past purchases", () => {
+  const original = sessionOfferingSchema.parse({
+    coverageItems: [{ id: "ceremony", name: "Ceremony" }],
+    tiers: [{ id: "one", name: "One", durationMinutes: 60, priceCents: 6000, coverageIds: ["ceremony"], deliverables: { finalPhotos: 20 } }],
+    addOns: [{ id: "photos", libraryItemId: "photo", name: "Additional Photos", pricingType: "PER_UNIT", priceCents: 400, deliverables: { finalPhotos: 1 } }]
+  });
+  const before = new Date(1000), after = new Date(2000);
+  const rate = { id: "photo", pricingType: "PER_UNIT", priceCents: 1000, updatedAt: after };
+  const quote = currentUnitRates(original, before, [rate]);
+  assert.equal(quote.revision, after);
+  const booked = selectSessionPackage(quote.offering, "one", ["photos"], 60, { photos: 3 })!;
+  assert.deepEqual(booked.coverage, ["Ceremony"]);
+  assert.equal(booked.priceCents, 9000);
+  assert.equal(booked.deliverables?.finalPhotos, 23);
+  const changed = currentUnitRates(original, before, [{ ...rate, priceCents: 1200 }]);
+  assert.equal(selectSessionPackage(changed.offering, "one", ["photos"])?.priceCents, 7200);
+  assert.equal(booked.priceCents, 9000);
+  assert.equal(currentUnitRates(original, before, []).offering.addOns.length, 0);
 });

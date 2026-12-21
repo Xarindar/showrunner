@@ -49,6 +49,13 @@ export async function saveServiceLibraryItemAction(input: unknown): Promise<{ it
   const data = { ...values, imageFraming: imageFraming ?? Prisma.DbNull, nameKey: values.name.toLowerCase() };
   try {
     if (id) {
+      if (data.pricingType !== "PER_UNIT" || !data.priceCents || data.deliverables?.finalPhotos !== 1) {
+        const linked = await prisma.moduleSetting.findFirst({
+          where: { siteId, moduleId: "portfolio", key: "extra-download-price-cents", value: { path: ["serviceLibraryItemId"], equals: id } },
+          select: { id: true }
+        });
+        if (linked) return { error: "Client galleries use this service. Keep it priced per unit with one additional photo and a positive price." };
+      }
       const result = await prisma.serviceLibraryItem.updateMany({ where: { id, siteId }, data });
       if (!result.count) return { error: "This library service is no longer available." };
       return { item: libraryItemForDisplay(await prisma.serviceLibraryItem.findFirstOrThrow({ where: { id, siteId }, include: { mediaAsset: true } })) };

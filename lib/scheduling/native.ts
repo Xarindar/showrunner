@@ -4,7 +4,7 @@ import "server-only";
 import { listBookingDocuments } from "./booking-document-store";
 import { resolveBookingRequirements, validateBookingRequirementsRevision } from "./booking-documents";
 import { servicePriceCents, publicBookingDuration } from "@/lib/scheduling/pricing";
-import { readSessionOffering, selectSessionPackage, priceSessionOffering } from "./session-offering";
+import { currentUnitRates, readSessionOffering, selectSessionPackage, priceSessionOffering, type SessionOffering } from "./session-offering";
 import { bookingTermsValues, renderBookingTerms } from "@/clients/booking/scripts/booking-terms.js";
 import { timeFrameMinutes, timeFrameDays, timeFrameCovered } from "./service-time-frame";
 
@@ -54,6 +54,16 @@ function sameIds(left: string[], right: string[]) {
   if (left.length !== right.length) return false;
   const rightIds = new Set(right);
   return left.every((id) => rightIds.has(id));
+}
+
+async function bookingUnitRates(db: Pick<Prisma.TransactionClient, "serviceLibraryItem">, siteId: string, offering: SessionOffering, updatedAt: Date) {
+  const ids = offering.addOns.flatMap(extra => extra.pricingType === "PER_UNIT" && extra.libraryItemId ? [extra.libraryItemId] : []);
+  if (!ids.length) return { offering, revision: updatedAt };
+  const rates = await db.serviceLibraryItem.findMany({
+    where: { siteId, id: { in: ids } },
+    select: { id: true, pricingType: true, priceCents: true, updatedAt: true }
+  });
+  return currentUnitRates(offering, updatedAt, rates);
 }
 
 export const nativeSchedulingAdapter: SchedulingAdapter = {
@@ -440,7 +450,9 @@ export const nativeSchedulingAdapter: SchedulingAdapter = {
       throw new Error("That service is not available.");
     }
     let offering = readSessionOffering(service.sessionOffering);
+    let revision = service.updatedAt;
     if (offering) {
+      ({ offering, revision } = await bookingUnitRates(prisma, siteId, offering, revision));
       offering = priceSessionOffering(offering, await prisma.hourlyRate.findMany({ where: { siteId } }), { pricingType: service.pricingType === "HOURLY" ? "HOURLY" : "FLAT_RATE", hourlyRateId: service.hourlyRateId ?? "" });
     }
     const tierId = input.tierId || (offering?.tiers.length === 1 ? offering.tiers[0].id : undefined);
@@ -451,7 +463,7 @@ export const nativeSchedulingAdapter: SchedulingAdapter = {
       packageSnapshot = selectSessionPackage(offering, tierId, input.addOnIds, service.durationMinutes, input.addOnQuantities);
     }
     catch (error) { throw new BookingRuleAnswerError(error instanceof Error ? error.message : "Choose a valid package."); }
-    if (input.serviceRevision && input.serviceRevision !== service.updatedAt.toISOString()) throw new BookingRuleAnswerError("The session packages changed. Reload and review the current price before booking.");
+    if (input.serviceRevision && input.serviceRevision !== revision.toISOString()) throw new BookingRuleAnswerError("The session packages changed. Reload and review the current price before booking.");
     const priceCents = packageSnapshot ? packageSnapshot.priceCents : servicePriceCents(service);
     if (input.onlinePayment && (priceCents == null || priceCents < 0)) {
       throw new BookingRuleAnswerError("This service does not have a bookable price. Contact us to schedule.");
@@ -570,7 +582,7 @@ export const nativeSchedulingAdapter: SchedulingAdapter = {
           }
           if (packageSnapshot && offering) {
             const currentOffering = priceSessionOffering(
-              readSessionOffering(currentService.sessionOffering)!, await tx.hourlyRate.findMany({ where: { siteId } }),
+              (await bookingUnitRates(tx, siteId, readSessionOffering(currentService.sessionOffering)!, currentService.updatedAt)).offering, await tx.hourlyRate.findMany({ where: { siteId } }),
               { pricingType: currentService.pricingType === "HOURLY" ? "HOURLY" : "FLAT_RATE", hourlyRateId: currentService.hourlyRateId ?? "" }
             );
             const currentPackage = selectSessionPackage(currentOffering, tierId, input.addOnIds, service.durationMinutes, input.addOnQuantities);
