@@ -84,19 +84,23 @@ try {
   assert(await first.isVisible());
   assert.equal(await cart.getByRole('listitem').count(), 2);
   await page.getByRole('link', { name: 'Continue to shipping', exact: true }).click();
-  await page.getByRole('heading', { name: 'Shipping for your prints', exact: true }).waitFor({ timeout: 60000 });
+  await page.getByRole('heading', { name: 'Shipping details', exact: true }).waitFor({ timeout: 60000 });
   assert(await page.getByText(photoTitle + ' · Photo Print', { exact: true }).isVisible());
   assert(await page.getByText(otherTitle + ' · Photo Print', { exact: true }).isVisible());
   for (const [label, value] of [['Name', 'Test Customer'], ['Email', 'print-test@example.com'], ['Street address', '1 Government Drive'],
-    ['City', 'Saint Louis'], ['State or province', 'MO'], ['Postal code', '63110']]) {
+    ['City', 'Saint Louis'], ['ZIP', '63110']]) {
     await page.getByLabel(label, { exact: true }).fill(value);
   }
-  await page.getByRole('button', { name: 'Calculate total', exact: true }).click();
-  await page.getByText('Test quote', { exact: true }).waitFor({ timeout: 45000 });
+  await page.locator('select[name="state"]').selectOption('MO');
+  await page.getByRole('button', { name: 'Review order', exact: true }).click();
+  await page.getByRole('heading', { name: 'Review your order', exact: true }).waitFor({ timeout: 45000 });
+  await page.getByRole('button', { name: 'Test mode · No payment', exact: true }).waitFor();
   assert(await page.locator('dl').getByText('Shipping', { exact: true }).isVisible());
   assert.equal(await page.getByRole('button', { name: 'Continue to payment', exact: true }).count(), 0);
-  await page.getByRole('link', { name: 'Continue shopping', exact: true }).click();
-  await page.waitForURL('http://localhost:5173/jazz/prints');
+  await page.getByRole('button', { name: 'Edit shipping address', exact: true }).click();
+  assert.equal(await page.getByLabel('Street address', { exact: true }).inputValue(), '1 Government Drive');
+  await page.getByRole('link', { name: 'Back to cart', exact: true }).click();
+  await page.waitForURL(url => url.pathname === '/jazz/prints');
   await page.getByRole('link', { name: 'Cart (2)', exact: true }).waitFor();
   await selectPrint();
   await page.getByRole('button', { name: 'Back to Jazzr', exact: true }).first().click();
