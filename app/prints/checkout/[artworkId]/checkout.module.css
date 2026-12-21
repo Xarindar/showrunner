@@ -70,7 +70,7 @@ html:has(.checkout) { scrollbar-gutter: stable; }
 .checkoutBody h1 { font: 400 clamp(28px, 4vw, 48px)/1.1 var(--print-display); }
 .checkoutBody h2 { font: 400 var(--checkout-section-size)/var(--checkout-section-leading) var(--print-display); }
 .checkoutHeading { display: flex; align-items: start; justify-content: space-between; gap: 14px; }
-.checkoutHeading a,
+.secondaryAction,
 .checkoutSummary button {
   display: inline-flex;
   justify-content: center;
@@ -80,7 +80,16 @@ html:has(.checkout) { scrollbar-gutter: stable; }
   text-align: center;
   text-decoration: none;
 }
-.checkoutHeading a { flex: none; min-height: 44px; padding-inline: 16px; color: var(--print-accent); font-size: 13px; }
+.secondaryAction {
+  flex: none;
+  min-height: 44px;
+  padding: 0 16px;
+  background: transparent;
+  color: var(--print-accent);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
 .checkoutSummary button {
   width: 100%;
   min-height: 54px;
@@ -91,7 +100,7 @@ html:has(.checkout) { scrollbar-gutter: stable; }
 }
 .checkoutSummary button:disabled { opacity: .55; cursor: not-allowed; }
 .checkoutSummary button:global(.ui-button-secondary) { background: transparent; color: var(--print-accent); }
-.checkoutHeading a:hover,
+.secondaryAction:hover,
 .checkoutSummary button:hover:not(:disabled) { background: #17201d; color: white; }
 .checkoutLayout { display: grid; align-items: start; gap: clamp(22px, 3vw, 44px); }
 .addressForm { display: grid; gap: var(--checkout-field-spacing); }

@@ -80,7 +80,7 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, cart
   return <>
     <div className={styles.checkoutHeading}>
       <h1 id="shipping-details" tabIndex={-1} ref={heading}>{q ? "Review your order" : "Shipping details"}</h1>
-      {cartHref && <a href={cartHref}>Back to cart</a>}
+      {cartHref && <a className={styles.secondaryAction} href={cartHref}>Back to cart</a>}
     </div>
     <div className={styles.checkoutLayout}>
       <section className={styles.checkoutDetails} aria-labelledby={q ? "shipping-destination" : "shipping-details"}>
@@ -160,7 +160,7 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, cart
             <span>{countries.find(item => item.code === addressText("country"))?.label}</span>
           </address>
           <p>{addressText("email")}</p>
-          <Button type="button" variant="secondary" onClick={() => setEditing(true)}>Edit shipping address</Button>
+          <button type="button" className={styles.secondaryAction} onClick={() => setEditing(true)}>Edit shipping address</button>
         </div>}
       </section>
       <section className={styles.checkoutSummary} aria-labelledby="shipping-summary" data-quoted={Boolean(q)} data-calculating={pending} aria-busy={pending}>
