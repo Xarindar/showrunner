@@ -44,7 +44,7 @@ function harness(initial: Row[] = []) {
       for (const row of rows) if (row.siteId === where.siteId && where.moduleId!.in.includes(row.moduleId)) row.enabled = data!.enabled;
     }
   };
-  const tx = { moduleInstallation, siteSettings: { upsert: async ({ update }: { update: typeof settings }) => { settings = update; } } };
+  const tx = { moduleInstallation, siteSettings: { update: async ({ data }: { data: Partial<typeof settings> }) => { settings = { ...settings, ...data }; } } };
   const prisma = {
     moduleInstallation,
     $transaction: async (work: (db: typeof tx) => Promise<void>) => {
@@ -61,16 +61,16 @@ function harness(initial: Row[] = []) {
   const actions = load<{ updateSettingsAction: (formData: FormData) => Promise<void> }>("modules/settings/actions.ts", {
     "@/lib/prisma": { prisma }, "@/shell/modules": modules, "@/lib/modules/installation": installation,
     "@/lib/auth": { requireAdmin: async () => ({ id: "admin" }), dataScopePresets: [], dataScopeConfigFromFormData: () => ({}) },
-    "@/lib/admin-validation": { parseForm: async () => ({ themePreset: "after" }) },
+    "@/lib/admin-validation": { settingsFormSchema: { pick: () => ({}) }, parseForm: async () => ({ themePreset: "after" }) },
     "@/lib/theme/tokens": { normalizeThemePreset: (value: string) => value },
-    "@/lib/site": { getSiteSettings: async () => ({ enabledModuleIds: ["content"] }), resolveCurrentSite: async () => ({ id: "one" }) },
+    "@/lib/site": { getSiteSettings: async () => ({ siteId: "one", enabledModuleIds: ["content"] }), resolveCurrentSite: async () => ({ id: "one" }) },
     "@/lib/audit": { recordAuditLog: async () => { effects.push("audit"); } },
     "next/cache": { revalidatePath: () => { effects.push("revalidate"); } },
     "next/navigation": { redirect: () => { effects.push("redirect"); } }
   });
   return {
     resolve: (ids: string[] = []) => installation.resolveEnabledModuleIds(ids, "one"),
-    save: () => { const data = new FormData(); data.append("enabledModules", "media"); return actions.updateSettingsAction(data); },
+    save: (section = "tools") => { const data = new FormData(); data.set("section", section); data.append("enabledModules", "media"); return actions.updateSettingsAction(data); },
     failRead: () => { failRead = true; }, failWrite: () => { failWrite = true; },
     concurrent: (row: Row) => { concurrentInsert = row; }, effects,
     get rows() { return rows; }, get settings() { return settings; }, get writes() { return writes; }
@@ -103,7 +103,8 @@ test("installation errors propagate instead of reverting to stale settings JSON"
 test("settings and module choices commit together and affect only the selected site", async () => {
   const h = harness([{ siteId: "two", moduleId: "content", enabled: true }, { siteId: "one", moduleId: "excluded-from-build", enabled: true }]);
   await h.save();
-  assert.equal(h.settings.themePreset, "after");
+  assert.equal(h.settings.themePreset, "before");
+  assert.deepEqual(Array.from((h.settings as { enabledModules?: string[] }).enabledModules || []), ["dashboard", "media"]);
   assert.deepEqual(h.rows.filter(row => row.siteId === "one" && row.enabled).map(row => row.moduleId).sort(), ["dashboard", "excluded-from-build", "media"]);
   assert.equal(h.rows.find(row => row.siteId === "two")!.enabled, true);
   assert.ok(h.effects.includes("redirect"));
@@ -115,4 +116,13 @@ test("a module-write failure rolls back settings and does not report a successfu
   assert.equal(h.settings.themePreset, "before");
   assert.deepEqual(h.rows, []);
   assert.deepEqual(h.effects, []);
+});
+
+test("saving appearance ignores module fields and leaves installation rows alone", async () => {
+  const h = harness([{ siteId: "one", moduleId: "content", enabled: true }]);
+  await h.save("theme");
+  assert.deepEqual(Object.keys(h.settings), ["themePreset"]);
+  assert.equal(h.settings.themePreset, "after");
+  assert.equal(h.writes, 0);
+  assert.equal(h.rows[0].enabled, true);
 });

@@ -1,7 +1,8 @@
-import { BrandColorInput, EqualGrid } from "@/components/ui";
+import { BrandColorInput, Card } from "@/components/ui";
 import { normalizeThemePreset, themePresetOptions } from "@/lib/theme/tokens";
 
 type ThemeMediaSettingsProps = {
+  section: "theme" | "storage";
   settings: {
     mediaDriver: string;
     themePreset: string | null;
@@ -17,15 +18,11 @@ const mediaDriverOptions = [
   { label: "Cloudflare Images", value: "CLOUDFLARE_IMAGES" }
 ];
 
-export function ThemeMediaSettings({ settings }: ThemeMediaSettingsProps) {
+export function ThemeMediaSettings({ settings, section }: ThemeMediaSettingsProps) {
   return (
-    <section className="subpanel form-grid">
-      <div>
-        <h2 className="compact-title">Theme and media</h2>
-        <p>Choose the branding for your client-facing website, booking and portal. Showrunner admin uses its own design.</p>
-      </div>
-
-      <EqualGrid min="220px">
+    <Card bodyClassName="stack">
+      {section === "theme" ? <>
+        <p>These styles apply to your website, booking pages and client portal.</p>
         <BrandColorInput defaultValue={settings.themePrimary || "#116466"} id="themePrimary" name="themePrimary" />
         <div className="ui-field">
           <label htmlFor="themePreset">Style preset</label>
@@ -37,8 +34,9 @@ export function ThemeMediaSettings({ settings }: ThemeMediaSettingsProps) {
             ))}
           </select>
         </div>
+      </> : (
         <div className="ui-field">
-          <label htmlFor="mediaDriver">Media mode</label>
+          <label htmlFor="mediaDriver">Store new uploads in</label>
           <select id="mediaDriver" name="mediaDriver" defaultValue={settings.mediaDriver}>
             {mediaDriverOptions.map((option) => (
               <option key={option.value} value={option.value}>
@@ -47,7 +45,7 @@ export function ThemeMediaSettings({ settings }: ThemeMediaSettingsProps) {
             ))}
           </select>
         </div>
-      </EqualGrid>
-    </section>
+      )}
+    </Card>
   );
 }

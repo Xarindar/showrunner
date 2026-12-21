@@ -4,7 +4,8 @@ import "server-only";
 import { listBookingDocuments } from "./booking-document-store";
 import { resolveBookingRequirements, validateBookingRequirementsRevision } from "./booking-documents";
 import { servicePriceCents, publicBookingDuration } from "@/lib/scheduling/pricing";
-import { currentUnitRates, readSessionOffering, selectSessionPackage, priceSessionOffering, type SessionOffering } from "./session-offering";
+import { bookingUnitRates } from "./unit-rates";
+import { readSessionOffering, selectSessionPackage, priceSessionOffering } from "./session-offering";
 import { bookingTermsValues, renderBookingTerms } from "@/clients/booking/scripts/booking-terms.js";
 import { timeFrameMinutes, timeFrameDays, timeFrameCovered } from "./service-time-frame";
 
@@ -54,16 +55,6 @@ function sameIds(left: string[], right: string[]) {
   if (left.length !== right.length) return false;
   const rightIds = new Set(right);
   return left.every((id) => rightIds.has(id));
-}
-
-async function bookingUnitRates(db: Pick<Prisma.TransactionClient, "serviceLibraryItem">, siteId: string, offering: SessionOffering, updatedAt: Date) {
-  const ids = offering.addOns.flatMap(extra => extra.pricingType === "PER_UNIT" && extra.libraryItemId ? [extra.libraryItemId] : []);
-  if (!ids.length) return { offering, revision: updatedAt };
-  const rates = await db.serviceLibraryItem.findMany({
-    where: { siteId, id: { in: ids } },
-    select: { id: true, pricingType: true, priceCents: true, updatedAt: true }
-  });
-  return currentUnitRates(offering, updatedAt, rates);
 }
 
 export const nativeSchedulingAdapter: SchedulingAdapter = {

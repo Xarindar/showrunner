@@ -85,6 +85,13 @@ try {
   assert.equal(await cart.getByRole('listitem').count(), 2);
   await page.getByRole('link', { name: 'Continue to shipping', exact: true }).click();
   await page.getByRole('heading', { name: 'Shipping details', exact: true }).waitFor({ timeout: 60000 });
+  const brand = page.getByRole('button', { name: 'Jazzr', exact: true });
+  await brand.click();
+  const exit = page.getByRole('dialog', { name: 'Leave checkout?' });
+  await exit.waitFor();
+  assert.equal(new URL(await exit.getByRole('link', { name: 'Leave checkout', exact: true }).getAttribute('href')).pathname, '/jazz/');
+  await exit.getByRole('button', { name: 'Stay in checkout' }).click();
+  await exit.waitFor({ state: 'hidden' });
   assert(await page.getByText(photoTitle + ' · Photo Print', { exact: true }).isVisible());
   assert(await page.getByText(otherTitle + ' · Photo Print', { exact: true }).isVisible());
   for (const [label, value] of [['Name', 'Test Customer'], ['Email', 'print-test@example.com'], ['Street address', '1 Government Drive'],

@@ -4,6 +4,7 @@ import { editedPrintLines, resolvePrintOffer } from "@/lib/prints/checkout";
 import { finishedPrintCart } from "@/lib/prints/editor";
 import { galleryAccessParam } from "@/lib/prints/gallery-shop";
 import { shippingCountries } from "@/lib/prints/shipping-countries";
+import { CheckoutBrand } from "@/modules/prints/checkout-brand";
 import { ShippingQuote } from "@/modules/prints/shipping-quote";
 import { printFinishLabel } from "@/clients/print-preview/catalog";
 import "@/clients/print-preview/print-wizard.css";
@@ -29,7 +30,7 @@ export default async function PrintCheckout({ params, searchParams }: { params: 
   return <div className={styles.checkout}>
     <link rel="stylesheet" href="/proof-delivery/jazzr-fonts.css" />
     <header className="print-wizard__topbar print-wizard__topbar--flow">
-      {shopUrl ? <a className="print-wizard__brand" href={shopUrl.href}>Print Shop</a> : <span className="print-wizard__brand">Print Shop</span>}
+      <CheckoutBrand homeHref={shopUrl ? new URL("./", shopUrl).href : undefined} />
       <nav className="print-wizard__steps" aria-label="Print steps">
         {shopUrl ? <a href={shopUrl.href}>Photo</a> : <span>Photo</span>}
         <span>Prints</span>

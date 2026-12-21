@@ -386,7 +386,7 @@ export function SessionPackagesEditor({ canUpload = false, packageFields = [...p
           {draft.addOns.map((item, index) => <tr key={item.id}>
             <td>{item.name || `Add-on ${index + 1}`}</td>
             <td>{item.pricingType === "HOURLY" ? `${((rates.find(rate => rate.id === item.hourlyRateId)?.amountCents ?? 0) / 100).toLocaleString("en-US", { style: "currency", currency: "USD" })} / hour` : Number(item.price).toLocaleString("en-US", { style: "currency", currency: "USD" })}{item.pricingType === "PER_UNIT" ? " / unit" : ""}</td>
-            <td><Button type="button" variant="secondary" size="sm" aria-label={`Edit add-on ${item.name}`} onClick={() => setLibraryPicker({ optional: true, editingItem: item })}><Pencil aria-hidden="true" size={16} /></Button><Button type="button" variant="ghost" size="sm" aria-label={`Remove add-on ${item.name || index + 1}`} onClick={() => setRemoval({ kind: "extra", id: item.id, name: item.name || `Add-on ${index + 1}` })}><X aria-hidden="true" size={16} /></Button></td>
+            <td><Button type="button" variant="secondary" size="sm" aria-label={`Edit add-on ${item.name}`} onClick={() => setLibraryPicker({ optional: true, editingItem: { ...item, priceCents: item.price === "" ? null : Math.round(Number(item.price) * 100) } })}><Pencil aria-hidden="true" size={16} /></Button><Button type="button" variant="ghost" size="sm" aria-label={`Remove add-on ${item.name || index + 1}`} onClick={() => setRemoval({ kind: "extra", id: item.id, name: item.name || `Add-on ${index + 1}` })}><X aria-hidden="true" size={16} /></Button></td>
           </tr>)}
         </tbody></table>
         {!draft.addOns.length && <p className={styles.servicesEmpty}>No suggested add-ons</p>}

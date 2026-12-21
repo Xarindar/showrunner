@@ -5,6 +5,7 @@ import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getSiteSettings } from "@/lib/site";
 import { serviceLibraryInputSchema, serviceLibraryItemSchema, type ServiceLibraryItem } from "@/lib/scheduling/service-library";
+import { sessionExtraKind } from "@/lib/scheduling/package-fields";
 import { slugify } from "@/lib/slug";
 
 import { libraryItemForDisplay } from "@/lib/scheduling/service-library-store";
@@ -49,6 +50,14 @@ export async function saveServiceLibraryItemAction(input: unknown): Promise<{ it
   const data = { ...values, imageFraming: imageFraming ?? Prisma.DbNull, nameKey: values.name.toLowerCase() };
   try {
     if (id) {
+      const stored = await prisma.serviceLibraryItem.findFirst({
+        where: { siteId, id }, select: { pricingType: true, priceCents: true, deliverables: true }
+      });
+      if (!stored) return { error: "This library service is no longer available." };
+      const sharedPrice = stored.priceCents !== null && sessionExtraKind(stored);
+      if (sharedPrice && (data.priceCents !== stored.priceCents || sessionExtraKind(data) !== sharedPrice)) {
+        return { error: "Manage this price in Settings → Session extras. Reload the session to see the latest price." };
+      }
       if (data.pricingType !== "PER_UNIT" || !data.priceCents || data.deliverables?.finalPhotos !== 1) {
         const linked = await prisma.moduleSetting.findFirst({
           where: { siteId, moduleId: "portfolio", key: "extra-download-price-cents", value: { path: ["serviceLibraryItemId"], equals: id } },
@@ -56,7 +65,9 @@ export async function saveServiceLibraryItemAction(input: unknown): Promise<{ it
         });
         if (linked) return { error: "Client galleries use this service. Keep it priced per unit with one additional photo and a positive price." };
       }
-      const result = await prisma.serviceLibraryItem.updateMany({ where: { id, siteId }, data });
+      const result = await prisma.serviceLibraryItem.updateMany({
+        where: { id, siteId }, data: sharedPrice ? { ...data, priceCents: undefined } : data
+      });
       if (!result.count) return { error: "This library service is no longer available." };
       return { item: libraryItemForDisplay(await prisma.serviceLibraryItem.findFirstOrThrow({ where: { id, siteId }, include: { mediaAsset: true } })) };
     }

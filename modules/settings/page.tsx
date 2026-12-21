@@ -1,6 +1,6 @@
 import { Notification } from "@/components/ui/notifications";
-import { Save } from "lucide-react";
-import { MediaDriver, MediaVariantType } from "@prisma/client";
+import { Field, Input, Select } from "@/components/ui/field";
+import { MediaVariantType } from "@prisma/client";
 import { dataScopePresets, parseDataScopeConfig, requireAdmin, scopableModules } from "@/lib/auth";
 import { listSiteApiKeys } from "@/lib/embed/keys";
 import { EMBED_SCOPES } from "@/lib/embed/scopes";
@@ -8,7 +8,7 @@ import { enumLabel } from "@/lib/format";
 import { isMediaUploadDriverConfigured, mediaAssetDisplayUrl, mediaAssetIdFromUrl } from "@/lib/media";
 import { prisma } from "@/lib/prisma";
 import { isRequiredModule, moduleRegistry } from "@/shell/modules";
-import { getSiteSettings } from "@/lib/site";
+import { getSiteSettings, type SiteSettingsWithModules } from "@/lib/site";
 import { emailBrandProfiles } from "@/lib/email/brand-profiles";
 import { publicEmailImage } from "@/lib/email/customer-brand";
 import {
@@ -22,22 +22,128 @@ import {
   updateSiteApiKeyOriginsAction,
   uploadSiteLogoAction } from "./actions";
 import { Button, ButtonLink, Card, EqualGrid, Switch, type AssetPickerAsset } from "@/components/ui";
-import { BusinessSettings } from "./business-settings";
-import { SettingsNav } from "./settings-nav";
+import { LogoSettings } from "./business-settings";
+import { SettingsHeader } from "./settings-nav";
+import { getSessionExtraPrices } from "@/lib/scheduling/extra-pricing";
+import { PrintPricingForm } from "@/modules/prints/pricing-form";
+import { SettingsList } from "./settings-list";
+import styles from "./settings.module.css";
 import { ThemeMediaSettings } from "./theme-media-settings";
 
 export const dynamic = "force-dynamic";
 
-type SettingsPageProps = {
-  searchParams: Promise<{saved?: string;error?: string;}>;
+const titles = {
+  business: "Business details", logos: "Logos", theme: "Appearance", storage: "Media storage",
+  tools: "Sidebar tools", access: "Record access", analytics: "Analytics and privacy",
+  developer: "Developer settings", pricing: "Print pricing"
 };
+
+type Section = keyof typeof titles;
+type SettingsPageProps = { searchParams: Promise<{ section?: string; saved?: string; error?: string }> };
 
 export default async function SettingsPage({ searchParams }: SettingsPageProps) {
   await requireAdmin("settings:update");
-  const [{ saved, error }, settings] = await Promise.all([searchParams, getSiteSettings()]);
+  const [params, settings] = await Promise.all([searchParams, getSiteSettings()]);
+  const section = typeof params.section === "string" && Object.hasOwn(titles, params.section)
+    ? params.section as Section : undefined;
+  const hasAccessSettings = scopableModules().length > 0;
+  const active = section === "access" && !hasAccessSettings ? undefined : section;
+  return (
+    <div className="stack">
+      <SettingsHeader title={active && titles[active]} />
+      {params.saved && <Notification queryKey="saved">Settings saved.</Notification>}
+      {params.error && <Notification tone="danger" queryKey="error">{params.error}</Notification>}
+      {active ? (
+        <div className={styles.editor} key={active}>
+          <SettingsEditor section={active} settings={settings} />
+        </div>
+      ) : <SettingsList businessName={settings.businessName} contactEmail={settings.contactEmail}
+        showExtras={settings.enabledModuleIds.includes("portfolio") || (await getSessionExtraPrices(settings)).length > 0} hasAccessSettings={hasAccessSettings} />}
+    </div>
+  );
+}
+
+async function SettingsEditor({ section, settings }: { section: Section; settings: SiteSettingsWithModules }) {
+  if (section === "logos") return <Logos settings={settings} />;
+  if (section === "developer") return <DeveloperSettings siteId={settings.siteId} />;
+  if (section === "pricing") {
+    const pricing = await prisma.printPricing.findUnique({
+      where: { siteId: settings.siteId }, select: { revision: true, markupBps: true, normalizePrices: true }
+    });
+    return <Card bodyClassName="stack">
+      <p className={styles.hint}>Markup is the percentage you add to the print lab’s cost. It doesn’t change fixed prices.</p>
+      <PrintPricingForm revision={pricing?.revision ?? 0} markup={pricing?.markupBps ?? null} normalizePrices={pricing?.normalizePrices} />
+    </Card>;
+  }
+  const managed = section === "business" && settings.enabledModuleIds.includes("content");
+  return (
+    <form action={updateSettingsAction} className="stack">
+      <input type="hidden" name="section" value={section} />
+      {section === "business" && <Card bodyClassName="stack">
+        {managed ? <>
+          <div><h2>{settings.businessName}</h2><p>{settings.contactEmail}</p></div>
+          <ButtonLink href="/admin/modules/content?section=business-info">Edit business details in Content</ButtonLink>
+        </> : <>
+          <Field label="Business name"><Input name="businessName" defaultValue={settings.businessName} required /></Field>
+          <Field label="Contact email"><Input name="contactEmail" type="email" defaultValue={settings.contactEmail} required /></Field>
+        </>}
+      </Card>}
+      {(section === "theme" || section === "storage") && <ThemeMediaSettings settings={settings} section={section} />}
+      {section === "analytics" && <Card bodyClassName="stack">
+        <Field label="Keep analytics data for (days)" hint="Choose 30 to 3,650 days.">
+          <Input name="analyticsRetentionDays" type="number" min="30" max="3650" required defaultValue={settings.analyticsRetentionDays} />
+        </Field>
+        <Field label="Google Analytics measurement ID"><Input name="ga4MeasurementId" defaultValue={settings.ga4MeasurementId} placeholder="G-XXXXXXXXXX" /></Field>
+        <Field label="Google Ads tag ID"><Input name="googleAdsTagId" defaultValue={settings.googleAdsTagId} placeholder="AW-XXXXXXXXX" /></Field>
+        <Field label="Meta Pixel ID"><Input name="metaPixelId" defaultValue={settings.metaPixelId} placeholder="123456789012345" /></Field>
+        <Field label="Google Search Console verification"><Input name="searchConsoleVerification" defaultValue={settings.searchConsoleVerification} /></Field>
+      </Card>}
+      {section === "tools" && <>
+        <p className={styles.hint}>Turning off a tool removes it from the sidebar and blocks access to its pages.</p>
+        <div className={styles.list}>
+          {moduleRegistry.filter(module => module.status === "active").map(module => {
+            const required = isRequiredModule(module.id);
+            return <Switch key={module.id} className={styles.tool} variant="inline" label={module.label}
+              description={required ? "Required" : undefined} name="enabledModules" value={module.id}
+              defaultChecked={required || settings.enabledModuleIds.includes(module.id)} disabled={required} />;
+          })}
+        </div>
+      </>}
+      {section === "access" && <AccessSettings settings={settings} />}
+      {!managed && <div className="module-modal-actions"><Button type="submit">Save changes</Button></div>}
+    </form>
+  );
+}
+
+function AccessSettings({ settings }: { settings: SiteSettingsWithModules }) {
+  const config = parseDataScopeConfig(settings.dataScopeConfig);
+  return <>
+    <Field label="Who can see records?" hint="Choosing a preset replaces all the choices below when you save.">
+      <Select name="dataScopePreset" defaultValue="custom">
+        <option value="custom">Use the choices below</option>
+        {dataScopePresets.map(preset => <option key={preset} value={preset}>
+          {preset === "single-person" ? "All records for these roles" : "Own records for these roles"}
+        </option>)}
+      </Select>
+    </Field>
+    <div className={styles.list}>
+      {scopableModules().map(module => <section className={styles.scope} key={module.id}>
+        <h2>{module.label}</h2>
+        {module.scopableRoles.map(role => <label className={styles.role} key={role}>
+          <span>{enumLabel(role)}</span>
+          <Select aria-label={`${module.label} – ${enumLabel(role)}`} name={`dataScope:${module.id}:${role}`} defaultValue={config[module.id]?.[role] || "OWN"}>
+            <option value="OWN">Own records</option>
+            <option value="ALL">All records</option>
+          </Select>
+        </label>)}
+      </section>)}
+    </div>
+  </>;
+}
+
+async function Logos({ settings }: { settings: SiteSettingsWithModules }) {
   const currentLogoAssetId = mediaAssetIdFromUrl(settings.logoImageUrl);
-  const [apiKeys, logoAssets, currentLogoAsset, emailLogos] = await Promise.all([
-    listSiteApiKeys(settings.siteId),
+  const [logoAssets, currentLogoAsset, emailLogos] = await Promise.all([
     prisma.mediaAsset.findMany({
       where: { siteId: settings.siteId, deletedAt: null, isPrivate: false },
       orderBy: { createdAt: "desc" },
@@ -54,9 +160,6 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
       include: { mediaAsset: true }
     })
   ]);
-  const dataScopeConfig = parseDataScopeConfig(settings.dataScopeConfig);
-  const dataScopeModules = scopableModules();
-  const errorMessage = error || "";
   const logoAssetOptions: AssetPickerAsset[] = logoAssets.map((asset) => ({
     alt: asset.alt || asset.filename,
     filename: asset.filename,
@@ -86,164 +189,18 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
     };
   });
 
-  return (
-    <div className="stack">
-      <header className="page-header">
-        <div>
-          <h1>Settings</h1>
-        </div>
-      </header>
-
-      <div className="admin-settings-layout"><SettingsNav active="dashboard" /><div className="stack">
-
-      {saved ? <Notification tone="success" queryKey="saved">Settings saved.</Notification> : null}
-      {errorMessage ? <Notification tone="danger" queryKey="error">{errorMessage}</Notification> : null}
-
-      <Card aria-label="Payments" as="section" minHeight="none" bodyClassName="form-grid">
-        <div>
-          <h2 className="compact-title">Payments</h2>
-        </div>
-        <div>
-          <ButtonLink href="/admin/modules/payments">Open Payments</ButtonLink>
-        </div>
-      </Card>
-
-      <Card action={updateSettingsAction} as="form" minHeight="none" bodyClassName="form-grid">
-        <BusinessSettings
-          attachFormId={logoAttachFormId}
-          canUploadLogo={canUploadWithDriver(settings.mediaDriver)}
-          emailLogoFields={emailLogoFields}
-          logo={activeLogo}
-          logoAssets={logoAssetOptions}
-          removeFormId={logoRemoveFormId}
-          settings={settings}
-          uploadFormId={logoUploadFormId}
-        />
-
-        <ThemeMediaSettings settings={settings} />
-
-        <section className="subpanel form-grid">
-          <div>
-            <h2 className="compact-title">Analytics and privacy</h2>
-          </div>
-          <EqualGrid>
-            <div className="ui-field">
-              <label htmlFor="ga4MeasurementId">GA4 measurement ID</label>
-              <input id="ga4MeasurementId" name="ga4MeasurementId" defaultValue={settings.ga4MeasurementId} placeholder="G-XXXXXXXXXX" />
-            </div>
-            <div className="ui-field">
-              <label htmlFor="googleAdsTagId">Google Ads tag ID</label>
-              <input id="googleAdsTagId" name="googleAdsTagId" defaultValue={settings.googleAdsTagId} placeholder="AW-XXXXXXXXX" />
-            </div>
-          </EqualGrid>
-          <EqualGrid>
-            <div className="ui-field">
-              <label htmlFor="metaPixelId">Meta Pixel ID</label>
-              <input id="metaPixelId" name="metaPixelId" defaultValue={settings.metaPixelId} placeholder="123456789012345" />
-            </div>
-            <div className="ui-field">
-              <label htmlFor="analyticsRetentionDays">Keep analytics data for (days)</label>
-              <input
-                id="analyticsRetentionDays"
-                name="analyticsRetentionDays"
-                type="number"
-                min="30"
-                max="3650"
-                defaultValue={settings.analyticsRetentionDays} />
-              
-            </div>
-          </EqualGrid>
-          <div className="ui-field">
-            <label htmlFor="searchConsoleVerification">Google Search Console verification</label>
-            <input
-              id="searchConsoleVerification"
-              name="searchConsoleVerification"
-              defaultValue={settings.searchConsoleVerification}
-              placeholder="google-site-verification token" />
-            
-          </div>
-        </section>
-
-        <section className="subpanel form-grid">
-          <div>
-            <h2 className="compact-title">Tools in the sidebar</h2>
-          </div>
-          <div className="module-toggle-grid">
-            {moduleRegistry.filter(module => module.status === "active").map((module) => {
-              const required = isRequiredModule(module.id);
-
-              return (
-                <div key={module.id} className="module-toggle-row">
-                  {required ? <input type="hidden" name="enabledModules" value={module.id} /> : null}
-                  <Switch
-                    aria-label={`Enable ${module.label}`}
-                    name="enabledModules"
-                    value={module.id}
-                    defaultChecked={settings.enabledModuleIds.includes(module.id) || required}
-                    disabled={required} />
-                  
-                  <span className="module-toggle-main">
-                    <span>
-                      <strong>{module.label}</strong>
-                      {required ? <span className="ui-badge">Required</span> : null}
-                    </span>
-                  </span>
-                </div>);
-
-            })}
-          </div>
-        </section>
-
-        {dataScopeModules.length ? <section className="subpanel form-grid">
-          <div className="subpanel form-grid">
-              <EqualGrid>
-                <div>
-                  <h3>Record access scope</h3>
-                  <p className="ui-zero">
-                    Choose which records each role can see.
-                  </p>
-                </div>
-                <div className="ui-field">
-                  <label htmlFor="dataScopePreset">Apply preset on save</label>
-                  <select id="dataScopePreset" name="dataScopePreset" defaultValue="custom">
-                    <option value="custom">Keep matrix below</option>
-                    {dataScopePresets.map((preset) =>
-                  <option key={preset} value={preset}>
-                        {preset === "single-person" ? "Single-person: all records" : "Team: own records by default"}
-                      </option>
-                  )}
-                  </select>
-                </div>
-              </EqualGrid>
-              <div className="module-toggle-grid">
-                {dataScopeModules.map((module) =>
-              <div className="module-toggle-row" key={module.id}>
-                    <span className="module-toggle-main">
-                      <strong>{module.label}</strong>
-                    </span>
-                    <span className="ui-zero">
-                      {module.scopableRoles.map((role) =>
-                  <label className="ui-field ui-zero" key={`${module.id}-${role}`}>
-                          <span>{enumLabel(role)}</span>
-                          <select name={`dataScope:${module.id}:${role}`} defaultValue={dataScopeConfig[module.id]?.[role] || "OWN"}>
-                            <option value="OWN">Own records</option>
-                            <option value="ALL">All records</option>
-                          </select>
-                        </label>
-                  )}
-                    </span>
-                  </div>
-              )}
-              </div>
-            </div>
-        </section> : null}
-
-        <Button type="submit">
-          <Save size={18} />
-          Save settings
-        </Button>
-      </Card>
-
+  return <div className="stack">
+    <LogoSettings
+      attachFormId={logoAttachFormId}
+      canUploadLogo={isMediaUploadDriverConfigured(settings.mediaDriver)}
+      emailLogoFields={emailLogoFields}
+      logo={activeLogo}
+      logoAssets={logoAssetOptions}
+      removeFormId={logoRemoveFormId}
+      uploadFormId={logoUploadFormId}
+      businessName={settings.businessName}
+    />
+    <div hidden>
       <form action={uploadSiteLogoAction} id={logoUploadFormId} />
       <form action={attachSiteLogoAction} id={logoAttachFormId} />
       <form action={removeSiteLogoAction} id={logoRemoveFormId} />
@@ -253,13 +210,15 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
           <form action={removeEmailHeaderLogoAction.bind(null, key)} id={`${formId}-remove`} />
         </div>
       ))}
+    </div>
+  </div>;
+}
 
-      <details className="ui-disclosure">
-      <summary>Developer settings</summary>
+async function DeveloperSettings({ siteId }: { siteId: string }) {
+  const apiKeys = await listSiteApiKeys(siteId);
+  return (
       <Card aria-label="Embeds and public API" as="section" minHeight="none" bodyClassName="form-grid">
-        <div>
-          <h2 className="compact-title">Embeds &amp; public API</h2>
-        </div>
+        <h2>Embeds and public API</h2>
 
         {apiKeys.length ?
         <div className="foundation-list">
@@ -300,7 +259,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
                 rows={2}
                 defaultValue={key.allowedOrigins.join("\n")}
                 placeholder="https://clientsite.com" />
-              
+
                     <input type="hidden" name="keyId" value={key.id} />
                     <Button type="submit" className="ui-zero" variant="secondary">Save origins</Button>
                   </form> :
@@ -312,7 +271,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
         <p className="ui-zero">No embed keys yet. Create one to start embedding widgets on another site.</p>
         }
 
-        <form action={createSiteApiKeyAction} className="subpanel form-grid">
+        <form action={createSiteApiKeyAction} className="form-grid">
           <h3>Create an embed key</h3>
           <div className="ui-field">
             <label htmlFor="embedKeyName">Key name</label>
@@ -332,25 +291,14 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
               <small>Use only for deliberate backend integrations; browser widgets should rely on the origin allowlist.</small>
             </span>
           </div>
-          <div className="module-toggle-grid">
+          <div className={styles.list}>
             {EMBED_SCOPES.map((scope) =>
-            <div className="module-toggle-row" key={scope}>
-                <Switch aria-label={`Enable ${scope} scope`} name="scopes" value={scope} defaultChecked={scope === "scheduling:read"} />
-                <span className="module-toggle-main">
-                  <strong>{scope}</strong>
-                </span>
-              </div>
+            <Switch key={scope} className={styles.tool} variant="inline" label={scope}
+              aria-label={`Enable ${scope} scope`} name="scopes" value={scope} defaultChecked={scope === "scheduling:read"} />
             )}
           </div>
           <Button type="submit">Create key</Button>
         </form>
       </Card>
-      </details>
-    </div></div>
-    </div>);
-
-}
-
-function canUploadWithDriver(driver: MediaDriver) {
-  return isMediaUploadDriverConfigured(driver);
+  );
 }

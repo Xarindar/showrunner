@@ -35,20 +35,20 @@ export async function getGalleryDownloadPrice(siteId: string, db: PricingDb = pr
   return (await galleryPricing(siteId, db)).price;
 }
 
-export async function saveGalleryDownloadPrice(siteId: string, value: number) {
-  await prisma.$transaction(async tx => {
-    const { service } = await galleryPricing(siteId, tx);
-    if (service) {
-      await tx.serviceLibraryItem.update({
-        where: { id: service.id, siteId, pricingType: "PER_UNIT" },
-        data: { priceCents: priceCents.max(999999999).parse(value) }
-      });
-      return;
-    }
-    await tx.moduleSetting.upsert({
-      where: { siteId_moduleId_key: { siteId, ...priceSetting } },
-      update: { value },
-      create: { siteId, ...priceSetting, value }
+export async function saveGalleryDownloadPrice(siteId: string, value: number, db?: PricingDb): Promise<void> {
+  if (!db) return prisma.$transaction(tx => saveGalleryDownloadPrice(siteId, value, tx));
+  const { service } = await galleryPricing(siteId, db);
+  if (service) {
+    await db.serviceLibraryItem.update({
+      where: { id: service.id, siteId, pricingType: "PER_UNIT" },
+      data: { priceCents: priceCents.max(999999999).parse(value) }
     });
+    return;
+  }
+  priceCents.parse(value);
+  await db.moduleSetting.upsert({
+    where: { siteId_moduleId_key: { siteId, ...priceSetting } },
+    update: { value },
+    create: { siteId, ...priceSetting, value }
   });
 }

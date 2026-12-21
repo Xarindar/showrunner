@@ -28,7 +28,7 @@ import { getSiteSettings, resolveCurrentSite } from "@/lib/site";
 import { normalizeThemePreset } from "@/lib/theme/tokens";
 import { emailBrandProfiles } from "@/lib/email/brand-profiles";
 import { publicEmailImage } from "@/lib/email/customer-brand";
-import { galleryDownloadPriceSchema, saveGalleryDownloadPrice } from "@/lib/portfolio/download-pricing";
+import { saveSessionExtraPrices } from "@/lib/scheduling/extra-pricing";
 
 function refreshSettings() {
   revalidatePath("/", "layout");
@@ -48,80 +48,58 @@ async function setLogoImageUrl(siteId: string, logoImageUrl: string) {
   });
 }
 
+async function settingsChanges(section: string, form: FormData, contactInContent: boolean) {
+  const path = "/admin/modules/settings";
+  switch (section) {
+    case "business":
+      if (contactInContent) redirect(path + "?section=business&error=Edit%20contact%20details%20in%20Content.");
+      return parseForm(settingsFormSchema.pick({ businessName: true, contactEmail: true }), form, path);
+    case "theme": {
+      const theme = await parseForm(settingsFormSchema.pick({ themePreset: true, themePrimary: true }), form, path);
+      return { ...theme, themePreset: normalizeThemePreset(theme.themePreset) };
+    }
+    case "storage":
+      return parseForm(settingsFormSchema.pick({ mediaDriver: true }), form, path);
+    case "analytics":
+      return parseForm(settingsFormSchema.pick({
+        ga4MeasurementId: true, googleAdsTagId: true, metaPixelId: true,
+        searchConsoleVerification: true, analyticsRetentionDays: true
+      }), form, path);
+    case "tools":
+      return { enabledModules: normalizeModules(form.getAll("enabledModules").map(String)) };
+    case "access": {
+      const preset = String(form.get("dataScopePreset") || "custom");
+      const dataScopeConfig = dataScopePresets.includes(preset as DataScopePreset)
+        ? applyDataScopePreset(preset as DataScopePreset)
+        : dataScopeConfigFromFormData(form);
+      return { dataScopeConfig };
+    }
+    default:
+      redirect(path + "?error=Choose%20a%20settings%20section.");
+  }
+}
+
 export async function updateSettingsAction(formData: FormData) {
   const user = await requireAdmin("settings:update");
-  const existingSettings = await getSiteSettings();
-  const input = await parseForm(settingsFormSchema, formData);
+  const { siteId, businessName, enabledModuleIds } = await getSiteSettings();
+  const section = String(formData.get("section") || "");
+  const data = await settingsChanges(section, formData, enabledModuleIds.includes("content"));
 
-  const enabledModules = formData.getAll("enabledModules").map(String);
-  const safeModules = normalizeModules(enabledModules);
-  const themePreset = normalizeThemePreset(input.themePreset);
-  const site = await resolveCurrentSite();
-  const dataScopePreset = String(formData.get("dataScopePreset") || "custom");
-  const dataScopeConfig = dataScopePresets.includes(dataScopePreset as DataScopePreset)
-    ? applyDataScopePreset(dataScopePreset as DataScopePreset)
-    : dataScopeConfigFromFormData(formData);
-
-  await prisma.$transaction(async (tx) => {
-    await tx.siteSettings.upsert({
-      where: { siteId: site.id },
-      update: {
-        ...(!existingSettings.enabledModuleIds.includes("content") ? { businessName: input.businessName, contactEmail: input.contactEmail, timezone: input.timezone } : {}),
-        themePreset,
-        themePrimary: input.themePrimary,
-        mediaDriver: input.mediaDriver,
-        ga4MeasurementId: input.ga4MeasurementId,
-        googleAdsTagId: input.googleAdsTagId,
-        metaPixelId: input.metaPixelId,
-        searchConsoleVerification: input.searchConsoleVerification,
-        analyticsRetentionDays: input.analyticsRetentionDays,
-        dataScopeConfig,
-        enabledModules: safeModules
-      },
-      create: {
-        siteId: site.id,
-        businessName: input.businessName,
-        contactEmail: input.contactEmail,
-        timezone: input.timezone,
-        themePreset,
-        themePrimary: input.themePrimary,
-        mediaDriver: input.mediaDriver,
-        ga4MeasurementId: input.ga4MeasurementId,
-        googleAdsTagId: input.googleAdsTagId,
-        metaPixelId: input.metaPixelId,
-        searchConsoleVerification: input.searchConsoleVerification,
-        analyticsRetentionDays: input.analyticsRetentionDays,
-        dataScopeConfig,
-        enabledModules: safeModules
-      }
-    });
-    await setModuleEnablement(tx, safeModules, site.id);
+  await prisma.$transaction(async tx => {
+    await tx.siteSettings.update({ where: { siteId }, data });
+    if ("enabledModules" in data && data.enabledModules) await setModuleEnablement(tx, data.enabledModules, siteId);
   });
-
   await recordAuditLog({
     action: "settings.updated",
     actor: user,
-    metadata: {
-      enabledModules: safeModules,
-      ga4MeasurementId: input.ga4MeasurementId,
-      googleAdsTagId: input.googleAdsTagId,
-      metaPixelId: input.metaPixelId,
-      mediaDriver: input.mediaDriver,
-      themePrimary: input.themePrimary,
-      analyticsRetentionDays: input.analyticsRetentionDays,
-      searchConsoleVerification: input.searchConsoleVerification,
-      dataScopePreset,
-      themePreset,
-      timezone: input.timezone
-    },
-    siteId: site.id,
-    targetId: site.id,
-    targetLabel: input.businessName,
+    metadata: section === "business" ? { section } : { ...data, section },
+    siteId,
+    targetId: siteId,
+    targetLabel: "businessName" in data ? data.businessName : businessName,
     targetType: "site_settings"
   });
-
   refreshSettings();
-  redirect("/admin/modules/settings?saved=1");
+  redirect("/admin/modules/settings?section=" + section + "&saved=1");
 }
 
 export async function uploadSiteLogoAction(formData: FormData) {
@@ -129,12 +107,12 @@ export async function uploadSiteLogoAction(formData: FormData) {
   const settings = await getSiteSettings();
   const file = formData.get("file");
   if (!hasUpload(file)) {
-    redirect(`/admin/modules/settings?error=${encodeURIComponent("Choose a logo image before uploading.")}`);
+    redirect(`/admin/modules/settings?section=logos&error=${encodeURIComponent("Choose a logo image before uploading.")}`);
   }
 
   const ownerStaffIds = await getOwnerStaffIds(user, settings.siteId);
   if ((await resolveDataScopeMode(user, settings.siteId, "media")) === "OWN" && !ownerStaffIds.length) {
-    redirect(`/admin/modules/settings?error=${encodeURIComponent("Create an active staff profile before uploading scoped media.")}`);
+    redirect(`/admin/modules/settings?section=logos&error=${encodeURIComponent("Create an active staff profile before uploading scoped media.")}`);
   }
 
   let asset: Awaited<ReturnType<typeof uploadMedia>>;
@@ -153,7 +131,7 @@ export async function uploadSiteLogoAction(formData: FormData) {
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : "Logo upload failed.";
-    redirect(`/admin/modules/settings?error=${encodeURIComponent(message)}`);
+    redirect(`/admin/modules/settings?section=logos&error=${encodeURIComponent(message)}`);
   }
 
   const logoImageUrl = mediaAssetDisplayUrl(asset, MediaVariantType.FULL);
@@ -172,7 +150,7 @@ export async function uploadSiteLogoAction(formData: FormData) {
   });
 
   refreshSettings();
-  redirect("/admin/modules/settings?saved=logo");
+  redirect("/admin/modules/settings?section=logos&saved=logo");
 }
 
 export async function attachSiteLogoAction(formData: FormData) {
@@ -180,7 +158,7 @@ export async function attachSiteLogoAction(formData: FormData) {
   const settings = await getSiteSettings();
   const mediaAssetId = String(formData.get("mediaAssetId") || "").trim();
   if (!mediaAssetId) {
-    redirect(`/admin/modules/settings?error=${encodeURIComponent("Choose an active logo asset.")}`);
+    redirect(`/admin/modules/settings?section=logos&error=${encodeURIComponent("Choose an active logo asset.")}`);
   }
 
   const asset = await prisma.mediaAsset.findFirst({
@@ -188,7 +166,7 @@ export async function attachSiteLogoAction(formData: FormData) {
     select: { alt: true, driver: true, filename: true, id: true, isPrivate: true, key: true, storageProviderId: true, url: true }
   });
   if (!asset) {
-    redirect(`/admin/modules/settings?error=${encodeURIComponent("Choose an active public logo asset.")}`);
+    redirect(`/admin/modules/settings?section=logos&error=${encodeURIComponent("Choose an active public logo asset.")}`);
   }
 
   const logoImageUrl = mediaAssetDisplayUrl(asset, MediaVariantType.FULL);
@@ -207,20 +185,20 @@ export async function attachSiteLogoAction(formData: FormData) {
   });
 
   refreshSettings();
-  redirect("/admin/modules/settings?saved=logo");
+  redirect("/admin/modules/settings?section=logos&saved=logo");
 }
 
 export async function attachEmailHeaderLogoAction(profile: string, formData: FormData) {
   const user = await requireAdmin("settings:update");
   const settings = await getSiteSettings();
   const brand = emailBrandProfiles(settings).find(item => item.key === profile);
-  if (!brand) redirect("/admin/modules/settings?error=Unknown%20email%20brand.");
+  if (!brand) redirect("/admin/modules/settings?section=logos&error=Unknown%20email%20brand.");
   const id = String(formData.get("mediaAssetId") || "").trim();
   const asset = id && await prisma.mediaAsset.findFirst({
     where: await getAccessibleMediaWhere(user, settings.siteId, { ...publicEmailImage, id }),
     select: { id: true }
   });
-  if (!asset) redirect("/admin/modules/settings?error=Choose%20an%20active%20public%20image.");
+  if (!asset) redirect("/admin/modules/settings?section=logos&error=Choose%20an%20active%20public%20image.");
 
   const key = { siteId: settings.siteId, profile };
   await prisma.emailHeaderLogo.upsert({
@@ -234,21 +212,21 @@ export async function attachEmailHeaderLogoAction(profile: string, formData: For
     metadata: { profile, mediaAssetId: asset.id }
   });
   refreshSettings();
-  redirect("/admin/modules/settings?saved=email-logo");
+  redirect("/admin/modules/settings?section=logos&saved=email-logo");
 }
 
 export async function removeEmailHeaderLogoAction(profile: string) {
   const user = await requireAdmin("settings:update");
   const settings = await getSiteSettings();
   const brand = emailBrandProfiles(settings).find(item => item.key === profile);
-  if (!brand) redirect("/admin/modules/settings?error=Unknown%20email%20brand.");
+  if (!brand) redirect("/admin/modules/settings?section=logos&error=Unknown%20email%20brand.");
   await prisma.emailHeaderLogo.deleteMany({ where: { siteId: settings.siteId, profile } });
   await recordAuditLog({
     action: "settings.email-logo.removed", actor: user, siteId: settings.siteId,
     targetId: settings.siteId, targetLabel: brand.name, targetType: "site_settings", metadata: { profile }
   });
   refreshSettings();
-  redirect("/admin/modules/settings?saved=email-logo-removed");
+  redirect("/admin/modules/settings?section=logos&saved=email-logo-removed");
 }
 
 export async function removeSiteLogoAction(_formData: FormData) {
@@ -266,24 +244,36 @@ export async function removeSiteLogoAction(_formData: FormData) {
   });
 
   refreshSettings();
-  redirect("/admin/modules/settings?saved=logo-removed");
+  redirect("/admin/modules/settings?section=logos&saved=logo-removed");
+}
+
+export async function updateClientStatusSettingsAction(formData: FormData) {
+  const user = await requireAdmin("settings:update");
+  const site = await resolveCurrentSite();
+  let statuses;
+  try { statuses = clientStatusSettingsFromForm(formData); }
+  catch (error) { redirect(`/admin/modules/settings/modules?error=${encodeURIComponent(error instanceof Error ? error.message : "Invalid client statuses.")}`); }
+
+  await prisma.moduleSetting.upsert({ where: { siteId_moduleId_key: { siteId: site.id, moduleId: "clients", key: "statuses" } }, update: { value: statuses }, create: { siteId: site.id, moduleId: "clients", key: "statuses", value: statuses } });
+
+  await recordAuditLog({
+    action: "settings.client_statuses.updated", actor: user, metadata: { statuses },
+    siteId: site.id, targetId: site.id, targetLabel: "Client statuses", targetType: "module_setting"
+  });
+  revalidatePath("/admin/modules/settings/modules");
+  revalidatePath("/admin/modules/clients");
+  redirect("/admin/modules/settings/modules?saved=statuses");
 }
 
 export async function updateClientVipSettingsAction(formData: FormData) {
   const user = await requireAdmin("settings:update");
   const site = await resolveCurrentSite();
   const vipSettings = clientVipSettingsFromFormData(formData);
-  let statuses;
-  try { statuses = clientStatusSettingsFromForm(formData); }
-  catch (error) { redirect(`/admin/modules/settings/modules?error=${encodeURIComponent(error instanceof Error ? error.message : "Invalid client statuses.")}`); }
-
   await saveClientVipSettings(site.id, vipSettings);
-  await prisma.moduleSetting.upsert({ where: { siteId_moduleId_key: { siteId: site.id, moduleId: "clients", key: "statuses" } }, update: { value: statuses }, create: { siteId: site.id, moduleId: "clients", key: "statuses", value: statuses } });
-
   await recordAuditLog({
     action: "settings.clients_vip.updated",
     actor: user,
-    metadata: { vipSettings, statuses },
+    metadata: { vipSettings },
     siteId: site.id,
     targetId: site.id,
     targetLabel: "Clients VIP settings",
@@ -292,33 +282,33 @@ export async function updateClientVipSettingsAction(formData: FormData) {
 
   revalidatePath("/admin/modules/settings/modules");
   revalidatePath("/admin/modules/clients");
-  redirect("/admin/modules/settings/modules?saved=clients-vip");
+  redirect("/admin/modules/settings/modules?section=vip&saved=clients-vip");
 }
 
-export async function updateGalleryDownloadPriceAction(formData: FormData) {
+export async function updateSessionExtraPricesAction(formData: FormData) {
   const user = await requireAdmin("settings:update");
   const settings = await getSiteSettings();
-  const page = "/admin/modules/settings/modules";
-  if (!settings.enabledModuleIds.includes("portfolio")) redirect(`${page}?error=Enable%20Portfolio%20before%20setting%20gallery%20pricing.`);
-  const price = galleryDownloadPriceSchema.safeParse(formData.get("extraDownloadPrice"));
-  if (!price.success) redirect(`${page}?error=${encodeURIComponent("Enter a price of at least $0.01 with no more than two decimal places.")}`);
+  const page = "/admin/modules/settings/modules?section=extras";
+  let changes;
   try {
-    await saveGalleryDownloadPrice(settings.siteId, price.data);
+    changes = await saveSessionExtraPrices(settings, formData);
   } catch (error) {
-    console.error("Could not update gallery download pricing", error);
-    redirect(`${page}?error=Gallery%20download%20pricing%20could%20not%20be%20saved.`);
+    console.error("Could not update session extras", error);
+    redirect(`${page}&error=${encodeURIComponent("Couldn’t save prices. Check the current amounts and try again.")}`);
   }
   await recordAuditLog({
-    action: "settings.gallery_download_price.updated",
+    action: "settings.session_extras.updated",
     actor: user,
-    metadata: { priceCents: price.data, currency: "USD" },
+    metadata: { changes, currency: "USD" },
     siteId: settings.siteId,
     targetId: settings.siteId,
-    targetLabel: "Extra download price",
+    targetLabel: "Session extras",
     targetType: "module_setting"
   });
-  revalidatePath(page);
-  redirect(`${page}?saved=gallery-download-price`);
+  revalidatePath("/admin/modules/settings/modules");
+  revalidatePath("/admin/modules/services", "layout");
+  revalidatePath("/admin/modules/appointments/new");
+  redirect(`${page}&saved=extras`);
 }
 
 export async function createSiteApiKeyAction(formData: FormData) {
@@ -330,7 +320,7 @@ export async function createSiteApiKeyAction(formData: FormData) {
   const scopes = normalizeScopes(formData.getAll("scopes").map(String));
 
   if (!name) {
-    redirect(`/admin/modules/settings?error=${encodeURIComponent("Name the embed key so you can recognize it later.")}`);
+    redirect(`/admin/modules/settings?section=developer&error=${encodeURIComponent("Name the embed key so you can recognize it later.")}`);
   }
 
   const key = await createSiteApiKey({ siteId: site.id, name, allowedOrigins, allowServerToServer, scopes });
@@ -350,7 +340,7 @@ export async function createSiteApiKeyAction(formData: FormData) {
   });
 
   refreshSettings();
-  redirect("/admin/modules/settings?saved=embed");
+  redirect("/admin/modules/settings?section=developer&saved=embed");
 }
 
 export async function revokeSiteApiKeyAction(formData: FormData) {
@@ -360,16 +350,16 @@ export async function revokeSiteApiKeyAction(formData: FormData) {
   const confirmRevoke = String(formData.get("confirmRevoke") || "").trim();
 
   if (!keyId) {
-    redirect(`/admin/modules/settings?error=${encodeURIComponent("Missing embed key to revoke.")}`);
+    redirect(`/admin/modules/settings?section=developer&error=${encodeURIComponent("Missing embed key to revoke.")}`);
   }
 
   if (confirmRevoke !== "REVOKE") {
-    redirect(`/admin/modules/settings?error=${encodeURIComponent("Type REVOKE to confirm API key revocation.")}`);
+    redirect(`/admin/modules/settings?section=developer&error=${encodeURIComponent("Type REVOKE to confirm API key revocation.")}`);
   }
 
   const result = await revokeSiteApiKey(site.id, keyId);
   if (result.count === 0) {
-    redirect(`/admin/modules/settings?error=${encodeURIComponent("That embed key was not found for this site.")}`);
+    redirect(`/admin/modules/settings?section=developer&error=${encodeURIComponent("That embed key was not found for this site.")}`);
   }
 
   await recordAuditLog({
@@ -382,7 +372,7 @@ export async function revokeSiteApiKeyAction(formData: FormData) {
   });
 
   refreshSettings();
-  redirect("/admin/modules/settings?saved=embed");
+  redirect("/admin/modules/settings?section=developer&saved=embed");
 }
 
 export async function updateSiteApiKeyOriginsAction(formData: FormData) {
@@ -392,12 +382,12 @@ export async function updateSiteApiKeyOriginsAction(formData: FormData) {
   const allowedOrigins = parseOriginsInput(String(formData.get("allowedOrigins") || ""));
 
   if (!keyId) {
-    redirect(`/admin/modules/settings?error=${encodeURIComponent("Missing embed key to update.")}`);
+    redirect(`/admin/modules/settings?section=developer&error=${encodeURIComponent("Missing embed key to update.")}`);
   }
 
   const result = await updateSiteApiKeyOrigins(site.id, keyId, allowedOrigins);
   if (result.count === 0) {
-    redirect(`/admin/modules/settings?error=${encodeURIComponent("That embed key was not found for this site.")}`);
+    redirect(`/admin/modules/settings?section=developer&error=${encodeURIComponent("That embed key was not found for this site.")}`);
   }
 
   await recordAuditLog({
@@ -411,5 +401,5 @@ export async function updateSiteApiKeyOriginsAction(formData: FormData) {
   });
 
   refreshSettings();
-  redirect("/admin/modules/settings?saved=embed");
+  redirect("/admin/modules/settings?section=developer&saved=embed");
 }

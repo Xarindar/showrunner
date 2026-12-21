@@ -57,7 +57,8 @@ function pendingSquareLocations(credential: Credential) {
 export default async function PaymentsPage({ searchParams }: PaymentsPageProps) {
   await requireAdmin("settings:update");
   const settings = await getSiteSettings();
-  const notice = connectNotice(searchParams ? await searchParams : {});
+  const params = searchParams ? await searchParams : {};
+  const notice = connectNotice(params);
 
   const [stripeMethods, squareCredential, paypalCredential, coupons] = await Promise.all([
     getStripePaymentMethodSettings(settings.siteId),
@@ -194,6 +195,7 @@ export default async function PaymentsPage({ searchParams }: PaymentsPageProps) 
         </section>
       ) : null}
       <PaymentsWorkspace
+      fromSettings={params.from === "settings"}
       timezone={settings.timezone}
       checkout={{
         active: activeCheckoutProvider,

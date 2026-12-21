@@ -13,6 +13,10 @@ Client-facing websites, booking and portals preserve their own branding. The Con
 
 Dark navigation rail, white workspace, compact readable resource indexes, continuous editing sections and a supporting settings column. Resource types belong in navigation. Avoid folder-tabbed table containers. Reuse shared controls and status feedback; preserve validation, permissions, unsaved edits and keyboard access. Confirm destructive removals and explain affected records.
 
+## Settings
+
+Settings uses searchable, grouped navigation rows. Sales comes first, followed by Business, Administration and Advanced. Keep task labels visible and place short descriptions alongside them on desktop and below them on phones. A detail view has a contextual back link and saves only the settings it displays. Show price examples with the same calculation used by the storefront.
+
 ## Tokens
 
 Use the scoped `--sd-*` reference tokens through Showrunner semantic aliases. Primary actions are near-black, secondary actions neutral, links and keyboard focus blue. Status colors carry meaning and labels. Desktop fields are 30px and compact actions 28px; touch controls are at least 44px and phone input text 16px. Container corners are 20px, inputs 12px, dialogs 24px, with the measured reference shadows.

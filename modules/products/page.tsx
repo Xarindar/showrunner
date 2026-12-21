@@ -20,7 +20,6 @@ import { Button, ButtonLink, Pagination, TableFilterBar, type TableFilterSelect 
 import { CatalogCreateMenu } from "./catalog-create-menu";
 import { ActivateConfirmButton } from "./activate-confirm";
 import { PackageProductFields } from "./package-product-fields";
-import type { WhccProductParams } from "./whcc-products-view";
 import { PrintArtworkPage } from "@/modules/prints/artwork-page";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +27,7 @@ export const dynamic = "force-dynamic";
 const statusFilters = ["all", ...Object.values(ProductStatus).map((status) => status.toLowerCase())] as const;
 
 type ProductsPageProps = {
-  searchParams: Promise<WhccProductParams & { saved?: string; error?: string; view?: string }>;
+  searchParams: Promise<{ q?: string; status?: string; page?: string; pageSize?: string; ref?: string; saved?: string; error?: string; view?: string }>;
 };
 
 function normalizeStatusFilter(value?: string) {
@@ -89,11 +88,7 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
     select: { id: true }
   }));
   if (params.view === "whcc" || (printsOnly && params.ref)) {
-    const query = new URLSearchParams();
-    for (const key of ["ref", "q", "status", "page", "pageSize"] as const) {
-      if (typeof params[key] === "string" && params[key]) query.set(key, params[key]);
-    }
-    redirect(`/admin/modules/settings/whcc${query.size ? "?" + query : ""}`);
+    redirect("/admin/modules/settings/whcc");
   }
   if (printsOnly) return <PrintArtworkPage productModule />;
   const pageSize = tablePageSize(params.pageSize);

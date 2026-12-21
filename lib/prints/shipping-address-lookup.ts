@@ -2,7 +2,7 @@ import { z } from "zod";
 import { lookupLocationMatches } from "@/lib/locations";
 import { printShippingRegion, printShippingRegions } from "./shipping-address";
 
-type Search = { query: string; country: string; city?: string; state?: string; zip?: string };
+type Search = { query: string; country: string; city?: string | null; state?: string | null; zip?: string | null };
 
 const censusResponse = z.object({
   result: z.object({

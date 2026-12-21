@@ -738,32 +738,7 @@
     padding: var(--sd-space-12) 0;
   }
 }
-.showrunner-admin .admin-settings-layout {
-  display: grid;
-  grid-template-columns: 180px minmax(0,1fr);
-  gap: var(--space-6);
-  align-items: start;
-}
-.showrunner-admin .admin-settings-nav { display: grid; position: sticky; top: 80px; gap: var(--space-1); }
-.showrunner-admin .admin-settings-nav a {
-  padding: var(--sd-space-8) var(--sd-space-12);
-  border-radius: var(--sd-radius-tag);
-  color: var(--color-text);
-  text-decoration: none;
-}
-.showrunner-admin .admin-settings-nav a:hover,
-.showrunner-admin .admin-settings-nav a[aria-current] {
-  background: var(--sd-color-fill-secondary);
-}
-@media(max-width:860px) {
-  .showrunner-admin .admin-settings-layout { grid-template-columns: minmax(0,1fr); }
-  .showrunner-admin .admin-settings-nav { position: static; display: flex; flex-wrap: wrap; }
-  .showrunner-admin .admin-settings-nav a { min-height: var(--sd-layout-touch-target); display: flex; align-items: center; }
-}
 .showrunner-admin .admin-main .ui-field .ui-input { margin: 0; }
-.showrunner-admin .admin-settings-layout form.ui-card { background: transparent; border: 0; border-radius: 0; box-shadow: none; padding: 0; }
-.showrunner-admin .admin-settings-layout form.ui-card > .ui-card-body { padding: 0; overflow: visible; scrollbar-gutter: auto; }
-.showrunner-admin .admin-settings-layout .ui-logo-field { background: transparent; border: 0; padding: 0; box-shadow: none; }
 .showrunner-admin .admin-root .admin-main .ui-table-filter-input input { border: 0; background: transparent; box-shadow: none; padding: 0; }
 .showrunner-admin .admin-main #media-home-search {
   min-height: 30px;

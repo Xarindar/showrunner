@@ -1,10 +1,15 @@
-import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
+import { ButtonLink } from "@/components/ui/button";
 
-export function SettingsNav({ active }: { active: "dashboard" | "modules" | "email" | "whcc" }) {
-  return <nav className="admin-settings-nav" aria-label="Settings sections">
-    <Link aria-current={active === "dashboard" ? "page" : undefined} href="/admin/modules/settings">General</Link>
-    <Link aria-current={active === "email" ? "page" : undefined} href="/admin/modules/settings/email">Email</Link>
-    <Link aria-current={active === "whcc" ? "page" : undefined} href="/admin/modules/settings/whcc">WHCC</Link>
-    <Link aria-current={active === "modules" ? "page" : undefined} href="/admin/modules/settings/modules">Modules</Link>
-  </nav>;
+export function SettingsHeader({ title }: { title?: string }) {
+  return (
+    <header className="page-header">
+      <div className="ui-inline-actions">
+        {title && <ButtonLink href="/admin/modules/settings" variant="ghost" aria-label="Back to settings">
+          <ArrowLeft aria-hidden="true" size={18} />
+        </ButtonLink>}
+        <h1>{title || "Settings"}</h1>
+      </div>
+    </header>
+  );
 }

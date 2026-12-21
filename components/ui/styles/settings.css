@@ -154,7 +154,7 @@
   top: 50%;
   transform: translateY(-50%);
 }
-.showrunner-admin .ui-settings-search input { padding-left: var(--sd-space-40); }
+.showrunner-admin .admin-main .ui-settings-search input { padding-inline-start: var(--space-8); }
 .showrunner-admin .ui-settings-count {
   color: var(--color-muted);
   font-size: var(--type-caption);
