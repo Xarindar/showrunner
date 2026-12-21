@@ -81,6 +81,7 @@ html:has(.checkout) { scrollbar-gutter: stable; }
   text-decoration: none;
 }
 .secondaryAction {
+  box-sizing: border-box;
   flex: none;
   min-height: 44px;
   padding: 0 16px;
