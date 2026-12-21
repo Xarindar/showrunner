@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
 import { getSiteSettings } from "@/lib/site";
-import { resumePrintCard, editedPrintLines, resolvePrintOffer } from "@/lib/prints/checkout";
-import { finishedPrintCart } from "@/lib/prints/editor";
+import { printCardClientId, resumePrintCard, editedPrintLines, resolvePrintOffer } from "@/lib/prints/checkout";
+import { livePrintsEnabled } from "@/lib/prints/provider";
+import { shippingPrintCart } from "@/lib/prints/editor";
 import { galleryAccessParam } from "@/lib/prints/gallery-shop";
 import { shippingCountries } from "@/lib/prints/shipping-countries";
 import { CheckoutBrand } from "@/modules/prints/checkout-brand";
@@ -11,7 +12,7 @@ import "@/clients/print-preview/print-wizard.css";
 import "@/components/public/jazzr-theme.css";
 import styles from "./checkout.module.css";
 
-export const metadata = { referrer: "no-referrer" as const, title: "Shipping | Print Shop" };
+export const metadata = { referrer: "no-referrer" as const, title: "Checkout | Print Shop" };
 
 export default async function PrintCheckout({ params, searchParams }: { params: Promise<{ artworkId: string }>; searchParams: Promise<{ option?: string; resume?: string }> }) {
   const { siteId } = await getSiteSettings(), { artworkId } = await params, { option, resume } = await searchParams;
@@ -30,10 +31,12 @@ export default async function PrintCheckout({ params, searchParams }: { params: 
   }
   if (!option) notFound();
   const designs = editedPrintLines(option);
-  const selections = designs ? await finishedPrintCart(siteId, designs, artworkId) : null;
+  const selections = designs ? await shippingPrintCart(siteId, designs, artworkId) : null;
   const direct = designs ? null : await resolvePrintOffer(siteId, artworkId, option);
   if (!selections && !direct) notFound();
   const first = direct || selections![0];
+  const live = selections ? selections[0].session.environment === "live" : await livePrintsEnabled(siteId);
+  const clientId = live ? await printCardClientId(siteId).catch(() => undefined) : undefined;
   const shopUrl = selections ? new URL(selections[0].session.returnUrl) : null;
   const accessId = selections?.[0].accessId;
   if (accessId) shopUrl?.searchParams.set(galleryAccessParam, accessId);
@@ -51,7 +54,7 @@ export default async function PrintCheckout({ params, searchParams }: { params: 
       </nav>
     </header>
     <main className={styles.checkoutBody}>
-      <ShippingQuote cartHref={cartUrl?.href} artworkId={artworkId} optionId={option} printCount={selections?.reduce((total, line) => total + line.quantity, 0) ?? 1} countries={shippingCountries}>
+      <ShippingQuote clientId={clientId} preparing={selections?.some(item => !item.session.completedAt)} cartHref={cartUrl?.href} artworkId={artworkId} optionId={option} printCount={selections?.reduce((total, line) => total + line.quantity, 0) ?? 1} countries={shippingCountries}>
         {selections?.[0].downloads && <p>{selections[0].downloads.count} extra downloads · ${(selections[0].downloads.cents / 100).toFixed(2)}</p>}
         {selections && (selections.length > 1 || selections[0].quantity > 1) ? <ul>{selections.map(({ art, session, offer, clientPhoto, quantity }) => <li key={session.id}>{quantity > 1 && `${quantity} × `}{clientPhoto ? offer.name : `${art.title} · ${offer.name}`}</li>)}</ul>
           : <p>{!selections?.[0].clientPhoto && <>{first.art.title} · </>}

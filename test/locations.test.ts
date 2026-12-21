@@ -60,3 +60,19 @@ test("US shipping lookup accepts a full address and drops unrelated streets with
   censusAvailable = false;
   assert.deepEqual(await shippingAddressSuggestions(input), []);
 });
+
+test("street-only input uses mapped streets but never invents house numbers", async t => {
+  t.mock.method(globalThis, "fetch", async (url: URL) => {
+    if (url.hostname === "geocoding.geo.census.gov") {
+      const found = url.searchParams.get("address")?.includes("Example City");
+      return Response.json({ result: { addressMatches: found ? [{ matchedAddress: "42 W PINE ST, EXAMPLE CITY, MO, 63900",
+        addressComponents: { city: "EXAMPLE CITY", state: "MO", zip: "63900" } }] : [] } });
+    }
+    const streets = ["Other City", "Example City"].map(city => ({ properties: { name: "West Pine Street", city, state: "Missouri" } }));
+    return Response.json({ features: url.searchParams.get("layer") === "street" ? streets : [] });
+  });
+  const search = (query: string) => shippingAddressSuggestions({ query, country: "US" });
+  assert.deepEqual((await search("42 W Pine St")).map(row => row.city), ["EXAMPLE CITY"]);
+  assert.deepEqual(await search("44 W Pine St"), []);
+  assert.deepEqual(await search("42 W Oak St"), []);
+});

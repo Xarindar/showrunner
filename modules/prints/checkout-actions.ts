@@ -2,8 +2,18 @@
 import { redirect } from "next/navigation";
 import { getSiteSettings } from "@/lib/site";
 import { publicRateLimitForSite } from "@/lib/public-rate-limit";
-import { printCardClientId, startPrintCardOrder, confirmPrintCardOrder, payPrintQuote, quoteArtwork, shippingForm } from "@/lib/prints/checkout";
+import { printEditorCartReview } from "@/lib/prints/editor";
+import { editedPrintLines, printCardClientId, startPrintCardOrder, confirmPrintCardOrder, payPrintQuote, quoteArtwork, shippingForm } from "@/lib/prints/checkout";
 export type State = { error?: string; quote?: { clientId?: string; id: string; subtotal: number; downloadCents: number; shipping: number; tax: number; previewUrl?: string; live: boolean } };
+export async function checkPrintPreparation(optionId: string) {
+  const { siteId } = await getSiteSettings();
+  const lines = typeof optionId === "string" && editedPrintLines(optionId);
+  if (!lines || await publicRateLimitForSite(siteId, "print_preparation", { limit: 30, windowMinutes: 1 })) return "failed";
+  const rows = await printEditorCartReview(siteId, lines);
+  if (rows.some(row => !row.print || row.ordered)) return "failed";
+  return rows.some(row => "pending" in row && row.pending) ? "pending" : "ready";
+}
+
 export async function preparePrint(artworkId: string, optionId: string, _state: State, form: FormData): Promise<State> {
   const data = shippingForm.safeParse(Object.fromEntries(form));
   if (!data.success) return { error: "Enter a complete shipping address and email." };

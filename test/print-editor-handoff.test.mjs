@@ -63,7 +63,7 @@ test("the hosted editor waits for the selected photo and stops if WHCC rejects i
     return Object.hasOwn(substitutes, id) ? substitutes[id] : originalLoad.call(this, id, ...args);
   };
   try {
-    const { openPrintEditor, parsePrintCart, printEditorCartReview, finishedPrintCart } = require("../lib/prints/editor");
+    const { openPrintEditor, parsePrintCart, printEditorCartReview, finishedPrintCart, shippingPrintCart } = require("../lib/prints/editor");
     const designs = Array.from({ length: 12 }, () => crypto.randomUUID());
     assert.deepEqual(parsePrintCart(designs.join(",")), designs.map(design => ({ design, quantity: 1 })));
     assert.deepEqual(parsePrintCart(designs[0] + "~12"), [{ design: designs[0], quantity: 12 }]);
@@ -104,6 +104,10 @@ test("the hosted editor waits for the selected photo and stops if WHCC rejects i
     assert.deepEqual(calls.splice(0), [basePath]);
     const lines = [{ design, quantity: 2 }];
     assert.equal(await finishedPrintCart("studio", lines), null);
+    assert.equal((await shippingPrintCart("studio", lines, "art"))[0].session.id, design);
+    saved.returnTokenHash = "editing";
+    assert.equal(await shippingPrintCart("studio", lines, "art"), null);
+    saved.returnTokenHash = null;
     const [pending] = await printEditorCartReview("studio", lines);
     assert.equal(pending.pending, true);
     assert.equal(pending.editable, false);

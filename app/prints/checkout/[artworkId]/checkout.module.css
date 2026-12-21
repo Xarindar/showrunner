@@ -62,7 +62,7 @@ html:has(.checkout) { scrollbar-gutter: stable; }
   --checkout-label-spacing: 4px;
   display: grid;
   gap: clamp(20px, 2.4vw, 30px);
-  max-width: 84rem;
+  max-width: 72rem;
   margin-inline: auto;
   padding: clamp(1.25rem, 3vw, 2.5rem) var(--print-edge) 4rem;
 }
@@ -104,8 +104,20 @@ html:has(.checkout) { scrollbar-gutter: stable; }
 .secondaryAction:hover,
 .checkoutSummary button:hover:not(:disabled) { background: #17201d; color: white; }
 .checkoutLayout { display: grid; align-items: start; gap: clamp(22px, 3vw, 44px); }
-.addressForm { display: grid; gap: var(--checkout-field-spacing); }
-.addressForm[hidden] { display: none; }
+.addressFields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.addressFields h2:not(:first-child) { margin-top: 14px; }
+.checkoutDetails { min-width: 0; }
+.checkoutDetails input { box-sizing: border-box; font: inherit; font-size: 16px; }
+.checkoutSummary > p[role="status"] { color: #505a55; font-size: .9rem; }
+.checkoutSummary button:disabled { cursor: default; opacity: .65; }
 .reviewAddress {
   display: grid;
   gap: 12px;
@@ -196,9 +208,9 @@ button.addressSuggestionRow:is(:hover, :focus-visible) { background: var(--print
 .checkoutSummary { display: grid; gap: 12px; border: 1px solid var(--print-line); border-radius: 6px; background: white; padding: clamp(22px, 2.4vw, 30px); }
 .checkoutSummary ul { display: grid; gap: 8px; list-style: none; padding: 12px 0 0; border-top: 1px solid var(--print-line); }
 .checkoutSummary :is(form, figure, dl) { margin: 0; }
-.proof img { display: block; max-width: 100%; max-height: 240px; object-fit: contain; }
-.quoteSkeleton { display: grid; gap: 12px; }
-.proofSkeleton { width: min(100%, 240px); aspect-ratio: 4 / 3; }
+.proof { display: flex; align-items: center; gap: 12px; font-size: .875rem; }
+.proof [data-photo-state] { display: block; width: 60px; height: 60px; flex: none; }
+.proof img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .totals > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--print-line); }
 .totals dd { margin: 0; font-variant-numeric: tabular-nums; }
 .totals > div:last-child { font-weight: 600; }
@@ -209,15 +221,13 @@ button.addressSuggestionRow:is(:hover, :focus-visible) { background: var(--print
   .checkoutSummary {
     position: sticky;
     top: 88px;
-    margin-block-start: calc(1lh + var(--checkout-label-spacing));
+    padding: 28px;
   }
 }
 @media (max-width: 920px) {
   html:has(.checkoutFooter) { scroll-padding-bottom: calc(8rem + env(safe-area-inset-bottom)); }
   .checkoutBody { padding-bottom: calc(7rem + env(safe-area-inset-bottom)); }
   .checkoutSummary h2 { scroll-margin-top: 76px; }
-  .checkoutSummary[data-quoted="false"][data-calculating="false"] { border: 0; padding: 0; background: transparent; }
-  .checkoutSummary[data-quoted="false"][data-calculating="false"] > :not(.checkoutFooter) { display: none; }
   .checkoutFooter {
     position: fixed;
     inset: auto 0 0;
@@ -238,22 +248,35 @@ button.addressSuggestionRow:is(:hover, :focus-visible) { background: var(--print
 @media (min-width: 700px) { .checkout { --print-edge: 32px; } }
 @media (min-width: 1000px) { .checkout { --print-edge: 48px; } }
 
-.proof [data-photo-state]:not([data-photo-state="ready"]) { width: min(100%, 240px); aspect-ratio: 4 / 3; }
+
 
 .cardFields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
-  margin-top: 24px;
+  margin-top: 28px;
+  border-top: 1px solid var(--print-line);
+  padding-top: 24px;
 }
 .cardFields > :is(h2, p, div:first-of-type) { grid-column: 1 / -1; }
 .cardFields > div { font-weight: 600; }
 .cardFields [data-card] {
   height: 48px;
   margin-top: 4px;
-  border: 1px solid var(--print-line);
+  border: 1px solid #939d97;
   border-radius: 6px;
   background: white;
 }
 .cardFields [data-card]:focus-within { outline: 2px solid var(--print-accent); }
 .cardFields [data-card] > * { display: block; width: 100%; height: 100%; }
+@media (min-width: 600px) {
+  .addressFields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .addressFields > * { grid-column: 1 / -1; }
+  .addressFields > label:has([name="country"]), .addressFields > label:has([name="name"]),
+  .addressFields > .addressLookup, .addressFields > label:has([name="addr2"]) { grid-column: auto; min-width: 0; }
+  .addressSuggestions { width: calc(200% + 14px); }
+}
+@media (max-width: 460px) {
+  .addressLocality { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .addressLocality > :first-child { grid-column: 1 / -1; }
+}
