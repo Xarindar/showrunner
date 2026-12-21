@@ -67,9 +67,13 @@ export async function recoverGalleryCheckout(input: { downloadsOnly?: boolean; p
     if (input.downloadsOnly && purchase.order?.printLabName) throw new GalleryCheckoutRecoveryError("Reopen your gallery to resume payment.");
     const settled = settledResult(purchase);
     if (settled) return { response: settled };
-    if (purchase.checkoutStartedAt && lease.getTime() - purchase.checkoutStartedAt.getTime() < LEASE_MS) return { response: result(purchase, "PENDING") };
     const previous = purchase.order!.payments[0];
     const previousSummary = object(previous.rawSummary);
+    if (typeof previousSummary.paypalPrintCardStartedAt === "string") {
+      const quote = await tx.printCheckout.findFirstOrThrow({ where: { siteId: input.siteId, orderId: purchase.order!.id, environment: "live" } });
+      return { response: result(purchase, "PENDING", `/prints/checkout/${encodeURIComponent(quote.artworkId)}?resume=${quote.id}`) };
+    }
+    if (purchase.checkoutStartedAt && lease.getTime() - purchase.checkoutStartedAt.getTime() < LEASE_MS) return { response: result(purchase, "PENDING") };
     if (purchase.checkoutStartedAt && !previous.externalCheckoutSession && typeof object(previousSummary.galleryCheckoutAttempt ?? null).startedAt !== "string") {
       // Persist uncertainty before releasing the old lease. A second click must
       // not turn an untracked legacy attempt into an apparently first attempt.

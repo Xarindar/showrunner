@@ -260,6 +260,106 @@ async function createPayPalOrder(input: {
   });
 }
 
+function printCardSummary(value: Prisma.JsonValue) {
+  return value && typeof value === "object" && !Array.isArray(value) && typeof value.paypalPrintCardStartedAt === "string"
+    ? value : null;
+}
+
+async function printCardPayment(siteId: string, orderId: string) {
+  const [credentials, quote, payment] = await Promise.all([
+    requirePayPalCredentials(siteId),
+    prisma.printCheckout.findFirstOrThrow({ where: { siteId, orderId, environment: "live" } }),
+    prisma.payment.findFirstOrThrow({ where: { orderId, provider: "PAYPAL", order: { siteId, printLabName: "WHCC" } }, include: { order: true } })
+  ]);
+  const summary = printCardSummary(payment.rawSummary);
+  const total = quote.subtotalCents + quote.shippingCents + quote.taxCents;
+  if (!summary || credentials.environment !== "live" || summary.clientId !== credentials.clientId ||
+      total <= 0 || total !== payment.amountCents || total !== payment.order.totalCents ||
+      payment.currency !== "USD" || payment.order.currency !== "USD" || payment.refundedCents ||
+      payment.disputedAt || payment.confirmedRefundAt || !["PENDING", "PAID"].includes(payment.status) ||
+      !["PENDING", "PAID", "FULFILLED"].includes(payment.order.status)) throw new Error("Invalid print payment.");
+  return { credentials, payment, total };
+}
+
+export async function createPayPalPrintCardOrder(siteId: string, orderId: string) {
+  const { credentials, payment, total } = await printCardPayment(siteId, orderId);
+  if (payment.externalCheckoutSession) return { orderId: payment.externalCheckoutSession, retry: true };
+  if (payment.status !== "PENDING" || payment.order.status !== "PENDING" || payment.externalPaymentId) throw new Error("Payment already started.");
+  const unit = payPalPurchaseUnit({ amountCents: total, currency: "USD", customId: payment.id, description: "Print order" });
+  const created = await paypalFetch<PayPalOrderResponse>(credentials, "/v2/checkout/orders", {
+    method: "POST", requestId: `print_${payment.id}`,
+    body: JSON.stringify({ intent: "CAPTURE", purchase_units: [unit] })
+  });
+  if (!created.id) throw new Error("Missing PayPal order.");
+  // Only expose the winning session, even if a delayed retry outlives provider idempotency.
+  const saved = await prisma.payment.updateMany({
+    where: { id: payment.id, status: "PENDING", externalCheckoutSession: null, externalPaymentId: null },
+    data: { externalCheckoutSession: created.id }
+  });
+  if (!saved.count) {
+    const current = await printCardPayment(siteId, orderId);
+    if (!current.payment.externalCheckoutSession) throw new Error("Payment changed.");
+    return { orderId: current.payment.externalCheckoutSession, retry: true };
+  }
+  return { orderId: created.id, retry: false };
+}
+
+type PrintCardOrder = {
+  id?: string; intent?: string; status?: string;
+  purchase_units?: Array<{ custom_id?: string; amount?: PayPalMoney; payee?: { merchant_id?: string }; payments?: { captures?: PayPalCapture[] } }>;
+};
+
+export async function confirmPayPalPrintCardOrder(siteId: string, orderId: string, expectedCapture?: string) {
+  const { credentials, payment, total } = await printCardPayment(siteId, orderId);
+  const session = payment.externalCheckoutSession;
+  if (!session) throw new Error("Missing card order.");
+  const path = "/v2/checkout/orders/" + encodeURIComponent(session);
+  const matches = (amount?: PayPalMoney) => amount?.currency_code === "USD" && amount.value === payPalAmount(total);
+  async function inspect() {
+    const order = await paypalFetch<PrintCardOrder>(credentials, path);
+    const unit = order.purchase_units?.[0];
+    // First-party REST connections store their client ID in the merchant ID column.
+    if (order.id !== session || order.intent !== "CAPTURE" || order.purchase_units?.length !== 1 ||
+        unit?.custom_id !== payment.id || !matches(unit.amount) ||
+        (credentials.merchantId !== credentials.clientId && unit.payee?.merchant_id !== credentials.merchantId)) {
+      throw new Error("PayPal order does not match the print quote.");
+    }
+    return { status: order.status, captures: unit.payments?.captures ?? [] };
+  }
+  let result = await inspect();
+  if (!expectedCapture && result.status === "APPROVED" && !result.captures.length && payment.status === "PENDING" && payment.order.status === "PENDING") {
+    try {
+      await paypalFetch(credentials, path + "/capture", { method: "POST", body: "{}", requestId: `paypal_capture_${session}` });
+    } catch (error) {
+      // A webhook may have captured first, or the response may have been lost.
+      result = await inspect();
+      if (result.status !== "COMPLETED") throw error;
+    }
+    if (result.status !== "COMPLETED") result = await inspect();
+  }
+  if (!expectedCapture && !result.captures.length && ["CREATED", "PAYER_ACTION_REQUIRED"].includes(result.status || "")) return "READY";
+  const capture = result.captures[0];
+  if (result.status !== "COMPLETED" || result.captures.length !== 1 || capture.status !== "COMPLETED" ||
+      !capture.id || !matches(capture.amount) || (capture.custom_id && capture.custom_id !== payment.id) ||
+      (capture.supplementary_data?.related_ids?.order_id && capture.supplementary_data.related_ids.order_id !== session) ||
+      (expectedCapture && expectedCapture !== capture.id)) throw new Error("Print capture is unverified.");
+  const updated = await prisma.payment.updateMany({
+    where: { id: payment.id, externalCheckoutSession: session, amountCents: total, currency: "USD",
+      status: "PENDING", externalPaymentId: null, refundedCents: 0, confirmedRefundAt: null, disputedAt: null,
+      order: { siteId, totalCents: total, currency: "USD", status: "PENDING" } },
+    data: { status: "PAID", externalPaymentId: capture.id, providerVerifiedLive: true, providerVerifiedAt: new Date() }
+  });
+  if (!updated.count) {
+    const current = await printCardPayment(siteId, orderId);
+    requireCheckoutIdentity(current.payment.status === "PAID" && current.payment.externalPaymentId === capture.id &&
+      current.payment.externalCheckoutSession === session && current.payment.providerVerifiedLive === true);
+    if (current.payment.order.status === "FULFILLED" || current.payment.order.printLabReference) return "PAID";
+  }
+  // Order transition and WHCC handoff both lock the order and tolerate replay.
+  await updateOrderStatus({ orderId, siteId, providerConfirmed: true, status: OrderStatus.PAID });
+  return "PAID";
+}
+
 export async function createPayPalCheckoutSessionForOrder(orderId: string, siteId?: string) {
   const currentSiteId = siteId || (await getCurrentSiteId());
   const credentials = await requirePayPalCredentials(currentSiteId);
@@ -299,6 +399,7 @@ export async function createPayPalCheckoutSessionForOrder(orderId: string, siteI
         status: PaymentStatus.PENDING
       }
     }));
+  if (printCardSummary(payment.rawSummary)) throw new Error("Resume card payment from the print review.");
   if (order.gallerySelectionPurchase) assertGalleryCheckoutCreation(payment);
   const paypalOrder = await createPayPalOrder({
     amountCents: order.totalCents,
@@ -438,9 +539,21 @@ export async function constructPayPalWebhookEvent(rawBody: string, headers: Head
   const verified = results.flatMap((result) => result.status === "fulfilled" && result.value ? [result.value] : []);
   const match = verified[0];
   if (!match && results.some((result) => result.status === "rejected")) throw new Error("PayPal verification unavailable.");
+  const payee = event.resource?.payee?.merchant_id;
+  let merchantMatches = !payee || payee === match?.merchantId;
+  // REST app setup stores a client ID, not the merchant's PayPal account ID.
+  // For card events verify the payee on the saved order with that same app.
+  if (!merchantMatches && match && match.merchantId === match.clientId && event.event_type === "PAYMENT.CAPTURE.COMPLETED") {
+    const session = event.resource?.supplementary_data?.related_ids?.order_id;
+    const payment = session && await findPayPalPayment(match.siteId, { orderId: session });
+    if (session && payment && printCardSummary(payment.rawSummary)) {
+      const remote = await paypalFetch<PrintCardOrder>(match, "/v2/checkout/orders/" + encodeURIComponent(session));
+      merchantMatches = remote.id === session && remote.purchase_units?.[0]?.payee?.merchant_id === payee;
+    }
+  }
   if (!match || verified.length !== 1 ||
     connected.some((entry) => entry.siteId !== match.siteId && entry.webhookId === match.webhookId && entry.environment === match.environment) ||
-    (event.resource?.payee?.merchant_id && event.resource.payee.merchant_id !== match.merchantId)) {
+    !merchantMatches) {
     throw new PaymentWebhookRejected("PayPal webhook merchant could not be verified.");
   }
   return { event, environment: match.environment, siteId: match.siteId };
@@ -591,6 +704,12 @@ async function settlePayPalCapture(event: PayPalWebhookEvent, siteId: string, ca
     orderId
   });
   if (orderPayment) {
+    if (printCardSummary(orderPayment.rawSummary)) {
+      requireCheckoutIdentity(live && Boolean(capture.id && orderId) && orderId === orderPayment.externalCheckoutSession &&
+        (!capture.custom_id || capture.custom_id === orderPayment.id) && capturedAmount === orderPayment.amountCents && currency === orderPayment.currency);
+      await confirmPayPalPrintCardOrder(siteId, orderPayment.orderId, capture.id);
+      return;
+    }
     if (orderPayment.order.gallerySelectionPurchase) {
       requireCheckoutIdentity(Boolean(capture.id) && orderId === orderPayment.externalCheckoutSession &&
         (!capture.custom_id || capture.custom_id === orderPayment.id));
@@ -646,6 +765,11 @@ async function captureApprovedPayPalOrder(event: PayPalWebhookEvent, siteId: str
   const orderId = event.resource?.id || "";
   if (!orderId) return;
   const orderPayment = await findPayPalPayment(siteId, { orderId });
+  if (orderPayment && printCardSummary(orderPayment.rawSummary)) {
+    requireCheckoutIdentity(live && orderPayment.externalCheckoutSession === orderId);
+    if (await confirmPayPalPrintCardOrder(siteId, orderPayment.orderId) !== "PAID") throw new Error("Approval pending.");
+    return;
+  }
   const billingPayment = orderPayment ? null : await findPayPalBillingPayment(siteId, { orderId });
   if (!orderPayment && !billingPayment) throw new Error("PayPal payment record not found for approved order.");
   const credentials = await requirePayPalCredentials(siteId);
@@ -726,7 +850,7 @@ async function handlePayPalPaymentFailed(event: PayPalWebhookEvent, siteId: stri
     customId: resource.custom_id,
     orderId
   });
-  if (!orderPayment) return;
+  if (!orderPayment || printCardSummary(orderPayment.rawSummary)) return;
   const failureData = {
     externalPaymentId: resource.id || orderPayment.externalPaymentId,
     rawSummary: orderPayment.order.gallerySelectionPurchase && orderPayment.rawSummary && typeof orderPayment.rawSummary === "object" && !Array.isArray(orderPayment.rawSummary)

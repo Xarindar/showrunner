@@ -239,3 +239,21 @@ button.addressSuggestionRow:is(:hover, :focus-visible) { background: var(--print
 @media (min-width: 1000px) { .checkout { --print-edge: 48px; } }
 
 .proof [data-photo-state]:not([data-photo-state="ready"]) { width: min(100%, 240px); aspect-ratio: 4 / 3; }
+
+.cardFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 24px;
+}
+.cardFields > :is(h2, p, div:first-of-type) { grid-column: 1 / -1; }
+.cardFields > div { font-weight: 600; }
+.cardFields [data-card] {
+  height: 48px;
+  margin-top: 4px;
+  border: 1px solid var(--print-line);
+  border-radius: 6px;
+  background: white;
+}
+.cardFields [data-card]:focus-within { outline: 2px solid var(--print-accent); }
+.cardFields [data-card] > * { display: block; width: 100%; height: 100%; }
