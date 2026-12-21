@@ -23,11 +23,16 @@ test("the hosted editor waits for the selected photo and stops if WHCC rejects i
     "@/lib/prisma": { prisma: { printCheckout: { findMany: async () => [] }, printEditorSession: {
       deleteMany: async () => {},
       create: async ({ data }) => (saved = { ...data, id: crypto.randomUUID() }),
-      findFirst: async ({ where }) => where.id === saved?.id ? saved : null,
+      findFirst: async ({ where }) => where.id === saved?.id && (!where.completedAt || saved.completedAt) ? saved : null,
+      updateMany: async ({ data }) => {
+        if (saved.completedAt) return { count: 0 };
+        saved = { ...saved, ...data };
+        return { count: 1 };
+      },
     } } },
     "./configure": {
       assignedOffer: async (_, id) => id === "art" ? { art: { id, mediaAssetId: "selected-photo" },
-        offer: { ref: "framed-print", dynamic: true, fixedCents: null, costCents: 500, selections: { size: "8x10" } }, markupBps: 0 } : null,
+        offer: { ref: "framed-print", name: "Frame", size: "8×10", dynamic: true, fixedCents: null, costCents: 500, selections: { size: "8x10" } }, markupBps: 0 } : null,
       configureProduct: async (_site, _offer, _markup, selections) => ({ ready: true, effective: selections, priceCents: quotedCents }),
     },
     "./source": { localPrintImageUrl: asset => asset === "selected-photo" ? assetUrl : undefined },
@@ -46,7 +51,7 @@ test("the hosted editor waits for the selected photo and stops if WHCC rejects i
         if (path === "commerce/submissions/calculate") {
           assert.deepEqual(body.items, [{ configuredProductId: "configured", quantity: 2 }]);
           return { items: [{ ...body.items[0], productId: "framed", isValidForOrder: true,
-            unitPrice: { code: "USD", value: "5.00" }, selectionsSummary: [] }] };
+            unitPrice: { code: "USD", value: "5.00" }, previewUrl: assetUrl, selectionsSummary: [] }] };
         }
         assert.equal(path, basePath + "/configured/edit-link");
         return { actions: { edit: { url: "https://editor.dragdrop.design/editor/configured" } } };
@@ -58,7 +63,7 @@ test("the hosted editor waits for the selected photo and stops if WHCC rejects i
     return Object.hasOwn(substitutes, id) ? substitutes[id] : originalLoad.call(this, id, ...args);
   };
   try {
-    const { openPrintEditor, parsePrintCart } = require("../lib/prints/editor");
+    const { openPrintEditor, parsePrintCart, printEditorCartReview, finishedPrintCart } = require("../lib/prints/editor");
     const designs = Array.from({ length: 12 }, () => crypto.randomUUID());
     assert.deepEqual(parsePrintCart(designs.join(",")), designs.map(design => ({ design, quantity: 1 })));
     assert.deepEqual(parsePrintCart(designs[0] + "~12"), [{ design: designs[0], quantity: 12 }]);
@@ -88,6 +93,29 @@ test("the hosted editor waits for the selected photo and stops if WHCC rejects i
     assert.ok(saved.completedAt);
     assert.equal(saved.gallerySource, undefined);
     assert.deepEqual(calls.splice(0), [basePath, basePath + "?ids=configured", "commerce/submissions/calculate"]);
+    const deferred = () => openPrintEditor("studio", "art", crypto.randomUUID(), "https://shop.example.test",
+      "/prints", undefined, undefined, 2, undefined, true);
+    readyAt = now + 74000;
+    const beforeAdd = now;
+    const design = await deferred();
+    assert.equal(design, saved.id);
+    assert.equal(now, beforeAdd);
+    assert.equal(saved.completedAt, null);
+    assert.deepEqual(calls.splice(0), [basePath]);
+    const lines = [{ design, quantity: 2 }];
+    assert.equal(await finishedPrintCart("studio", lines), null);
+    const [pending] = await printEditorCartReview("studio", lines);
+    assert.equal(pending.pending, true);
+    assert.equal(pending.editable, false);
+    assert.equal(pending.print.priceCents, 500);
+    assert.deepEqual(calls.splice(0), [basePath + "?ids=configured"]);
+    now = readyAt;
+    const [ready] = await printEditorCartReview("studio", lines);
+    assert.equal(ready.pending, undefined);
+    assert.equal(ready.editable, true);
+    assert.equal(ready.print.priceCents, pending.print.priceCents);
+    assert.ok(await finishedPrintCart("studio", lines));
+    calls.length = 0;
     readyAt = now + 74000;
     assert.equal(await quick(), saved.id);
     assert.equal(calls.at(-1), "commerce/submissions/calculate");
