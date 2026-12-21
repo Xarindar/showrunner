@@ -7,15 +7,17 @@ import { type State, checkPrintPreparation, preparePrint, startPrintPayment } fr
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
 import { SkeletonLine } from "@/clients/print-preview/print-skeletons";
+import { cardInputMessage, containsLikelyCardNumber } from "@/lib/payments/card-input";
 import { printShippingRegions } from "@/lib/prints/shipping-address";
 import "@/clients/print-preview/checkout-skeleton.css";
 import styles from "@/app/prints/checkout/[artworkId]/checkout.module.css";
 const format = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 type AddressSuggestion = { label: string; address: string; city: string; state: string; zip: string };
-export function ShippingQuote({ artworkId, optionId, printCount, countries, cartHref, resume, clientId, preparing, items, downloads }: {
+export function ShippingQuote({ artworkId, optionId, printCount, countries, cartHref, resume, nonce, clientId, preparing, items, downloads }: {
   preparing?: boolean;
   clientId?: string;
-  resume?: { quote: State["quote"]; address: Record<string, string> };
+  resume?: { quote: State["quote"] };
+  nonce?: string;
   artworkId: string;
   optionId: string;
   printCount: number;
@@ -34,6 +36,7 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, cart
   const [contact, setContact] = useState<string>();
   const [deliveryOpen, setDeliveryOpen] = useState(Boolean(resume));
   const [country, setCountry] = useState("US");
+  const [cardInput, setCardInput] = useState<string>();
   const [query, setQuery] = useState("");
   const [lookup, setLookup] = useState<{ query: string; country: string; suggestions: AddressSuggestion[] | null }>();
   const regions = printShippingRegions[country];
@@ -44,7 +47,7 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, cart
   const paymentClient = q?.clientId || clientId;
   const shippingForm = useRef<HTMLFormElement>(null);
   const addressLookup = useRef<HTMLDivElement>(null);
-  const searching = query.length >= 3 && !locked;
+  const searching = query.length >= 3 && !locked && !cardInput;
   const result = lookup?.query === query && lookup.country === country ? lookup : undefined;
   const suggestions = result?.suggestions ?? [];
   useEffect(() => {
@@ -54,9 +57,11 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, cart
       try {
         const form = addressLookup.current?.closest("form");
         const address = form ? new FormData(form) : null;
+        const search = { query, country, city: address?.get("city"), state: address?.get("state"), zip: address?.get("zip") };
+        if (Object.values(search).some(value => containsLikelyCardNumber(value))) return;
         const response = await fetch("/api/prints/address-suggestions", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ query, country, city: address?.get("city"), state: address?.get("state"), zip: address?.get("zip") }), signal: controller.signal,
+          body: JSON.stringify(search), signal: controller.signal,
         });
         const suggestions = response.ok ? (await response.json()).suggestions : null;
         if (!controller.signal.aborted) setLookup({ query, country, suggestions });
@@ -90,11 +95,26 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, cart
     return () => { stopped = true; clearTimeout(timer); };
   }, [optionId, preparation, needsPrices, resume]);
 
+  function checkCardInput(data: FormData) {
+    const field = Array.from(data).find(([name, value]) => containsLikelyCardNumber(value, name))?.[0];
+    setCardInput(field);
+    return field;
+  }
+
+  function cardInputProps(name: string) {
+    return cardInput === name ? { "aria-invalid": true, "aria-describedby": "shipping-card-input-warning" } : {};
+  }
+
+  function updateStreetQuery(value: string) {
+    setQuery(containsLikelyCardNumber(value) ? "" : value.trim());
+  }
+
   function updateAddress(form: HTMLFormElement) {
-    if (!deliveryOpen) return;
     if (locked) return;
     const data = new FormData(form);
-    if (data.get("country") !== country) {
+    const field = checkCardInput(data);
+    if (!deliveryOpen) return;
+    if (field || data.get("country") !== country) {
       setState({}); setAddress(undefined); setPending(false); return;
     }
     setState({});
@@ -130,6 +150,12 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, cart
   }
 
   function finishContact(form: HTMLFormElement) {
+    const field = checkCardInput(new FormData(form));
+    if (field) {
+      const input = form.elements.namedItem(field);
+      if (input instanceof HTMLElement) input.focus();
+      return;
+    }
     const fullName = form.querySelector<HTMLInputElement>('[name="name"]');
     if (!fullName?.reportValidity()) return;
     const email = form.querySelector<HTMLInputElement>('[name="email"]');
@@ -145,15 +171,13 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, cart
     });
   }
 
-  const addressText = (field: string) => String(resume?.address[field] ?? "").trim();
-
   return <>
     <div className={styles.checkoutHeading}>
       <h1 id="shipping-details">Checkout</h1>
       {cartHref && !locked && <a className={styles.secondaryAction} href={cartHref}><ChevronLeft size={17} aria-hidden="true" />Back to cart</a>}
     </div>
     <div className={styles.checkoutLayout}>
-      <section className={styles.checkoutDetails} aria-labelledby={resume ? "shipping-destination" : "shipping-details"}>
+      <section className={styles.checkoutDetails} aria-labelledby="shipping-details">
         {!resume && <form ref={shippingForm} id="shipping-address" method="post" className={styles.addressForm}
           onChange={event => updateAddress(event.currentTarget)} onSubmit={event => {
             event.preventDefault();
@@ -167,9 +191,9 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, cart
             }}>Edit</button>}
           </h2>
           {contact && <p className={styles.contactSummary}>{contact}</p>}
-          <Field hidden={Boolean(contact)} label="Full name"><Input name="name" placeholder="First and last name" autoComplete="name" required pattern=".*\S.*" maxLength={100} /></Field>
-          <Field hidden={Boolean(contact)} label="Email"><Input name="email" type="email" placeholder="you@example.com" autoComplete="email" required maxLength={254} /></Field>
-          <Field hidden={Boolean(contact)} label="Phone (optional)"><Input name="phone" type="tel" autoComplete="tel" placeholder="Phone number" maxLength={40} /></Field>
+          <Field hidden={Boolean(contact)} label="Full name"><Input name="name" {...cardInputProps("name")} placeholder="First and last name" autoComplete="name" required pattern=".*\S.*" maxLength={100} /></Field>
+          <Field hidden={Boolean(contact)} label="Email"><Input name="email" {...cardInputProps("email")} type="email" placeholder="you@example.com" autoComplete="email" required maxLength={254} /></Field>
+          <Field hidden={Boolean(contact)} label="Phone (optional)"><Input name="phone" {...cardInputProps("phone")} type="tel" autoComplete="tel" placeholder="Phone number" maxLength={40} /></Field>
           {!contact && <button className={styles.continueContact} type="submit" formNoValidate>
             {deliveryOpen ? "Save contact" : "Continue to delivery"}
           </button>}
@@ -203,9 +227,9 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, cart
               event.currentTarget.querySelector("button")?.focus();
             }
           }}>
-            <Field label="Street address"><Input name="addr1" placeholder="Street and number" autoComplete="off" autoCorrect="off" spellCheck={false}
-              required maxLength={100} onFocus={event => { if (!q) setQuery(event.currentTarget.value.trim()); }}
-              onChange={event => setQuery(event.currentTarget.value.trim())} /></Field>
+            <Field label="Street address"><Input name="addr1" {...cardInputProps("addr1")} placeholder="Street and number" autoComplete="off" autoCorrect="off" spellCheck={false}
+              required maxLength={100} onFocus={event => { if (!q) updateStreetQuery(event.currentTarget.value); }}
+              onChange={event => updateStreetQuery(event.currentTarget.value)} /></Field>
             <span className="skeleton-status" role="status">{searching && suggestions.length
               ? `${suggestions.length} address suggestions` : ""}</span>
             {searching && <div className={styles.addressSuggestions}>
@@ -229,32 +253,23 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, cart
               </ul>}
             </div>}
           </div>
-          <Field label="Apartment or suite (optional)"><Input name="addr2" placeholder="Unit number" autoComplete="address-line2" maxLength={100} /></Field>
+          <Field label="Apartment or suite (optional)"><Input name="addr2" {...cardInputProps("addr2")} placeholder="Unit number" autoComplete="address-line2" maxLength={100} /></Field>
           <div className={styles.addressLocality}>
-            <Field label="City"><Input name="city" autoComplete="address-level2" maxLength={100} required /></Field>
+            <Field label="City"><Input name="city" {...cardInputProps("city")} autoComplete="address-level2" maxLength={100} required /></Field>
             <Field label={country === "CA" ? "Province" : country === "US" ? "State" : "Region"}>
               {regions ? <Select key={country} name="state" autoComplete="address-level1" required defaultValue="">
                 <option value="" disabled>—</option>
                 {regions.map(code => <option key={code} value={code}>{code}</option>)}
-              </Select> : <Input key={country} name="state" autoComplete="address-level1" required maxLength={100} />}
+              </Select> : <Input key={country} name="state" {...cardInputProps("state")} autoComplete="address-level1" required maxLength={100} />}
             </Field>
-            <Field label={country === "US" ? "ZIP" : "Postal code"}><Input name="zip" pattern={country === "US" ? "[0-9]{5}(-[0-9]{4})?" : undefined} autoComplete="postal-code" maxLength={100} required /></Field>
+            <Field label={country === "US" ? "ZIP" : "Postal code"}><Input name="zip" {...cardInputProps("zip")} pattern={country === "US" ? "[0-9]{5}(-[0-9]{4})?" : undefined} autoComplete="postal-code" maxLength={100} required /></Field>
           </div>
           </fieldset>
+          {cardInput && <p id="shipping-card-input-warning" role="status">{cardInputMessage}</p>}
         </form>}
         {locked && !resume && card !== "paid" && <p>Shipping details are locked for this payment.</p>}
-        {resume && <div className={styles.reviewAddress}>
-          <h2 id="shipping-destination">Shipping address</h2>
-          <address>
-            <strong>{addressText("name")}</strong>
-            <span>{addressText("addr1")}</span>
-            {addressText("addr2") && <span>{addressText("addr2")}</span>}
-            <span>{addressText("city")}, {addressText("state")} {addressText("zip")}</span>
-            <span>{countries.find(item => item.code === addressText("country"))?.label}</span>
-          </address>
-          <p>{addressText("email")}</p>
-        </div>}
-        {deliveryOpen && paymentClient && <PrintCardFields id={contact || resume ? quoteId : undefined} clientId={paymentClient} state={card} setState={setCard} />}
+        {resume && card !== "paid" && <p>Delivery details were saved with this order.</p>}
+        {deliveryOpen && paymentClient && <PrintCardFields id={contact || resume ? quoteId : undefined} clientId={paymentClient} nonce={nonce} resuming={!!resume} state={card} setState={setCard} />}
       </section>
       <section className={styles.checkoutSummary} aria-labelledby="shipping-summary" data-quoted={Boolean(q)} data-calculating={pending} aria-busy={pending}>
         <h2 id="shipping-summary">Order summary</h2>

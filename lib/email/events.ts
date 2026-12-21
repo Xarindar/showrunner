@@ -112,8 +112,8 @@ async function logQueueError(label: string, callback: () => Promise<void>, retry
   if (retryOnError) return callback();
   try {
     await callback();
-  } catch (error) {
-    console.error(`[email:${label}]`, error);
+  } catch {
+    console.error(`[email:${label}] queue failed`);
   }
 }
 

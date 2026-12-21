@@ -1560,13 +1560,13 @@ export async function refundCommercePaymentAction(formData: FormData) {
         provider: payment.provider,
         siteId
       });
-    } catch (refundError) {
+    } catch {
       await rollbackCommerceRefundReservation({
         amountCents: input.amount,
         paymentId: payment.id,
         status: payment.status
       });
-      throw refundError;
+      throw new Error("The payment provider could not confirm the refund. Check the payment status before retrying.");
     }
 
     await prisma.payment.updateMany({
@@ -1612,7 +1612,15 @@ export async function refundCommercePaymentAction(formData: FormData) {
       targetType: "payment"
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Could not refund that payment.";
+    const messages = [
+      "Payment not found.",
+      "Only paid payments can be refunded.",
+      "Refund amount must be greater than zero and no more than the refundable balance.",
+      "Refund amount is no longer available. Reload and try again.",
+      "The payment provider could not confirm the refund. Check the payment status before retrying."
+    ];
+    const message = error instanceof Error && messages.includes(error.message) ? error.message : "Could not refund that payment.";
+    console.error("[payments:commerce-refund] refund did not complete", { siteId, orderId });
     redirect(`/admin/modules/products${orderId ? `?order=${orderId}&` : "?"}error=${encodeURIComponent(message)}`);
   }
 

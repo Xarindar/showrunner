@@ -23,8 +23,8 @@ type SDK = { createInstance(options: object): Promise<{
 }> };
 export type CardState = "loading" | "unavailable" | "ready" | "busy" | "retry" | "check" | "paid";
 
-export function PrintCardFields({ clientId, id, state, setState }: {
-  clientId: string; id?: string; state: CardState; setState: (state: CardState) => void;
+export function PrintCardFields({ clientId, id, nonce, resuming, state, setState }: {
+  clientId: string; id?: string; nonce?: string; resuming: boolean; state: CardState; setState: (state: CardState) => void;
 }) {
   const [loaded, setLoaded] = useState(false);
   const form = useRef<HTMLFormElement>(null);
@@ -53,11 +53,23 @@ export function PrintCardFields({ clientId, id, state, setState }: {
         valid.current = fields.every(([key]) => data[key]?.isValid);
         if (valid.current) setInvalid(false);
       }).catch(() => { /* PayPal also validates fields on submit. */ });
-      if (!canceled) setState("ready");
+      if (!canceled) setState(resuming ? "check" : "ready");
     }
     void mount().catch(() => { if (!canceled) setState("unavailable"); });
-    return () => { canceled = true; session.current?.destroy(); session.current = null; };
-  }, [clientId, loaded, setState]);
+    return () => {
+      canceled = true;
+      const cards = session.current;
+      session.current = null;
+      cards?.destroy();
+    };
+  }, [clientId, loaded, resuming, setState]);
+
+  function completePayment() {
+    const cards = session.current;
+    session.current = null;
+    try { cards?.destroy(); } catch { /* Payment is confirmed even if the SDK cleanup fails. */ }
+    setState("paid");
+  }
 
   async function pay() {
     if (!id || submitting.current || !session.current || !["ready", "retry", "check"].includes(state)) return;
@@ -66,27 +78,29 @@ export function PrintCardFields({ clientId, id, state, setState }: {
     setState("busy");
     try {
       const url = new URL(location.href);
-      url.searchParams.set("resume", id);
-      history.replaceState(history.state, "", url);
+      if (url.searchParams.get("resume") !== id) {
+        url.searchParams.set("resume", id);
+        history.replaceState(history.state, "", url);
+      }
       const order = await cardPayment(id, "start");
       if (!order || typeof order !== "object") throw new Error();
-      if (order.retry) {
+      if (order.retry || state === "check") {
         const status = await cardPayment(id, "confirm");
-        if (status === "PAID") return setState("paid");
+        if (status === "PAID") return completePayment();
         if (status !== "READY") throw new Error();
         if (state === "check") return setState("retry");
       }
       const result = await session.current.submit(order.orderId);
       if (result.state !== "succeeded") return setState("retry");
       if ((result.data?.orderId && result.data.orderId !== order.orderId) || await cardPayment(id, "confirm") !== "PAID") throw new Error();
-      setState("paid");
+      completePayment();
     } catch { setState("check"); }
     finally { submitting.current = false; }
   }
 
   if (state === "paid") return <div className={styles.cardFields} role="status"><h2>Payment received</h2><p>Thank you. Your print order is confirmed.</p></div>;
   return <form ref={form} id="print-card" className={styles.cardFields} onSubmit={event => { event.preventDefault(); void pay(); }}>
-    <Script src="https://www.paypal.com/web-sdk/v6/core" onReady={() => setLoaded(true)} onError={() => setState("unavailable")} />
+    <Script src="https://www.paypal.com/web-sdk/v6/core" nonce={nonce} data-csp-nonce={nonce} onReady={() => setLoaded(true)} onError={() => setState("unavailable")} />
     <h2>Payment <span><LockKeyhole size={14} aria-hidden="true" />Secure card entry</span></h2>
     {fields.map(([type, label]) => <div key={type}>{label}<div data-card={type} /></div>)}
     <p role="status">{invalid ? "Complete all three card fields." : state === "loading" ? "Loading secure card fields…" :

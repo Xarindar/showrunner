@@ -1,8 +1,61 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { locationMapHref, locationMatches, locationSuggestions } from "../lib/locations";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { runInNewContext } from "node:vm";
+import ts from "typescript";
+import { readBoundedText, RequestBodyTooLarge } from "../lib/api/bounded-body";
+import { locationMapHref, locationMatches, locationSuggestions, lookupLocationMatches } from "../lib/locations";
+import { containsLikelyCardNumber } from "../lib/payments/card-input";
 import { shippingAddressSuggestions } from "../lib/prints/shipping-address-lookup";
 import { printShippingRegion } from "../lib/prints/shipping-address";
+
+test("shipping fields flag likely card numbers and preserve formatted phone numbers and addresses", () => {
+  assert.equal(containsLikelyCardNumber("4111 1111 1111 1111"), true);
+  assert.equal(containsLikelyCardNumber("Apt 4111-1111-1111-1111"), true);
+  assert.equal(containsLikelyCardNumber("４１１１１１１１１１１１１１１１ 63900"), true);
+  assert.equal(containsLikelyCardNumber("4111 1111 1111 1112"), false);
+  assert.equal(containsLikelyCardNumber("12345 W Route 66, Example City, MO 63900-0106"), false);
+  assert.equal(containsLikelyCardNumber("SW1A 1AA"), false);
+  assert.equal(containsLikelyCardNumber("+1 (651) 555-0106", "phone"), false);
+  assert.equal(containsLikelyCardNumber("+442079460958", "phone"), false);
+  assert.equal(containsLikelyCardNumber("371449635398431", "phone"), true);
+});
+
+test("address suggestion boundary discards likely card numbers without looking them up", async () => {
+  const require = createRequire(import.meta.url);
+  const exports = {} as typeof import("../app/api/prints/address-suggestions/route");
+  const source = ts.transpileModule(readFileSync("app/api/prints/address-suggestions/route.ts", "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  let searches = 0;
+  const mocks: Record<string, unknown> = {
+    "@/lib/api/bounded-body": { readBoundedText, RequestBodyTooLarge },
+    "@/lib/public-rate-limit": { publicRateLimitMessage: async () => "" },
+    "@/lib/payments/card-input": { containsLikelyCardNumber },
+    "@/lib/prints/shipping-address-lookup": { shippingAddressSuggestions: async () => { searches++; return []; } },
+  };
+  runInNewContext(source, { exports, Response, require: (id: string) => mocks[id] ?? require(id) });
+  const request = (fields: Record<string, string>) => new Request("https://shop.example.test/api/prints/address-suggestions", {
+    method: "POST", body: JSON.stringify({ country: "US", query: "42 West Pine", ...fields }),
+  });
+  for (const field of ["query", "city", "state", "zip"]) {
+    const response = await exports.POST(request({ [field]: "4111 1111 1111 1111" }));
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { suggestions: [] });
+  }
+  assert.equal(searches, 0);
+  assert.equal((await exports.POST(request({ zip: "63900-0106" }))).status, 200);
+  assert.equal(searches, 1);
+});
+
+test("the shared Photon lookup never sends likely card numbers to the provider", async t => {
+  const request = t.mock.method(globalThis, "fetch", async () => Response.json({ features: [] }));
+  assert.deepEqual(await lookupLocationMatches("4111 1111 1111 1111"), []);
+  assert.equal(request.mock.callCount(), 0);
+  await lookupLocationMatches("42 W Pine St");
+  assert.equal(request.mock.callCount(), 1);
+});
 
 test("location suggestions build addresses, deduplicate and reject invalid provider data", () => {
   const feature = { properties: { name: "Studio", housenumber: "12", street: "Main St", city: "Chicago", state: "Illinois", country: "United States" } };

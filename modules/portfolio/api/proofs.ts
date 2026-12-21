@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { finalizeProofSelection, getProofSelection, ProofSelectionError } from "@/lib/portfolio/purchases";
 import { publicRateLimitMessage } from "@/lib/public-rate-limit";
 import { getSiteSettings } from "@/lib/site";
+import { issuePrintCheckoutGrant } from "@/lib/prints/checkout-grant";
 import { isSameOriginProofRequest, proofSelectionSchema, proofTokenSchema, readProofRequestBody } from "./proof-request";
 
 type ProofRouteProps = { params: Promise<{ token: string }> };
@@ -58,7 +59,12 @@ export async function POST(request: Request, { params }: ProofRouteProps) {
     }
     const parsed = proofSelectionSchema.safeParse(body);
     if (!parsed.success) return json({ error: "Choose at least one photo, without duplicate selections." }, 400);
-    return json(await finalizeProofSelection({ token, ...(request.headers.get("X-Gallery-Shop") === "1" ? { shopFirst: true } : {}), itemIds: parsed.data.itemIds, expectedTermsVersion: parsed.data.expectedTermsVersion }));
+    const { printCheckoutQuoteId, ...result } = await finalizeProofSelection({
+      token, ...(request.headers.get("X-Gallery-Shop") === "1" ? { shopFirst: true } : {}),
+      itemIds: parsed.data.itemIds, expectedTermsVersion: parsed.data.expectedTermsVersion
+    });
+    if (printCheckoutQuoteId) await issuePrintCheckoutGrant(settings.siteId, printCheckoutQuoteId);
+    return json(result);
   } catch (error) {
     return failure(error);
   }

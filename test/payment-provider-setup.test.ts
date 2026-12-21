@@ -9,6 +9,7 @@ import ts from "typescript";
 function harness() {
   const saved: any[] = [], deleted: string[] = [], requests: any[] = [];
   let previous: any = null, failSave = false, failWebhook = false, chargesEnabled = true;
+  const revisions: any[] = [];
   let paypalWebhooks: any[] = [], paypalTokenResponse: Response | undefined;
   let locations = [{ id: "one", merchant_id: "merchant", status: "ACTIVE", name: "Studio" }];
   const endpoints = new Map<string, any>();
@@ -33,7 +34,10 @@ function harness() {
       getConnectedGatewayCredential: async () => previous,
       upsertConnectedGatewayCredential: async (input: any) => { if (failSave) throw new Error("Database unavailable"); saved.push(input); }
     },
-    "@/lib/prisma": { prisma: {} }
+    "@/lib/prisma": { prisma: { paymentGatewayCredential: {
+      findMany: async () => previous ? [previous] : [],
+      updateMany: async (query: any) => { revisions.push(query); return { count: 1 }; }
+    } } }
   };
   const fetch = async (url: string, init: any = {}) => {
     requests.push({ url, ...init });
@@ -52,7 +56,7 @@ function harness() {
     return exports;
   }
   mocks["./stripe-webhook-setup"] = load("lib/payments/stripe-webhook-setup.ts");
-  return { api: load("lib/payments/provider-onboarding.ts"), saved, deleted, endpoints, requests,
+  return { api: load("lib/payments/provider-onboarding.ts"), saved, deleted, endpoints, requests, revisions,
     previous: (value: any) => { previous = value; }, failSave: () => { failSave = true; }, failWebhook: () => { failWebhook = true; },
     chargesEnabled: (value: boolean) => { chargesEnabled = value; }, paypalWebhooks: (value: any[]) => { paypalWebhooks = value; },
     paypalTokenResponse: (value: Response) => { paypalTokenResponse = value; },
@@ -174,4 +178,25 @@ test("disconnected site checkout and payment methods never use a deployment-wide
     if (before === undefined) delete process.env.STRIPE_SECRET_KEY;
     else process.env.STRIPE_SECRET_KEY = before;
   }
+});
+
+test("PayPal maintenance updates the saved webhook and preserves the existing endpoint and subscriptions", async () => {
+  const h = harness();
+  const updatedAt = new Date();
+  h.previous({ id: "credential", siteId: "site", updatedAt, externalAccountId: "app", encryptedSecretKey: "sealed:secret",
+    metadata: { environment: "live", webhookId: "existing" } });
+  h.paypalWebhooks([{ id: "existing", url: "https://client.example/api/webhooks/paypal", event_types: [{ name: "INVOICING.INVOICE.CREATED" }] }]);
+  await h.api.repairPayPalWebhookSubscriptions();
+  const patches = h.requests.filter(r => r.method === "PATCH");
+  assert.equal(patches.length, 1);
+  assert.match(patches[0].url, /webhooks\/existing$/);
+  assert.deepEqual(JSON.parse(patches[0].body)[0].value.map((v: { name: string }) => v.name).filter((name: string) =>
+    /DISPUTE|REVERSED|INVOICING|DECLINED/.test(name)),
+  ["INVOICING.INVOICE.CREATED", "PAYMENT.CAPTURE.DECLINED", "PAYMENT.CAPTURE.REVERSED", "CUSTOMER.DISPUTE.CREATED"]);
+  assert.equal(h.revisions[0].where.updatedAt, updatedAt);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.revisions[0].data.metadata)), {
+    environment: "live", webhookId: "existing", paypalWebhookRevision: 1
+  });
+  assert.equal(h.deleted.length, 0);
+  assert.equal(h.saved.length, 0);
 });

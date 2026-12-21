@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { containsLikelyCardNumber } from "./payments/card-input";
 
 const photonResponse = z.object({ features: z.array(z.object({ properties: z.object({
   name: z.string().optional(), housenumber: z.string().optional(), street: z.string().optional(),
@@ -26,7 +27,7 @@ export function locationSuggestions(response: unknown): string[] {
 }
 
 export async function lookupLocationMatches(query: string, country?: string, houseNumber?: string) {
-  if (query.length < 3 || query.length > 200) return [];
+  if (query.length < 3 || query.length > 200 || containsLikelyCardNumber(query)) return [];
   // shortcut: public Photon is for low-volume use; use a hosted instance when beta traffic grows.
   const url = new URL("https://photon.komoot.io/api/");
   url.search = new URLSearchParams({ q: query, limit: "5", lang: "en" }).toString();

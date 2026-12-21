@@ -327,7 +327,7 @@ test("print cards bind the quote, reuse one session and reconcile racing capture
   const amount = { value: "107.55", currency_code: "USD" };
   const capture = { id: "cap", status: "COMPLETED", amount: { ...amount }, custom_id: "pay", supplementary_data: { related_ids: { order_id: "session" } } };
   const unit: any = { amount, custom_id: "pay", payee: { merchant_id: "merchant" } };
-  const remote = { id: "session", intent: "CAPTURE", status: "CREATED", purchase_units: [unit] };
+  const remote: any = { id: "session", intent: "CAPTURE", status: "CREATED", purchase_units: [unit] };
   const requests = new Set<string>();
   let handoffs = 0;
   const api = load("lib/commerce/paypal.ts", {
@@ -341,15 +341,17 @@ test("print cards bind the quote, reuse one session and reconcile racing capture
       const key = init.headers.get("PayPal-Request-Id");
       requests.add(key);
       if (url.endsWith("/capture")) {
-        assert.equal(key, "paypal_capture_session");
+        assert.equal(key, "paypal_capture_replacement");
         remote.status = "COMPLETED"; unit.payments = { captures: [capture] };
         throw new Error("lost capture response");
       }
-      assert.equal(key, "print_pay");
+      assert.ok(["print_pay", "print_retry_session"].includes(key));
       const created = JSON.parse(init.body);
       assert.deepEqual(created.purchase_units[0].amount, amount);
       assert.equal(created.purchase_units[0].custom_id, payment.id);
+      if (key === "print_retry_session") return Response.json({ id: "replacement" });
     }
+    if (url.endsWith("/replacement") && remote.id === "session") return Response.json({ ...remote, id: "replacement", status: "CREATED" });
     return Response.json(remote);
   } });
   const start = () => api.createPayPalPrintCardOrder("site", "print");
@@ -357,13 +359,30 @@ test("print cards bind the quote, reuse one session and reconcile racing capture
   assert.equal((await start()).orderId, "session");
   assert.equal((await start()).retry, true);
   assert.equal(await confirm(), "READY");
+  remote.status = "VOIDED";
+  for (const payments of [{ captures: [{ status: "PENDING" }] }, { authorizations: [{ status: "VOIDED" }] }]) {
+    unit.payments = payments;
+    assert.equal((await start()).orderId, "session");
+  }
+  delete unit.payments;
+  for (const fresh of await Promise.all([start(), start()])) {
+    assert.equal(fresh.orderId, "replacement");
+    assert.equal(fresh.retry, true);
+  }
+  assert.equal(await confirm(), "READY");
+  remote.id = "replacement";
   remote.status = "APPROVED";
+  capture.supplementary_data.related_ids.order_id = "replacement";
+  remote.payment_source = { card: { authentication_result: { liability_shift: "NO", three_d_secure: { enrollment_status: "Y" } } } };
+  await assert.rejects(confirm(), /authentication could not be confirmed/);
+  assert.equal(requests.size, 2);
+  remote.payment_source.card.authentication_result.liability_shift = "POSSIBLE";
   for (const [target, key, bad] of [[unit, "custom_id", "another"], [unit.payee, "merchant_id", "other"], [amount, "currency_code", "CAD"],
     [remote, "id", "other"], [amount, "value", "107.54"], [quote, "taxCents", 0]] as const) {
     const old = target[key]; target[key] = bad;
     await assert.rejects(confirm()); target[key] = old;
   }
-  assert.equal(requests.size, 1);
+  assert.equal(requests.size, 2);
   capture.amount.value = "1.00";
   await assert.rejects(confirm());
   assert.equal(payment.status, "PENDING");
@@ -371,11 +390,11 @@ test("print cards bind the quote, reuse one session and reconcile racing capture
   const webhook = (resource: any) => api.dispatch({ event_type: "PAYMENT.CAPTURE.COMPLETED", resource }, "site", true);
   await assert.rejects(webhook({ ...capture, id: "wrong" }));
   await assert.rejects(webhook({ ...capture, supplementary_data: {} }));
-  await Promise.all([confirm(), webhook(capture), api.dispatch({ event_type: "CHECKOUT.ORDER.APPROVED", resource: { id: "session" } }, "site", true)]);
+  await Promise.all([confirm(), webhook(capture), api.dispatch({ event_type: "CHECKOUT.ORDER.APPROVED", resource: { id: "replacement" } }, "site", true)]);
   assert.equal(await confirm(), "PAID");
   assert.equal(payment.providerVerifiedLive, true);
   assert.equal(payment.externalPaymentId, "cap");
-  assert.equal(requests.size, 2);
+  assert.equal(requests.size, 3);
   assert.equal(handoffs, 1);
   payment.refundedCents = 1;
   await assert.rejects(confirm());

@@ -378,6 +378,7 @@ export async function updateOrderStatus(input: {
         })
       ),
       emitModuleEvent("order.paid", {
+        siteId: result.order.siteId,
         actorEmail: result.order.customerEmail,
         currency: result.order.currency,
         idempotencyKey: `order:${result.order.id}:paid`,
@@ -407,6 +408,7 @@ export async function updateOrderStatus(input: {
 
   if (result.becameFulfilled) {
     await emitModuleEvent("order.fulfilled", {
+      siteId: result.order.siteId,
       actorEmail: input.actorEmail || "",
       currency: result.order.currency,
       idempotencyKey: `order:${result.order.id}:fulfilled`,

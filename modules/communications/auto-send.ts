@@ -139,7 +139,7 @@ export async function queueCommunicationsEventEmails(eventName: string, envelope
     if (eventName === "order.paid") {
       await queueOrderPaid(envelope);
     }
-  } catch (error) {
-    console.error("[communications:auto-send]", eventName, error);
+  } catch {
+    console.error("[communications:auto-send] queue failed", eventName);
   }
 }

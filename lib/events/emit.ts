@@ -173,14 +173,15 @@ function matchesConditions(conditions: Prisma.JsonValue, envelope: EventEnvelope
 }
 
 async function recordAnalyticsEvent(envelope: EventEnvelope, definition: AnalyticsEventDefinition, dedupeWindowMinutes = 0, db: Prisma.TransactionClient = prisma) {
+  const clientEmail = envelope.name === "order.paid" || envelope.name === "order.fulfilled" ? "" : envelope.actorEmail;
   if (dedupeWindowMinutes > 0) {
     const occurredAfter = new Date(Date.now() - dedupeWindowMinutes * 60 * 1000);
     const identityWhere = envelope.visitorId
       ? { visitorId: envelope.visitorId }
       : envelope.sessionId
         ? { sessionId: envelope.sessionId }
-        : envelope.actorEmail
-          ? { clientEmail: envelope.actorEmail }
+        : clientEmail
+          ? { clientEmail }
           : undefined;
 
     if (identityWhere) {
@@ -215,7 +216,7 @@ async function recordAnalyticsEvent(envelope: EventEnvelope, definition: Analyti
       pathname: envelope.pathname || "",
       sessionId: envelope.sessionId || "",
       visitorId: envelope.visitorId || "",
-      clientEmail: envelope.actorEmail,
+      clientEmail,
       relatedType: envelope.relatedType,
       relatedId: envelope.relatedId,
       valueCents: envelope.valueCents,
@@ -391,7 +392,7 @@ export async function emitModuleEvent(name: ModuleEventName, input: EmitModuleEv
 
   for (const result of results) {
     if (result.status === "rejected") {
-      console.error("[events:emit-failed]", name, result.reason);
+      console.error("[events:emit-failed]", { name, siteId, eventId: envelope.eventId });
     }
   }
 }

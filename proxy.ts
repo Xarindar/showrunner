@@ -42,7 +42,37 @@ export function proxy(request: NextRequest) {
   if (!safeAttributionUrl(requestHeaders.get("referer") || "")) requestHeaders.delete("referer");
 
   if (isSensitiveCapabilityPath(request.nextUrl.pathname)) {
+    // Next uses the request policy to add the same nonce to its hydration scripts.
+    let checkoutPolicy: string | undefined;
+    if (request.nextUrl.pathname.startsWith("/prints/checkout/")) {
+      const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
+      const payPal = "https://*.paypal.com https://*.paypalobjects.com";
+      const payPalApis = `${payPal} https://*.braintreegateway.com https://*.braintree-api.com`;
+      const dev = process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : "";
+      checkoutPolicy = [
+        "default-src 'self'",
+        `script-src 'self' 'nonce-${nonce}' ${payPal}${dev}`,
+        "script-src-attr 'none'",
+        "style-src 'self' 'unsafe-inline' https://*.paypal.com",
+        "img-src 'self' data: blob: https:",
+        `connect-src 'self' ${payPalApis}`,
+        `frame-src 'self' ${payPal}`,
+        "font-src 'self' data: https://*.paypalobjects.com",
+        "object-src 'none'",
+        "base-uri 'none'",
+        "form-action 'self'",
+        "frame-ancestors 'none'"
+      ].join("; ");
+      requestHeaders.set("x-nonce", nonce);
+      requestHeaders.set("Content-Security-Policy", checkoutPolicy);
+    }
     const response = NextResponse.next({ request: { headers: requestHeaders } });
+    if (checkoutPolicy) {
+      response.headers.set("Content-Security-Policy", checkoutPolicy);
+      response.headers.set("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+      response.headers.set("X-Frame-Options", "DENY");
+      response.headers.set("X-Robots-Tag", "noindex, nofollow");
+    }
     if (savedLanding && !safeLanding) response.cookies.delete(landingCookie);
     response.headers.set("Cache-Control", "no-store, max-age=0");
     response.headers.set("Pragma", "no-cache");
