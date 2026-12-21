@@ -43,7 +43,13 @@ test("the hosted editor waits for the selected photo and stops if WHCC rejects i
     return Object.hasOwn(substitutes, id) ? substitutes[id] : originalLoad.call(this, id, ...args);
   };
   try {
-    const { openPrintEditor } = require("../lib/prints/editor");
+    const { openPrintEditor, parsePrintCart } = require("../lib/prints/editor");
+    const designs = Array.from({ length: 12 }, () => crypto.randomUUID());
+    assert.deepEqual(parsePrintCart(designs.join(",")), designs.map(design => ({ design, quantity: 1 })));
+    assert.deepEqual(parsePrintCart(designs[0] + "~12"), [{ design: designs[0], quantity: 12 }]);
+    for (const invalid of ["~0", "~10001", "~1.5", "~1," + designs[0]]) {
+      assert.equal(parsePrintCart(designs[0] + invalid), null);
+    }
     const open = () => openPrintEditor("studio", "art", crypto.randomUUID(), "https://shop.example.test", "/prints");
     assert.equal(await open(), "https://editor.dragdrop.design/editor/configured");
     assert.deepEqual(calls.splice(0), [basePath, basePath + "?ids=configured", basePath + "/configured/edit-link"]);

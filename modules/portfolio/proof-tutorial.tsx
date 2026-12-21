@@ -4,6 +4,7 @@ import { ArrowRight, Pause, Play } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { desktopGalleryMedia, galleryIntroLimit, mobileIntroLimit } from "@/lib/portfolio/proof-images";
 import { Dialog } from "@/components/ui/dialog";
+import { GalleryTutorialHint } from "@/components/public/gallery-tutorial/gallery-tutorial";
 import styles from "./proof-client.module.css";
 
 type IntroStep = "welcome" | "package";
@@ -172,103 +173,15 @@ export function ProofTutorialIntro({ step, headerBrand, ready, onReady, photos, 
   </Dialog>;
 }
 
-type GuidePosition = {
-  left: number; top: number; width: number; height: number;
-  bubbleLeft: number; bubbleTop: number; arrowLeft: number;
-};
-
-// Single-Finger Tap by @gracelle, adapted from https://codepen.io/gracelle/pen/MeNjQR
-// MIT license and attribution in public/proof-delivery/tap-gesture.LICENSE.txt.
-function TapGesture() {
-  return <svg className={styles.finger} data-tap-gesture="" viewBox="40 28 120 144" aria-hidden="true">
-    <circle cx="89.43" cy="64.48" r="19.46" />
-    <path d="M139.93,102.68,98.81,95.75V65.2A9.25,9.25,0,0,0,89.56,56h0a9.25,9.25,0,0,0-9.25,9.25v57.36L71,111.77c-3.61-3.61-8.44-3.89-13.08,0,0,0-7.24,5.84-3.83,9.25l34,34h42.63a9.25,9.25,0,0,0,9.07-7.43l6.82-34.09A9.28,9.28,0,0,0,139.93,102.68Z" />
-  </svg>;
-}
-
 export function ProofTutorialHint({ step, target, onSkip, onNext, readyToConfirm }: {
   step: GuideStep; readyToConfirm?: boolean; target: RefObject<HTMLElement | null>; onSkip: () => void; onNext: () => void;
 }) {
-  const bubble = useRef<HTMLDivElement>(null);
-  const next = useRef<HTMLButtonElement>(null);
-  const [position, setPosition] = useState<GuidePosition | null>(null);
   const info = step === "count" || step === "help";
-
-  useLayoutEffect(() => {
-    const control = target.current;
-    const tip = bubble.current;
-    if (!control || !tip) return;
-    let frame = 0;
-    let focused = false;
-
-    function measure() {
-      if (!control || !tip) return;
-      const width = document.documentElement.clientWidth;
-      const height = window.innerHeight;
-      let bounds = control.getBoundingClientRect();
-      if (!bounds.width || !bounds.height) return;
-      if (!focused && (step === "select" || step === "unselect" || step === "expand") &&
-          (bounds.top < 52 || bounds.top > height - 110)) {
-        control.scrollIntoView({ block: "center", behavior: "instant" });
-        bounds = control.getBoundingClientRect();
-      }
-      const left = Math.max(4, bounds.left - 4);
-      const top = Math.max(4, bounds.top - 4);
-      const right = Math.min(width - 4, bounds.right + 4);
-      const bottom = Math.min(height - 4, bounds.bottom + 4);
-      if (right <= left || bottom <= top) return;
-      const gap = step === "expand" || step === "close" ? 27 : 18;
-      const above = top - tip.offsetHeight - gap;
-      const below = bottom + gap;
-      const maxTop = Math.max(12, height - tip.offsetHeight - 12);
-      const bubbleTop = below <= maxTop ? below : above >= 12 ? above : maxTop;
-      const bubbleLeft = Math.max(12, Math.min((left + right - tip.offsetWidth) / 2, width - tip.offsetWidth - 12));
-      const arrowLeft = Math.min(tip.offsetWidth - 22, Math.max(22, (left + right) / 2 - bubbleLeft));
-      setPosition({ left, top, width: right - left, height: bottom - top, bubbleLeft, bubbleTop, arrowLeft });
-      if (!focused) {
-        focused = true;
-        if (info) frame = requestAnimationFrame(() => next.current?.focus({ preventScroll: true }));
-        else control.focus({ preventScroll: true });
-      }
-    }
-
-    function schedule() {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(measure);
-    }
-
-    const observer = new ResizeObserver(schedule);
-    observer.observe(control);
-    observer.observe(tip);
-    const gallery = control.closest("section");
-    if (gallery) observer.observe(gallery);
-    window.addEventListener("resize", schedule);
-    window.addEventListener("scroll", schedule, { passive: true, capture: true });
-    schedule();
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-      window.removeEventListener("resize", schedule);
-      window.removeEventListener("scroll", schedule, true);
-    };
-  }, [info, step, target]);
-
-  return <div className={styles.guide} data-step={step} aria-label="Photo selection tutorial">
-    {position && <div className={styles.spotlight} style={{ left: position.left, top: position.top, width: position.width, height: position.height }} aria-hidden="true">
-      {!info && <TapGesture />}
-    </div>}
-    <div className={styles.bubble} ref={bubble} style={position ? { left: position.bubbleLeft, top: position.bubbleTop } : { visibility: "hidden" }}>
-      {position && <span aria-hidden="true" className={styles.arrow} data-above={position.bubbleTop < position.top} style={{ left: position.arrowLeft }} />}
-      <div className={styles.tipContent}>
-        <div className={styles.guideActions}>
-          <span>Step {steps.indexOf(step) + 1} of {steps.length}</span>
-          {step !== "help" && <button className={styles.skip} onClick={onSkip} type="button">Skip tutorial</button>}
-        </div>
-        <p id={guideInstructionId} role="status">{step === "count" && readyToConfirm ? "Continue here when your selection is ready." : instructions[step]}</p>
-        {info && <button className={styles.next} ref={next} onClick={onNext} type="button">{step === "count" ? "Next" : "Done"}
-          <ArrowRight size={16} aria-hidden="true" />
-        </button>}
-      </div>
-    </div>
-  </div>;
+  return <GalleryTutorialHint label="Photo selection tutorial" target={target} step={steps.indexOf(step) + 1} total={steps.length}
+    instructionId={guideInstructionId}
+    instruction={step === "count" && readyToConfirm ? "Continue here when your selection is ready." : instructions[step]}
+    variant={info ? "info" : step === "expand" || step === "close" ? "control" : "tap"}
+    scrollToTarget={step === "select" || step === "unselect" || step === "expand"}
+    onSkip={step === "help" ? undefined : onSkip} onNext={onNext}
+    nextLabel={info ? step === "count" ? "Next" : "Done" : undefined} />;
 }

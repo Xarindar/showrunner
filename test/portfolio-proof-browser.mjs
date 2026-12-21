@@ -13,7 +13,7 @@ const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const output = resolve(mkdtempSync(resolve(tmpdir(), 'showrunner-proof-ui-')), 'fixture');
 const captures = process.env.PROOF_SCREENSHOT_DIR || `${root}/.impeccable/review/proofs`;
 mkdirSync(captures, { recursive: true });
-await build({ stdin: { contents: `import React from 'react'; import {createRoot} from 'react-dom/client'; import {ProofClient} from './modules/portfolio/proof-client'; import {ProofPaymentReturn} from './modules/portfolio/proof-payment-return'; import './app/globals.css'; import './components/public/theme.css'; import {themeToCssVars} from './lib/theme/tokens'; const view=window.__proofView; createRoot(document.getElementById('root')).render(<div className="public-theme" style={themeToCssVars({})}>{location.pathname.endsWith('/payment-return') ? <ProofPaymentReturn/> : <ProofClient initialView={view} token="synthetic-private-token" printShopHref="/api/portfolio/proofs/synthetic-private-token/print-shop" brand={{name:"Jazzr Photography",logoUrl:"",theme:"jazzr"}}/>}</div>);`, resolveDir: root, loader: 'tsx' }, bundle: true, loader: { '.webp': 'dataurl' }, external: ['/print-shop/*'], outfile: `${output}.js`, define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}' }, logLevel: 'silent' });
+await build({ stdin: { contents: `import React from 'react'; import {createRoot} from 'react-dom/client'; import {ProofClient} from './modules/portfolio/proof-client'; import {ProofPaymentReturn} from './modules/portfolio/proof-payment-return'; import './app/globals.css'; import './components/public/theme.css'; import './components/public/jazzr-theme.css'; import {themeToCssVars} from './lib/theme/tokens'; const view=window.__proofView; createRoot(document.getElementById('root')).render(<div className="public-theme" style={themeToCssVars({})}>{location.pathname.endsWith('/payment-return') ? <ProofPaymentReturn/> : <ProofClient initialView={view} token="synthetic-private-token" printShopHref="/api/portfolio/proofs/synthetic-private-token/print-shop" brand={{name:"Jazzr Photography",logoUrl:"",theme:"jazzr"}}/>}</div>);`, resolveDir: root, loader: 'tsx' }, bundle: true, loader: { '.webp': 'dataurl' }, external: ['/print-shop/*'], outfile: `${output}.js`, define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}' }, logLevel: 'silent' });
 const js=readFileSync(`${output}.js`,'utf8');
 const jazzrFonts = readFileSync(resolve(root,'public/proof-delivery/jazzr-fonts.css'),'utf8').replace(/^@import[^\r\n]*$/gm,'');
 // Run Next's production minifier. Its column shorthand optimization can
@@ -159,6 +159,7 @@ assert.equal(await welcome.isVisible(),false,'Dismissing the welcome prevents it
 assert.equal(await page.getByText('Tap a photo to select it.',{exact:true}).count(),0,'The static tip is removed');
 assert.equal(await page.getByRole('button',{name:/^(All photos|Selected) \d+$/}).count(),0,'Jazzr shows the gallery without filters');
 assert.equal(await page.getByRole('navigation',{name:'Selection progress'}).locator('[aria-current="step"]').innerText(),'Photos');
+assert.equal(await page.getByRole('navigation',{name:'Selection progress'}).getByText('Prints',{exact:true}).count(),1);
 assert.equal(await page.getByRole('progressbar',{name:'Download selection'}).innerText(),'Choose 2 more photos');
 assert.equal(await photo(1).getAttribute('aria-pressed'),'false');
 assert.equal(await expand(1).getAttribute('aria-haspopup'),'dialog');
@@ -420,7 +421,7 @@ await next.click();
 await confirm.getByText('You’ll pay $25.00 for 1 extra photo at checkout.').waitFor();
 await back.click();assert.equal(await photo(3).getAttribute('aria-pressed'),'true');
 await next.click();
-await confirm.getByRole('button',{name:'Confirm',exact:true}).evaluate(button=>{button.click();button.click()});
+await confirm.getByRole('button',{name:'Continue to Prints',exact:true}).evaluate(button=>{button.click();button.click()});
 await page.waitForURL('https://pay.example/checkout');assert.equal(postCount,1);
 await page.goto('https://proof-fixture.example/proofs/payment-return?checkout=success');await page.waitForURL('https://proof-fixture.example/proofs/synthetic-private-token');
 await page.getByRole('heading',{name:'Awaiting payment confirmation',exact:true}).waitFor();
@@ -434,31 +435,28 @@ await page.screenshot({path:resolve(captures,'zip-processing-desktop.png')});
 await page.reload();
 await page.getByRole('heading',{name:'Preparing your photos',exact:true}).waitFor();
 purchase={...purchase,bundle:{state:'READY',sizeBytes:12000000}};
-await page.getByRole('heading',{name:'Your photos are ready!',exact:true}).waitFor();
-assert.equal(await page.getByRole('link',{name:'Download photos',exact:true}).count(),1);
+await page.getByRole('heading',{name:'Your photos are ready',exact:true}).waitFor();
+assert.equal(await page.getByRole('link',{name:'Download 3 photos',exact:true}).count(),1);
 assert.equal(await page.getByRole('link',{name:'Print Shop',exact:true}).getAttribute('href'),'/api/portfolio/proofs/synthetic-private-token/print-shop');
-assert.equal(await page.getByRole('region',{name:'Your photos are ready!'}).locator('p').first().innerText(),
-  'Thank you for choosing Jazzr Photography!\nWe hope you enjoy your photos!');
-assert.equal(await page.getByRole('navigation',{name:'Contact Jazzr Photography'}).getByRole('link').count(),3);
+assert.equal(await page.getByRole('navigation',{name:'Selection progress'}).count(),0);
+assert.equal(await page.locator('header').count(),0);
+assert.match(await page.getByRole('region',{name:'Your photos are ready'}).locator('time').innerText(),/November 28/);
 assert.equal(await page.getByRole('button',{name:'Save to Google Drive',exact:true}).count(),0);
 assert.equal(await page.locator('iframe').count(),0,'Delivery does not load the Google widget');
-await page.getByRole('button',{name:'Share gallery link',exact:true}).click();
+await page.getByRole('button',{name:'Share',exact:true}).click();
 assert.deepEqual(await page.evaluate(()=>window.sharedProof), {
   text:'Hey, the pictures from Jazzr Photography are ready! Check them out here!',
   url:'https://proof-fixture.example/proofs/synthetic-private-token'
 });
 await page.evaluate(()=>Object.defineProperty(navigator,'share',{value:undefined}));
-await page.getByRole('button',{name:'Share gallery link',exact:true}).click();
+await page.getByRole('button',{name:'Share',exact:true}).click();
 await page.getByRole('status').filter({hasText:'Message and link copied.'}).waitFor();
 assert.equal(await page.evaluate(()=>window.copiedProof),'Hey, the pictures from Jazzr Photography are ready! Check them out here! https://proof-fixture.example/proofs/synthetic-private-token');
 await page.setViewportSize({width:390,height:844});
-const delivery = await page.getByRole('region',{name:'Your photos are ready!'}).boundingBox();
-assert.ok(Math.abs(delivery.y + delivery.height / 2 - 844 / 2) <= 1,'The ready screen is vertically centered');
-const downloadButton = await page.getByRole('link',{name:'Download photos',exact:true}).boundingBox();
+const downloadButton = await page.getByRole('link',{name:'Download 3 photos',exact:true}).boundingBox();
 const printButton = await page.getByRole('link',{name:'Print Shop',exact:true}).boundingBox();
-assert.deepEqual([printButton.width, printButton.height],[downloadButton.width, downloadButton.height]);
-const shareButton = await page.getByRole('button',{name:'Share gallery link',exact:true}).boundingBox();
-assert.ok(downloadButton.y < printButton.y && printButton.y < shareButton.y);
+const shareButton = await page.getByRole('button',{name:'Share',exact:true}).boundingBox();
+assert.ok(downloadButton.y < shareButton.y && shareButton.y === printButton.y && shareButton.x < printButton.x);
 await page.screenshot({path:resolve(captures,'zip-ready-mobile.png')});
 assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);
 revoked=true;await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));await page.getByRole('heading',{name:'This proof link is unavailable',exact:true}).waitFor();assert.equal(await page.getByRole('link',{name:/Download/}).count(),0);

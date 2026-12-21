@@ -1,4 +1,5 @@
 "use client";
+import { PhotoImage } from "@/components/public/photo-image";
 import { type ReactNode, startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { MapPin } from "lucide-react";
 import { preparePrint, startPrintPayment } from "./checkout-actions";
@@ -150,8 +151,7 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, chil
       </div>}
       {q ? <>
         {q.previewUrl && <figure className={styles.proof}>
-          {/* eslint-disable-next-line @next/next/no-img-element -- WHCC supplies the rendered proof URL for this quote. */}
-          <img alt="Preview of your configured print" src={q.previewUrl} referrerPolicy="no-referrer" />
+          <PhotoImage alt="Preview of your configured print" src={q.previewUrl} referrerPolicy="no-referrer" fallback="Preview unavailable" />
           <figcaption>Print preview</figcaption>
         </figure>}
         <dl className={styles.totals}>{[["Prints", q.subtotal - q.downloadCents], ...(q.downloadCents ? [["Extra downloads", q.downloadCents]] : []), ["Shipping", q.shipping], ["Tax", q.tax], ["Total", q.subtotal + q.shipping + q.tax]].map(([label, cents]) => <div key={label}><dt>{label}</dt><dd>{format.format(Number(cents) / 100)}</dd></div>)}</dl>

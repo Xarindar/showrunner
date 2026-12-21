@@ -47,7 +47,8 @@ test("a gallery grant uses only confirmed choices and preview tokens cannot fetc
     assert.equal(assetLookups, 0);
     assert.deepEqual(await shop.readGalleryPrintImage(photo, preview, true), asset);
     const returnRoute = require("../app/api/prints/gallery-return/[accessId]/route");
-    const goBack = (cookie, accessId = scope.accessId) => returnRoute.GET({ cookies: { get: name =>
+    const goBack = (cookie, accessId = scope.accessId, search = "") => returnRoute.GET({
+      nextUrl: new URL("https://admin.jazzrphotography.com/api/prints/gallery-return/" + accessId + search), cookies: { get: name =>
       name === shop.galleryPrintReturnCookie && cookie ? { value: cookie } : undefined } }, { params: Promise.resolve({ accessId }) });
     assert.equal((await goBack(null)).status, 404);
     assert.equal((await goBack(grant, "other-gallery-access")).status, 404);
@@ -55,6 +56,18 @@ test("a gallery grant uses only confirmed choices and preview tokens cannot fetc
     assert.equal(back.status, 303);
     assert.equal(back.headers.get("location"), "/proofs/private-gallery-token");
     assert.equal(back.headers.get("referrer-policy"), "no-referrer");
+    const resumed = new URL((await goBack(grant, scope.accessId, "?resume=1&cart&photo=picked-photo&redirect=https://untrusted.example")).headers.get("location"));
+    assert.equal(resumed.origin, "https://jazzrphotography.com");
+    assert.equal(resumed.searchParams.get(shop.galleryAccessParam), scope.accessId);
+    assert.equal(resumed.searchParams.get("photo"), "picked-photo");
+    assert.equal(resumed.searchParams.has("cart"), true);
+    assert.equal(resumed.searchParams.has("redirect"), false);
+    assert.equal(new URLSearchParams(resumed.hash.slice(1)).get("gallery"), grant);
+    for (const [credential, accessId] of [[null, scope.accessId], [grant, "other-gallery-access"]]) {
+      const denied = new URL((await goBack(credential, accessId, "?resume=1")).headers.get("location"));
+      assert.equal(denied.searchParams.get("gallery-session"), "unavailable");
+      assert.equal(denied.hash, "");
+    }
     released = false;
     shopping = true;
     assert.equal((await shop.galleryPrintCollection(scope.siteId, grant)).downloads.cents, 1500);

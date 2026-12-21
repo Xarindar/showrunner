@@ -157,10 +157,33 @@ test("migration preserves the existing booking image and protects both new media
   } finally { await db.close(); }
 });
 
-test("public services retain the booking photo and expose named crops without publishing the extra gallery", () => {
+test("public services retain the main photo and only include eligible gallery photos on request", async () => {
   const require = createRequire(import.meta.url);
+  let photoQueries = 0;
   const mocks: Record<string, unknown> = {
     "server-only": {},
+    "@/lib/prisma": { prisma: {
+      serviceCategory: { findMany: async () => [] }, hourlyRate: { findMany: async () => [] },
+      service: { findMany: async ({ where, select }: ReturnType<typeof JSON.parse>) => {
+        photoQueries++;
+        assert.equal(where.siteId, "jazzr");
+        assert.equal(where.site.domains.some.hostname, "admin.jazzrphotography.com");
+        assert.equal(where.isActive, true);
+        assert.equal(where.isOneOff, false);
+        const filter = select.galleryAssets.where;
+        assert.equal(filter.siteId, "jazzr");
+        assert.equal(filter.isPrivate, false);
+        assert.equal(filter.deletedAt, null);
+        assert.equal(filter.mimeType.startsWith, "image/");
+        return [{ id: "service", mediaAssetId: "main", rectangularMediaAssetId: "wide",
+          galleryAssets: ["main", "second", "wide", "third"].map(id => ({ id, url: "/" + id + ".jpg" })) }];
+      } }
+    } },
+    "@/lib/scheduling/native": { nativeSchedulingAdapter: { listActiveServices: async () => [service] } },
+    "@/lib/scheduling/booking-documents": { resolveBookingRequirements: () => ({ documents: [] }) },
+    "@/lib/scheduling/booking-document-store": { listBookingDocuments: async () => [] },
+    "@/lib/scheduling/package-fields-store": { getPackageFields: async () => [] },
+    "@/lib/bookings/payment": { bookingPaymentProvider: async () => null },
     "@/lib/scheduling/pricing": { servicePriceCents },
     "@/lib/scheduling/booking-rules": bookingRules,
     "@/lib/scheduling/session-input": sessionInput,
@@ -170,7 +193,7 @@ test("public services retain the booking photo and expose named crops without pu
     "@/lib/media": { mediaAssetDisplayUrl: (asset: { url: string }) => asset.url }
   };
   const source = ts.transpileModule(readFileSync("lib/embed/public-scheduling.ts", "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-  const exports: { serializePublicService?: (service: object) => { packages: Array<{ id: string }>; imageUrl: string; media: { square: { imageZoom: number }; rectangular: { url: string; aspectRatio: number; imageZoom: number } | null } } } = {};
+  const exports: { listPublicSchedulingCatalog?: typeof import("../lib/embed/public-scheduling").listPublicSchedulingCatalog; serializePublicService?: (service: object) => { packages: Array<{ id: string }>; imageUrl: string; media: { square: { imageZoom: number }; rectangular: { url: string; aspectRatio: number; imageZoom: number } | null } } } = {};
   runInNewContext(source, { exports, URL, require: (id: string) => id in mocks ? mocks[id] : id.startsWith("@/") || id.startsWith("next/") ? {} : require(id) });
   const service = { id: "service", category: "", imageUrl: "", mediaAsset: { url: "/square.jpg" }, imageFraming: centeredFraming,
     rectangularMediaAsset: { url: "/rectangle.jpg", isPrivate: false, deletedAt: null }, rectangularImageFraming: { ...centeredFraming, imageZoom: 2 },
@@ -181,6 +204,14 @@ test("public services retain the booking photo and expose named crops without pu
   assert.equal(result.media.rectangular?.aspectRatio, 4 / 3);
   assert.equal(result.media.rectangular?.imageZoom, 2);
   assert.equal(JSON.stringify(result).includes("future.jpg"), false);
+  const standard = await exports.listPublicSchedulingCatalog!("jazzr");
+  assert.equal("gallery" in standard.services[0].media, false);
+  assert.equal(photoQueries, 0);
+  const catalog = await exports.listPublicSchedulingCatalog!("jazzr", { includeSessionPhotos: true });
+  assert.equal(photoQueries, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(catalog.services[0].media)).gallery,
+    [{ url: "https://example.test/second.jpg" }, { url: "https://example.test/third.jpg" }]);
+  assert.equal(exports.serializePublicService!({ ...service, mediaAsset: { isPrivate: true } }).media.square, null);
   service.rectangularMediaAsset.isPrivate = true;
   assert.equal(exports.serializePublicService!(service).media.rectangular, null);
   const session = sessionOffering.sessionOfferingSchema.parse({

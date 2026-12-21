@@ -14,6 +14,23 @@ const galleryAudience = "gallery-print-shop";
 export const galleryPrintHeader = "X-Showrunner-Gallery";
 export const galleryPrintReturnCookie = "__Secure-jazzr-print-gallery";
 
+export const galleryAccessParam = "gallery-access";
+
+export function galleryPrintShopUrl(grant: string, accessId: string, entry?: URLSearchParams) {
+  const shop = new URL("https://jazzrphotography.com/prints?gallery-print");
+  shop.searchParams.set(galleryAccessParam, accessId);
+  if (entry?.has("cart")) {
+    shop.searchParams.set("cart", "");
+    if (entry.has("downloads-only")) shop.searchParams.set("downloads-only", "");
+  }
+  for (const field of ["photo", "design"]) {
+    const value = id.safeParse(entry?.get(field));
+    if (value.success) shop.searchParams.set(field, value.data);
+  }
+  shop.hash = new URLSearchParams({ gallery: grant, back: accessId }).toString();
+  return shop;
+}
+
 export function galleryPrintReturnPath(accessId: string) {
   return `/api/prints/gallery-return/${encodeURIComponent(accessId)}`;
 }
