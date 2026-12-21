@@ -1,5 +1,6 @@
 "use client";
 
+import { LockKeyhole } from "lucide-react";
 import Script from "next/script";
 import { useEffect, useRef, useState } from "react";
 import { cardPayment } from "./checkout-actions";
@@ -44,7 +45,7 @@ export function PrintCardFields({ clientId, id, state, setState }: {
       const cards = instance.createCardFieldsOneTimePaymentSession();
       session.current = cards;
       for (const [type, ariaLabel, placeholder] of fields) {
-        const field = cards.createCardFieldsComponent({ type, ariaLabel, placeholder, style: { input: { fontSize: "16px", padding: "10px", color: "#17201d" } } });
+        const field = cards.createCardFieldsComponent({ type, ariaLabel, placeholder, style: { input: { fontSize: "16px", padding: "0", color: "#17201d" } } });
         form.current!.querySelector(`[data-card="${type}"]`)!.replaceChildren(field);
       }
       void cards.on("validitychange", ({ data }) => {
@@ -86,7 +87,7 @@ export function PrintCardFields({ clientId, id, state, setState }: {
   if (state === "paid") return <div className={styles.cardFields} role="status"><h2>Payment received</h2><p>Thank you. Your print order is confirmed.</p></div>;
   return <form ref={form} id="print-card" className={styles.cardFields} onSubmit={event => { event.preventDefault(); void pay(); }}>
     <Script src="https://www.paypal.com/web-sdk/v6/core" onReady={() => setLoaded(true)} onError={() => setState("unavailable")} />
-    <h2>Payment</h2><p>Credit or debit card</p>
+    <h2>Payment <span><LockKeyhole size={14} aria-hidden="true" />Secure card entry</span></h2>
     {fields.map(([type, label]) => <div key={type}>{label}<div data-card={type} /></div>)}
     <p role="status">{invalid ? "Complete all three card fields." : state === "loading" ? "Loading secure card fields…" :
       state === "unavailable" ? "Card fields are unavailable. Refresh the page to try again." :

@@ -1,7 +1,7 @@
 "use client";
 import { PhotoImage } from "@/components/public/photo-image";
-import { type ReactNode, useActionState, useEffect, useRef, useState } from "react";
-import { MapPin } from "lucide-react";
+import { useActionState, useEffect, useRef, useState } from "react";
+import { ChevronDown, ChevronLeft, MapPin } from "lucide-react";
 import { PrintCardFields, type CardState } from "./print-card-fields";
 import { type State, checkPrintPreparation, preparePrint, startPrintPayment } from "./checkout-actions";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ import "@/clients/print-preview/checkout-skeleton.css";
 import styles from "@/app/prints/checkout/[artworkId]/checkout.module.css";
 const format = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 type AddressSuggestion = { label: string; address: string; city: string; state: string; zip: string };
-export function ShippingQuote({ artworkId, optionId, printCount, countries, cartHref, resume, clientId, preparing, children }: {
+export function ShippingQuote({ artworkId, optionId, printCount, countries, cartHref, resume, clientId, preparing, items, downloads }: {
   preparing?: boolean;
   clientId?: string;
   resume?: { quote: State["quote"]; address: Record<string, string> };
@@ -21,7 +21,8 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, cart
   printCount: number;
   cartHref?: string;
   countries: readonly { code: string; label: string }[];
-  children: ReactNode;
+  items: { name: string; quantity: number; cents: number | null }[];
+  downloads?: { count: number; cents: number };
 }) {
   const [state, setState] = useState<State>({ quote: resume?.quote });
   const [pending, setPending] = useState(false);
@@ -30,11 +31,15 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, cart
   const [paid, pay, opening] = useActionState(startPrintPayment.bind(null, state.quote?.id || ""), {});
   const [card, setCard] = useState<CardState>("loading");
   const locked = !!resume || opening || ["busy", "paid", "retry", "check"].includes(card);
+  const [contact, setContact] = useState<string>();
+  const [deliveryOpen, setDeliveryOpen] = useState(Boolean(resume));
   const [country, setCountry] = useState("US");
   const [query, setQuery] = useState("");
   const [lookup, setLookup] = useState<{ query: string; country: string; suggestions: AddressSuggestion[] | null }>();
   const regions = printShippingRegions[country];
   const q = state.quote;
+  const [prices, setPrices] = useState<number[]>();
+  const downloadCents = q?.downloadCents ?? downloads?.cents ?? 0;
   const quoteId = q?.id;
   const paymentClient = q?.clientId || clientId;
   const shippingForm = useRef<HTMLFormElement>(null);
@@ -65,22 +70,28 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, cart
     };
   }, [query, country, searching]);
 
+  const needsPrices = preparation === "ready" && !prices && items.some(item => item.cents === null);
   useEffect(() => {
-    if (preparation !== "pending") return;
+    if (resume || (preparation !== "pending" && !needsPrices)) return;
     let stopped = false;
     let timer: number;
     const deadline = Date.now() + 120000;
     async function check() {
       const result = await checkPrintPreparation(optionId).catch(() => "pending");
       if (stopped) return;
-      if (result === "pending" && Date.now() < deadline) timer = window.setTimeout(check, 3500);
-      else setPreparation(result === "ready" ? "ready" : "failed");
+      if (typeof result === "object") setPrices(result.prices);
+      if (preparation !== "pending") return;
+      if (result === "failed") return setPreparation("failed");
+      if (typeof result === "object" && !result.pending) return setPreparation("ready");
+      if (Date.now() < deadline) timer = window.setTimeout(check, 3500);
+      else setPreparation("failed");
     }
     void check();
     return () => { stopped = true; clearTimeout(timer); };
-  }, [optionId, preparation]);
+  }, [optionId, preparation, needsPrices, resume]);
 
   function updateAddress(form: HTMLFormElement) {
+    if (!deliveryOpen) return;
     if (locked) return;
     const data = new FormData(form);
     if (data.get("country") !== country) {
@@ -93,7 +104,7 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, cart
   }
 
   useEffect(() => {
-    if (!pending || !address || preparation !== "ready" || searching) return;
+    if (!contact || !pending || !address || preparation !== "ready" || searching) return;
     let stale = false;
     const timer = window.setTimeout(async () => {
       const result = await preparePrint(artworkId, optionId, {}, address).catch(() => ({ error: "Couldn’t calculate shipping. Please try again." }));
@@ -103,7 +114,7 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, cart
       }
     }, 650);
     return () => { stale = true; clearTimeout(timer); };
-  }, [address, artworkId, optionId, pending, preparation, searching]);
+  }, [address, artworkId, contact, optionId, pending, preparation, searching]);
 
   function selectAddress(match: AddressSuggestion) {
     const input = addressLookup.current?.querySelector("input");
@@ -118,26 +129,63 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, cart
     if (input.form) updateAddress(input.form);
   }
 
+  function finishContact(form: HTMLFormElement) {
+    const fullName = form.querySelector<HTMLInputElement>('[name="name"]');
+    if (!fullName?.reportValidity()) return;
+    const email = form.querySelector<HTMLInputElement>('[name="email"]');
+    if (!email?.reportValidity()) return;
+    const phone = form.querySelector<HTMLInputElement>('[name="phone"]')?.value.trim();
+    setContact([fullName.value.trim(), email.value, phone].filter(Boolean).join(" · "));
+    setDeliveryOpen(true);
+    requestAnimationFrame(() => {
+      const target = form.querySelector<HTMLInputElement>('[name="addr1"]');
+      target?.focus({ preventScroll: true });
+      target?.closest("fieldset")?.scrollIntoView({ block: "nearest" });
+      if (deliveryOpen && !q && !pending) updateAddress(form);
+    });
+  }
+
   const addressText = (field: string) => String(resume?.address[field] ?? "").trim();
 
   return <>
     <div className={styles.checkoutHeading}>
       <h1 id="shipping-details">Checkout</h1>
-      {cartHref && !locked && <a className={styles.secondaryAction} href={cartHref}>Back to cart</a>}
+      {cartHref && !locked && <a className={styles.secondaryAction} href={cartHref}><ChevronLeft size={17} aria-hidden="true" />Back to cart</a>}
     </div>
     <div className={styles.checkoutLayout}>
       <section className={styles.checkoutDetails} aria-labelledby={resume ? "shipping-destination" : "shipping-details"}>
         {!resume && <form ref={shippingForm} id="shipping-address" method="post" className={styles.addressForm}
-          onChange={event => updateAddress(event.currentTarget)} onSubmit={event => event.preventDefault()}>
-          <fieldset disabled={locked} className={styles.addressFields}>
-          <h2>Contact</h2>
-          <Field label="Email"><Input name="email" type="email" autoComplete="email" required maxLength={254} /></Field>
-          <h2>Delivery</h2>
-          <Field label="Country"><Select name="country" autoComplete="country" value={country}
-            onChange={event => setCountry(event.currentTarget.value)} required>
-            {countries.map(({ code, label }) => <option key={code} value={code}>{label}</option>)}
-          </Select></Field>
-          <Field label="Full name"><Input name="name" autoComplete="name" required maxLength={100} /></Field>
+          onChange={event => updateAddress(event.currentTarget)} onSubmit={event => {
+            event.preventDefault();
+            if (!contact) finishContact(event.currentTarget);
+          }}>
+          <fieldset disabled={locked} className={styles.addressFields} aria-labelledby="contact-heading">
+          <h2 id="contact-heading">Contact
+            {contact && !locked && <button type="button" className={styles.editContact} onClick={() => {
+              setContact(undefined);
+              requestAnimationFrame(() => shippingForm.current?.querySelector<HTMLInputElement>('[name="name"]')?.focus());
+            }}>Edit</button>}
+          </h2>
+          {contact && <p className={styles.contactSummary}>{contact}</p>}
+          <Field hidden={Boolean(contact)} label="Full name"><Input name="name" placeholder="First and last name" autoComplete="name" required pattern=".*\S.*" maxLength={100} /></Field>
+          <Field hidden={Boolean(contact)} label="Email"><Input name="email" type="email" placeholder="you@example.com" autoComplete="email" required maxLength={254} /></Field>
+          <Field hidden={Boolean(contact)} label="Phone (optional)"><Input name="phone" type="tel" autoComplete="tel" placeholder="Phone number" maxLength={40} /></Field>
+          {!contact && <button className={styles.continueContact} type="submit" formNoValidate>
+            {deliveryOpen ? "Save contact" : "Continue to delivery"}
+          </button>}
+          </fieldset>
+          <fieldset hidden={!deliveryOpen} disabled={locked || !deliveryOpen} className={styles.addressFields} aria-labelledby="delivery-heading">
+          <div className={styles.deliveryHeading}>
+            <h2 id="delivery-heading">Delivery</h2>
+            <div className={styles.countryPicker}>
+              <span aria-hidden="true">{countries.find(item => item.code === country)?.label}</span>
+              <ChevronDown aria-hidden="true" size={16} />
+              <Select aria-label="Country" name="country" autoComplete="country" value={country}
+                onChange={event => setCountry(event.currentTarget.value)} required>
+                {countries.map(({ code, label }) => <option key={code} value={code}>{label}</option>)}
+              </Select>
+            </div>
+          </div>
           <div className={styles.addressLookup} ref={addressLookup} onBlur={event => {
             if (!event.currentTarget.contains(event.relatedTarget)) {
               setQuery("");
@@ -155,7 +203,7 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, cart
               event.currentTarget.querySelector("button")?.focus();
             }
           }}>
-            <Field label="Street address"><Input name="addr1" autoComplete="off" autoCorrect="off" spellCheck={false}
+            <Field label="Street address"><Input name="addr1" placeholder="Street and number" autoComplete="off" autoCorrect="off" spellCheck={false}
               required maxLength={100} onFocus={event => { if (!q) setQuery(event.currentTarget.value.trim()); }}
               onChange={event => setQuery(event.currentTarget.value.trim())} /></Field>
             <span className="skeleton-status" role="status">{searching && suggestions.length
@@ -181,7 +229,7 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, cart
               </ul>}
             </div>}
           </div>
-          <Field label="Apartment or suite (optional)"><Input name="addr2" autoComplete="address-line2" maxLength={100} /></Field>
+          <Field label="Apartment or suite (optional)"><Input name="addr2" placeholder="Unit number" autoComplete="address-line2" maxLength={100} /></Field>
           <div className={styles.addressLocality}>
             <Field label="City"><Input name="city" autoComplete="address-level2" maxLength={100} required /></Field>
             <Field label={country === "CA" ? "Province" : country === "US" ? "State" : "Region"}>
@@ -192,7 +240,6 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, cart
             </Field>
             <Field label={country === "US" ? "ZIP" : "Postal code"}><Input name="zip" pattern={country === "US" ? "[0-9]{5}(-[0-9]{4})?" : undefined} autoComplete="postal-code" maxLength={100} required /></Field>
           </div>
-          <Field label="Phone (optional)"><Input name="phone" type="tel" autoComplete="tel" maxLength={40} /></Field>
           </fieldset>
         </form>}
         {locked && !resume && card !== "paid" && <p>Shipping details are locked for this payment.</p>}
@@ -207,25 +254,32 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, cart
           </address>
           <p>{addressText("email")}</p>
         </div>}
-        {paymentClient && <PrintCardFields id={quoteId} clientId={paymentClient} state={card} setState={setCard} />}
+        {deliveryOpen && paymentClient && <PrintCardFields id={contact || resume ? quoteId : undefined} clientId={paymentClient} state={card} setState={setCard} />}
       </section>
       <section className={styles.checkoutSummary} aria-labelledby="shipping-summary" data-quoted={Boolean(q)} data-calculating={pending} aria-busy={pending}>
         <h2 id="shipping-summary">Order summary</h2>
-        {children}
+        <ul className={styles.orderLines}>
+          {items.map(({ name, quantity, cents }, index) => {
+            const unit = q?.linePrices?.[index] ?? prices?.[index] ?? cents;
+            return <li key={index}><span>{quantity}×</span><span>{name}</span>
+              <span>{unit == null ? "—" : format.format(unit * quantity / 100)}</span></li>;
+          })}
+          {downloadCents > 0 && <li><span>{downloads && `${downloads.count}×`}</span><span>Extra downloads</span><span>{format.format(downloadCents / 100)}</span></li>}
+        </ul>
         {q ? <>
           {q.previewUrl && <figure className={styles.proof}>
             <PhotoImage alt="Preview of your configured print" src={q.previewUrl} referrerPolicy="no-referrer" fallback="Preview unavailable" />
             <figcaption>Print preview</figcaption>
           </figure>}
-          <dl className={styles.totals}>{[["Prints", q.subtotal - q.downloadCents], ...(q.downloadCents ? [["Extra downloads", q.downloadCents]] : []), ["Shipping", q.shipping], ["Tax", q.tax], ["Total", q.subtotal + q.shipping + q.tax]].map(([label, cents]) => <div key={label}><dt>{label}</dt><dd>{format.format(Number(cents) / 100)}</dd></div>)}</dl>
+          <dl className={styles.totals}>{[["Subtotal", q.subtotal], ["Shipping", q.shipping], ["Tax", q.tax], ["Total", q.subtotal + q.shipping + q.tax]].map(([label, cents]) => <div key={label}><dt>{label}</dt><dd>{format.format(Number(cents) / 100)}</dd></div>)}</dl>
         </> : <dl className={styles.totals}>
           {["Shipping", "Tax", "Total"].map(label => <div key={label}><dt>{label}</dt><dd>{pending && preparation === "ready" ? <SkeletonLine width="4rem" /> : "—"}</dd></div>)}
         </dl>}
         {!q && <p role="status">{preparation === "failed" ? "We couldn’t prepare your print. Return to the cart to check it." :
           preparation === "pending" ? "Preparing your prints while you enter your details…" :
-          state.error || (pending ? "Calculating shipping and tax…" : "Enter your contact and delivery details for shipping and tax.")}</p>}
+          !deliveryOpen ? "Shipping and tax are calculated after you enter your delivery address." : state.error || (pending ? "Calculating shipping and tax…" : "Enter your contact and delivery details for shipping and tax.")}</p>}
         {state.error && <button type="button" onClick={() => shippingForm.current && updateAddress(shippingForm.current)}>Retry shipping</button>}
-        <div className={styles.checkoutFooter}>
+        <div hidden={!contact && !resume} className={styles.checkoutFooter}>
           <p className={styles.footerLabel}>
             <span>{q || pending ? "Total" : "Order summary"}</span>
             <strong>{pending ? <SkeletonLine width="4.25rem" /> : q ? format.format((q.subtotal + q.shipping + q.tax) / 100) : `${printCount} ${printCount === 1 ? "print" : "prints"}`}</strong>

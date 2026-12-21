@@ -7,6 +7,7 @@ import { galleryAccessParam } from "@/lib/prints/gallery-shop";
 import { shippingCountries } from "@/lib/prints/shipping-countries";
 import { CheckoutBrand } from "@/modules/prints/checkout-brand";
 import { ShippingQuote } from "@/modules/prints/shipping-quote";
+import { configuredPrintPrice } from "@/lib/prints/pricing";
 import { printFinishLabel } from "@/clients/print-preview/catalog";
 import "@/clients/print-preview/print-wizard.css";
 import "@/components/public/jazzr-theme.css";
@@ -23,9 +24,7 @@ export default async function PrintCheckout({ params, searchParams }: { params: 
       <link rel="stylesheet" href="/proof-delivery/jazzr-fonts.css" />
       <div className={styles.checkoutBody}>
         {saved.paid ? <h1>Payment received</h1> :
-          <ShippingQuote resume={saved} artworkId={artworkId} optionId="" printCount={saved.lines.length} countries={shippingCountries}>
-            <ul>{saved.lines.map((line, index) => <li key={index}>{line.quantity} {"\u00d7"} {line.name}</li>)}</ul>
-          </ShippingQuote>}
+          <ShippingQuote resume={saved} artworkId={artworkId} optionId="" printCount={saved.lines.length} countries={shippingCountries} items={saved.lines.map(({ name, cents, quantity }) => ({ name, cents, quantity }))} />}
       </div>
     </main>;
   }
@@ -54,12 +53,14 @@ export default async function PrintCheckout({ params, searchParams }: { params: 
       </nav>
     </header>
     <main className={styles.checkoutBody}>
-      <ShippingQuote clientId={clientId} preparing={selections?.some(item => !item.session.completedAt)} cartHref={cartUrl?.href} artworkId={artworkId} optionId={option} printCount={selections?.reduce((total, line) => total + line.quantity, 0) ?? 1} countries={shippingCountries}>
-        {selections?.[0].downloads && <p>{selections[0].downloads.count} extra downloads · ${(selections[0].downloads.cents / 100).toFixed(2)}</p>}
-        {selections && (selections.length > 1 || selections[0].quantity > 1) ? <ul>{selections.map(({ art, session, offer, clientPhoto, quantity }) => <li key={session.id}>{quantity > 1 && `${quantity} × `}{clientPhoto ? offer.name : `${art.title} · ${offer.name}`}</li>)}</ul>
-          : <p>{!selections?.[0].clientPhoto && <>{first.art.title} · </>}
-            {direct ? `${direct.offer.size} · ${direct.offer.name} · ${printFinishLabel(direct.offer.finish)}` : first.offer.name}</p>}
-      </ShippingQuote>
+      <ShippingQuote clientId={clientId} preparing={selections?.some(item => !item.session.completedAt)} cartHref={cartUrl?.href} artworkId={artworkId} optionId={option} printCount={selections?.reduce((total, line) => total + line.quantity, 0) ?? 1} countries={shippingCountries}
+        downloads={selections?.[0].downloads ? { count: selections[0].downloads.count, cents: selections[0].downloads.cents } : undefined}
+        items={selections ? selections.map(({ art, offer, clientPhoto, quantity }) => ({
+          name: clientPhoto ? offer.name : art.title + " · " + offer.name, quantity, cents: null,
+        })) : [{
+          name: [first.art.title, first.offer.size, first.offer.name, printFinishLabel(first.offer.finish)].filter(Boolean).join(" · "),
+          quantity: 1, cents: direct && "configuredCents" in direct ? (typeof direct.configuredCents === "number" ? direct.configuredCents : null) : configuredPrintPrice(first.offer, first.offer.costCents, first.markupBps).priceCents,
+        }]} />
     </main>
   </div>;
 }

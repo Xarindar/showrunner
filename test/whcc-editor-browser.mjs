@@ -94,7 +94,12 @@ try {
   await exit.waitFor({ state: 'hidden' });
   assert(await page.getByText(photoTitle + ' · Photo Print', { exact: true }).isVisible());
   assert(await page.getByText(otherTitle + ' · Photo Print', { exact: true }).isVisible());
-  for (const [label, value] of [['Full name', 'Test Customer'], ['Email', 'print-test@example.com'], ['Street address', '1 Government Drive'],
+  assert.equal(await page.getByLabel('Street address', { exact: true }).isVisible(), false);
+  await page.getByLabel('Full name', { exact: true }).fill('Test Customer');
+  await page.getByLabel('Email', { exact: true }).fill('print-test@example.com');
+  await page.getByRole('button', { name: 'Continue to delivery' }).click();
+  assert(await page.getByLabel('Apartment or suite (optional)').isVisible());
+  for (const [label, value] of [['Street address', '1 Government Drive'],
     ['City', 'Saint Louis'], ['ZIP', '63110']]) {
     await page.getByLabel(label, { exact: true }).fill(value);
   }
