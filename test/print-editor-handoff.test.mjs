@@ -11,15 +11,19 @@ test("the hosted editor waits for the selected photo and stops if WHCC rejects i
   const originalLoad = Module._load;
   const assetUrl = "https://example.test/selected-photo.jpg";
   const basePath = "commerce/configured-products";
+  let saved;
+  let quotedCents = 500;
   const substitutes = {
     "server-only": {},
-    "@/lib/prisma": { prisma: { printEditorSession: {
+    "@/lib/prisma": { prisma: { printCheckout: { findMany: async () => [] }, printEditorSession: {
       deleteMany: async () => {},
-      create: async ({ data }) => ({ ...data, id: "session" }),
+      create: async ({ data }) => (saved = { ...data, id: crypto.randomUUID() }),
+      findFirst: async ({ where }) => where.id === saved?.id ? saved : null,
     } } },
     "./configure": {
-      assignedOffer: async () => ({ art: { id: "art", mediaAssetId: "selected-photo" }, offer: { ref: "framed-print", dynamic: true } }),
-      configureProduct: async () => ({ ready: true, effective: {} }),
+      assignedOffer: async (_, id) => id === "art" ? { art: { id, mediaAssetId: "selected-photo" },
+        offer: { ref: "framed-print", dynamic: true, fixedCents: null, costCents: 500, selections: { size: "8x10" } }, markupBps: 0 } : null,
+      configureProduct: async (_site, _offer, _markup, selections) => ({ ready: true, effective: selections, priceCents: quotedCents }),
     },
     "./source": { localPrintImageUrl: asset => asset === "selected-photo" ? assetUrl : undefined },
     "./provider": {
@@ -27,11 +31,17 @@ test("the hosted editor waits for the selected photo and stops if WHCC rejects i
       whccRequest: async (_site, path, body) => {
         calls.push(path);
         if (path === basePath) {
+          assert.deepEqual(body.configuredProducts[0].selections, { size: "8x10" });
           assert.deepEqual(body.configuredProducts[0].images, [{ url: assetUrl, printUrl: assetUrl }]);
           return { items: [{ configuredProductId: "configured", productId: "framed", status: "processing" }] };
         }
         if (path === basePath + "?ids=configured") {
           return { items: [{ configuredProductId: "configured", status: polledStatus }] };
+        }
+        if (path === "commerce/submissions/calculate") {
+          assert.deepEqual(body.items, [{ configuredProductId: "configured", quantity: 2 }]);
+          return { items: [{ ...body.items[0], productId: "framed", isValidForOrder: true,
+            unitPrice: { code: "USD", value: "5.00" }, selectionsSummary: [] }] };
         }
         assert.equal(path, basePath + "/configured/edit-link");
         return { actions: { edit: { url: "https://editor.dragdrop.design/editor/configured" } } };
@@ -53,6 +63,20 @@ test("the hosted editor waits for the selected photo and stops if WHCC rejects i
     const open = () => openPrintEditor("studio", "art", crypto.randomUUID(), "https://shop.example.test", "/prints");
     assert.equal(await open(), "https://editor.dragdrop.design/editor/configured");
     assert.deepEqual(calls.splice(0), [basePath, basePath + "?ids=configured", basePath + "/configured/edit-link"]);
+    const quick = (artwork = "art", path = "/prints", choices) =>
+      openPrintEditor("studio", artwork, crypto.randomUUID(), "https://shop.example.test", path, choices, undefined, 2);
+    assert.equal(await quick("unassigned"), null);
+    assert.equal(await quick("art", "/prints?gallery-print"), null);
+    assert.equal(await quick("art", "/prints", { size: "custom" }), null);
+    quotedCents = 600;
+    assert.equal(await quick(), null);
+    assert.deepEqual(calls, []);
+    quotedCents = 500;
+    polledStatus = "ready";
+    assert.equal(await quick(), saved.id);
+    assert.ok(saved.completedAt);
+    assert.equal(saved.gallerySource, undefined);
+    assert.deepEqual(calls.splice(0), [basePath, basePath + "?ids=configured", "commerce/submissions/calculate"]);
     polledStatus = "failed";
     await assert.rejects(open(), /could not be prepared for editing/);
     assert.deepEqual(calls, [basePath, basePath + "?ids=configured"]);

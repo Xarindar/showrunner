@@ -38,6 +38,7 @@ export async function openPrintEditor(siteId: string, artworkId: string, offerId
   const quick = quickQuantity !== undefined;
   const galleryPreview = ["/prints?gallery-print", "/jazz/prints?gallery-print"].includes(returnPath);
   if (!galleryPreview && !["/prints", "/jazz/prints"].includes(returnPath)) return null;
+  if (quick && (selections || (galleryPreview && !galleryGrant))) return null;
   const environment = await printEditorEnvironment(siteId);
   const callbackOrigin = editorCallbackOrigin();
   if (!environment || !callbackOrigin || !uuid.safeParse(offerId).success) return null;
@@ -45,7 +46,7 @@ export async function openPrintEditor(siteId: string, artworkId: string, offerId
   if (galleryPreview && !galleryGrant && (environment !== "test" || !/^http:\/\/(?:localhost|127\.0\.0\.1):\d+$/.test(origin))) return null;
   const gallery = galleryGrant ? await assignedGalleryPrint(siteId, galleryGrant, artworkId, offerId) : null;
   const item = galleryGrant ? gallery : await assignedOffer(siteId, artworkId, offerId);
-  if (!item?.offer.dynamic || (quick && (!gallery || selections))) return null;
+  if (!item?.offer.dynamic) return null;
   const galleryLab = gallery ? await liveWhccClient(siteId) : null;
   if (gallery && !galleryLab) return null;
   const request = galleryLab?.request ?? ((path: string, body?: unknown) => whccRequest(siteId, path, body));

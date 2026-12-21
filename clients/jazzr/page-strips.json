@@ -152,27 +152,27 @@
       "bindings": [
         {
           "path": "texts.0.text",
-          "selector": "#reviews > div:nth-child(1) > figure:nth-child(1) > blockquote:nth-child(1)"
+          "selector": "#reviews [data-sr-field=\"texts.0.text\"]"
         },
         {
           "path": "texts.1.text",
-          "selector": "#reviews > div:nth-child(1) > figure:nth-child(1) > figcaption:nth-child(2)"
+          "selector": "#reviews [data-sr-field=\"texts.1.text\"]"
         },
         {
           "path": "texts.2.text",
-          "selector": "#reviews > div:nth-child(1) > figure:nth-child(2) > blockquote:nth-child(1)"
+          "selector": "#reviews [data-sr-field=\"texts.2.text\"]"
         },
         {
           "path": "texts.3.text",
-          "selector": "#reviews > div:nth-child(1) > figure:nth-child(2) > figcaption:nth-child(2)"
+          "selector": "#reviews [data-sr-field=\"texts.3.text\"]"
         },
         {
           "path": "texts.4.text",
-          "selector": "#reviews > div:nth-child(1) > figure:nth-child(3) > blockquote:nth-child(1)"
+          "selector": "#reviews [data-sr-field=\"texts.4.text\"]"
         },
         {
           "path": "texts.5.text",
-          "selector": "#reviews > div:nth-child(1) > figure:nth-child(3) > figcaption:nth-child(2)"
+          "selector": "#reviews [data-sr-field=\"texts.5.text\"]"
         }
       ]
     },
@@ -303,15 +303,6 @@
           "attribute": "href"
         },
         {
-          "path": "links.2.label",
-          "selector": ".site-header__desktop-nav [data-nav-path=\"/sessions\"]"
-        },
-        {
-          "path": "links.2.href",
-          "selector": ".site-header__desktop-nav [data-nav-path=\"/sessions\"]",
-          "attribute": "href"
-        },
-        {
           "path": "links.3.label",
           "selector": ".site-header__desktop-nav [data-nav-path=\"/about\"]"
         },
@@ -336,15 +327,6 @@
         {
           "path": "links.5.href",
           "selector": ".mobile-nav__links [data-nav-path=\"/portfolio\"]",
-          "attribute": "href"
-        },
-        {
-          "path": "links.6.label",
-          "selector": ".mobile-nav__links [data-nav-path=\"/sessions\"]"
-        },
-        {
-          "path": "links.6.href",
-          "selector": ".mobile-nav__links [data-nav-path=\"/sessions\"]",
           "attribute": "href"
         },
         {
@@ -380,10 +362,6 @@
             "label": "Portfolio"
           },
           {
-            "path": "links.2",
-            "label": "Packages"
-          },
-          {
             "path": "links.3",
             "label": "About"
           },
@@ -394,10 +372,6 @@
           {
             "path": "links.5",
             "label": "Portfolio"
-          },
-          {
-            "path": "links.6",
-            "label": "Packages"
           },
           {
             "path": "links.7",
@@ -855,15 +829,6 @@
           "attribute": "href"
         },
         {
-          "path": "links.2.label",
-          "selector": ".site-header__desktop-nav [data-nav-path=\"/sessions\"]"
-        },
-        {
-          "path": "links.2.href",
-          "selector": ".site-header__desktop-nav [data-nav-path=\"/sessions\"]",
-          "attribute": "href"
-        },
-        {
           "path": "links.3.label",
           "selector": ".site-header__desktop-nav [data-nav-path=\"/about\"]"
         },
@@ -888,15 +853,6 @@
         {
           "path": "links.5.href",
           "selector": ".mobile-nav__links [data-nav-path=\"/\"]",
-          "attribute": "href"
-        },
-        {
-          "path": "links.6.label",
-          "selector": ".mobile-nav__links [data-nav-path=\"/sessions\"]"
-        },
-        {
-          "path": "links.6.href",
-          "selector": ".mobile-nav__links [data-nav-path=\"/sessions\"]",
           "attribute": "href"
         },
         {
@@ -932,10 +888,6 @@
             "label": "Home"
           },
           {
-            "path": "links.2",
-            "label": "Packages"
-          },
-          {
             "path": "links.3",
             "label": "About"
           },
@@ -946,10 +898,6 @@
           {
             "path": "links.5",
             "label": "Home"
-          },
-          {
-            "path": "links.6",
-            "label": "Packages"
           },
           {
             "path": "links.7",
@@ -1010,12 +958,12 @@
       "bindings": [
         {
           "path": "images.0.url",
-          "selector": ".about-section__grid > figure:nth-child(1) > img:nth-child(1)",
+          "selector": ".about-section__grid figure img",
           "attribute": "src"
         },
         {
           "path": "images.0.alt",
-          "selector": ".about-section__grid > figure:nth-child(1) > img:nth-child(1)",
+          "selector": ".about-section__grid figure img",
           "attribute": "alt"
         },
         {
@@ -1165,12 +1113,12 @@
       "bindings": [
         {
           "path": "images.0.url",
-          "selector": ".recognition-entry:nth-child(1) > figure:nth-child(1) > img:nth-child(1)",
+          "selector": ".recognition-entry:nth-child(1) figure img",
           "attribute": "src"
         },
         {
           "path": "images.0.alt",
-          "selector": ".recognition-entry:nth-child(1) > figure:nth-child(1) > img:nth-child(1)",
+          "selector": ".recognition-entry:nth-child(1) figure img",
           "attribute": "alt"
         },
         {
@@ -1262,12 +1210,12 @@
       "bindings": [
         {
           "path": "images.0.url",
-          "selector": ".recognition-entry:nth-child(2) > figure:nth-child(1) > img:nth-child(1)",
+          "selector": ".recognition-entry:nth-child(2) figure img",
           "attribute": "src"
         },
         {
           "path": "images.0.alt",
-          "selector": ".recognition-entry:nth-child(2) > figure:nth-child(1) > img:nth-child(1)",
+          "selector": ".recognition-entry:nth-child(2) figure img",
           "attribute": "alt"
         },
         {
@@ -1359,12 +1307,12 @@
       "bindings": [
         {
           "path": "images.0.url",
-          "selector": ".recognition-entry:nth-child(3) > figure:nth-child(1) > img:nth-child(1)",
+          "selector": ".recognition-entry:nth-child(3) figure img",
           "attribute": "src"
         },
         {
           "path": "images.0.alt",
-          "selector": ".recognition-entry:nth-child(3) > figure:nth-child(1) > img:nth-child(1)",
+          "selector": ".recognition-entry:nth-child(3) figure img",
           "attribute": "alt"
         },
         {
@@ -1456,12 +1404,12 @@
       "bindings": [
         {
           "path": "images.0.url",
-          "selector": ".recognition-entry:nth-child(4) > figure:nth-child(1) > img:nth-child(1)",
+          "selector": ".recognition-entry:nth-child(4) figure img",
           "attribute": "src"
         },
         {
           "path": "images.0.alt",
-          "selector": ".recognition-entry:nth-child(4) > figure:nth-child(1) > img:nth-child(1)",
+          "selector": ".recognition-entry:nth-child(4) figure img",
           "attribute": "alt"
         },
         {
@@ -1553,12 +1501,12 @@
       "bindings": [
         {
           "path": "images.0.url",
-          "selector": ".recognition-entry:nth-child(5) > figure:nth-child(1) > img:nth-child(1)",
+          "selector": ".recognition-entry:nth-child(5) figure img",
           "attribute": "src"
         },
         {
           "path": "images.0.alt",
-          "selector": ".recognition-entry:nth-child(5) > figure:nth-child(1) > img:nth-child(1)",
+          "selector": ".recognition-entry:nth-child(5) figure img",
           "attribute": "alt"
         },
         {
@@ -1698,15 +1646,6 @@
           "attribute": "href"
         },
         {
-          "path": "links.3.label",
-          "selector": ".site-header__desktop-nav [data-nav-path=\"/sessions\"]"
-        },
-        {
-          "path": "links.3.href",
-          "selector": ".site-header__desktop-nav [data-nav-path=\"/sessions\"]",
-          "attribute": "href"
-        },
-        {
           "path": "links.4.label",
           "selector": ".site-header__desktop-nav .nav-cta"
         },
@@ -1731,15 +1670,6 @@
         {
           "path": "links.6.href",
           "selector": ".mobile-nav__links [data-nav-path=\"/portfolio\"]",
-          "attribute": "href"
-        },
-        {
-          "path": "links.7.label",
-          "selector": ".mobile-nav__links [data-nav-path=\"/sessions\"]"
-        },
-        {
-          "path": "links.7.href",
-          "selector": ".mobile-nav__links [data-nav-path=\"/sessions\"]",
           "attribute": "href"
         },
         {
@@ -1770,10 +1700,6 @@
             "label": "Portfolio"
           },
           {
-            "path": "links.3",
-            "label": "Packages"
-          },
-          {
             "path": "links.4",
             "label": "Book a Session"
           },
@@ -1786,10 +1712,6 @@
             "label": "Portfolio"
           },
           {
-            "path": "links.7",
-            "label": "Packages"
-          },
-          {
             "path": "links.8",
             "label": "Book a Session"
           }
@@ -1798,76 +1720,9 @@
     ]
   },
   {
-    "id": "contact-intro",
+    "id": "contact-actions",
     "type": "strip",
-    "label": "Contact introduction",
-    "pageIds": [
-      "contact"
-    ],
-    "editableFields": [
-      "texts"
-    ],
-    "fixedRows": true,
-    "defaults": {
-      "texts": [
-        {
-          "id": "text-1",
-          "text": "CONTACT INFORMATION"
-        },
-        {
-          "id": "text-2",
-          "text": "Where should we send your details?"
-        },
-        {
-          "id": "text-3",
-          "text": "Share the best way to reach you before choosing your session date and time."
-        }
-      ],
-      "images": [],
-      "links": []
-    },
-    "presentation": {
-      "selector": ".contact-section__intro",
-      "assetBaseUrl": "https://jazzrphotography.com/",
-      "bindings": [
-        {
-          "path": "texts.0.text",
-          "selector": ".contact-section__intro > p:nth-child(1)"
-        },
-        {
-          "path": "texts.1.text",
-          "selector": ".contact-section__intro > h1:nth-child(2)"
-        },
-        {
-          "path": "texts.2.text",
-          "selector": ".contact-section__intro > p:nth-child(3)"
-        }
-      ]
-    },
-    "editorGroups": [
-      {
-        "label": "Contact introduction",
-        "fields": [
-          {
-            "path": "texts.0.text",
-            "label": "Text"
-          },
-          {
-            "path": "texts.1.text",
-            "label": "Heading"
-          },
-          {
-            "path": "texts.2.text",
-            "label": "Text"
-          }
-        ]
-      }
-    ]
-  },
-  {
-    "id": "contact-form",
-    "type": "strip",
-    "label": "Contact form",
+    "label": "Contact",
     "pageIds": [
       "contact"
     ],
@@ -1879,85 +1734,49 @@
     "defaults": {
       "texts": [
         {
-          "id": "text-1",
-          "text": "FULL NAME"
-        },
-        {
-          "id": "text-2",
-          "text": "EMAIL"
-        },
-        {
-          "id": "text-3",
-          "text": "PHONE"
-        },
-        {
-          "id": "text-4",
-          "text": "NOTES"
+          "id": "heading",
+          "text": "Contact Jazzr"
         }
       ],
       "images": [],
       "links": [
         {
-          "id": "link-1",
-          "label": "Continue to scheduling",
+          "id": "booking",
+          "label": "Book a session",
           "href": "/booking.html"
         }
       ]
     },
     "presentation": {
-      "selector": ".contact-form",
+      "selector": ".contact-section",
       "assetBaseUrl": "https://jazzrphotography.com/",
       "bindings": [
         {
           "path": "texts.0.text",
-          "selector": ".contact-form > label:nth-child(1) > span:nth-child(1)"
-        },
-        {
-          "path": "texts.1.text",
-          "selector": ".contact-form > label:nth-child(2) > span:nth-child(1)"
-        },
-        {
-          "path": "texts.2.text",
-          "selector": ".contact-form > label:nth-child(3) > span:nth-child(1)"
-        },
-        {
-          "path": "texts.3.text",
-          "selector": ".contact-form > label:nth-child(4) > span:nth-child(1)"
+          "selector": "#contact-title"
         },
         {
           "path": "links.0.label",
-          "selector": ".contact-form > a:nth-child(5)"
+          "selector": ".contact-form__button"
         },
         {
           "path": "links.0.href",
-          "selector": ".contact-form > a:nth-child(5)",
+          "selector": ".contact-form__button",
           "attribute": "href"
         }
       ]
     },
     "editorGroups": [
       {
-        "label": "Contact form",
+        "label": "Contact",
         "fields": [
           {
             "path": "texts.0.text",
-            "label": "Text"
-          },
-          {
-            "path": "texts.1.text",
-            "label": "Text"
-          },
-          {
-            "path": "texts.2.text",
-            "label": "Text"
-          },
-          {
-            "path": "texts.3.text",
-            "label": "Text"
+            "label": "Heading"
           },
           {
             "path": "links.0",
-            "label": "Continue to scheduling"
+            "label": "Booking button"
           }
         ]
       }
@@ -2067,15 +1886,6 @@
           "attribute": "href"
         },
         {
-          "path": "links.3.label",
-          "selector": ".site-header__desktop-nav [data-nav-path=\"/sessions\"]"
-        },
-        {
-          "path": "links.3.href",
-          "selector": ".site-header__desktop-nav [data-nav-path=\"/sessions\"]",
-          "attribute": "href"
-        },
-        {
           "path": "links.4.label",
           "selector": ".site-header__desktop-nav [data-nav-path=\"/about\"]"
         },
@@ -2109,15 +1919,6 @@
         {
           "path": "links.7.href",
           "selector": ".mobile-nav__links [data-nav-path=\"/portfolio\"]",
-          "attribute": "href"
-        },
-        {
-          "path": "links.8.label",
-          "selector": ".mobile-nav__links [data-nav-path=\"/sessions\"]"
-        },
-        {
-          "path": "links.8.href",
-          "selector": ".mobile-nav__links [data-nav-path=\"/sessions\"]",
           "attribute": "href"
         },
         {
@@ -2157,10 +1958,6 @@
             "label": "Portfolio"
           },
           {
-            "path": "links.3",
-            "label": "Packages"
-          },
-          {
             "path": "links.4",
             "label": "About"
           },
@@ -2175,10 +1972,6 @@
           {
             "path": "links.7",
             "label": "Portfolio"
-          },
-          {
-            "path": "links.8",
-            "label": "Packages"
           },
           {
             "path": "links.9",
