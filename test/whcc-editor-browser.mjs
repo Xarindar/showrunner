@@ -84,7 +84,7 @@ try {
   assert(await first.isVisible());
   assert.equal(await cart.getByRole('listitem').count(), 2);
   await page.getByRole('link', { name: 'Continue to shipping', exact: true }).click();
-  await page.getByRole('heading', { name: 'Shipping details', exact: true }).waitFor({ timeout: 60000 });
+  await page.getByRole('heading', { name: 'Checkout', exact: true }).waitFor({ timeout: 60000 });
   const brand = page.getByRole('button', { name: 'Jazzr', exact: true });
   await brand.click();
   const exit = page.getByRole('dialog', { name: 'Leave checkout?' });
@@ -94,17 +94,14 @@ try {
   await exit.waitFor({ state: 'hidden' });
   assert(await page.getByText(photoTitle + ' · Photo Print', { exact: true }).isVisible());
   assert(await page.getByText(otherTitle + ' · Photo Print', { exact: true }).isVisible());
-  for (const [label, value] of [['Name', 'Test Customer'], ['Email', 'print-test@example.com'], ['Street address', '1 Government Drive'],
+  for (const [label, value] of [['Full name', 'Test Customer'], ['Email', 'print-test@example.com'], ['Street address', '1 Government Drive'],
     ['City', 'Saint Louis'], ['ZIP', '63110']]) {
     await page.getByLabel(label, { exact: true }).fill(value);
   }
   await page.locator('select[name="state"]').selectOption('MO');
-  await page.getByRole('button', { name: 'Review order', exact: true }).click();
-  await page.getByRole('heading', { name: 'Review your order', exact: true }).waitFor({ timeout: 45000 });
-  await page.getByRole('button', { name: 'Test mode · No payment', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Test mode · No payment', exact: true }).waitFor({ timeout: 45000 });
   assert(await page.locator('dl').getByText('Shipping', { exact: true }).isVisible());
   assert.equal(await page.getByRole('button', { name: 'Continue to payment', exact: true }).count(), 0);
-  await page.getByRole('button', { name: 'Edit shipping address', exact: true }).click();
   assert.equal(await page.getByLabel('Street address', { exact: true }).inputValue(), '1 Government Drive');
   await page.getByRole('link', { name: 'Back to cart', exact: true }).click();
   await page.waitForURL(url => url.pathname === '/jazz/prints');

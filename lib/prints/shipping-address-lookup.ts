@@ -43,6 +43,33 @@ async function censusMatch(query: string, number: string) {
   }).slice(0, 5);
 }
 
+// Many US streets are mapped without individual house points. Resolve a few
+// plausible streets, then require an actual Census range match for the number.
+async function streetMatches(query: string, number: string, city?: string | null, state?: string | null) {
+  const street = query.replace(houseNumber, "");
+  if (street.length < 4) return [];
+  const url = new URL("https://photon.komoot.io/api/");
+  url.search = new URLSearchParams({ q: [street, city, state].filter(Boolean).join(" "), countrycode: "US", layer: "street", limit: "15", lang: "en" }).toString();
+  const response = await fetch(url, { signal: AbortSignal.timeout(3000), cache: "no-store" });
+  if (!response.ok) throw new Error("Street lookup unavailable");
+  const candidates = z.object({ features: z.array(z.object({ properties: z.object({
+    name: z.string().optional(), city: z.string().optional(), state: z.string().optional(), postcode: z.string().optional(),
+  }) })).max(20) }).parse(await response.json());
+  const streets = new Map<string, string>();
+  for (const { properties: p } of candidates.features) {
+    const region = printShippingRegion("US", p.state || "");
+    if (!p.name || !p.city || !region || !normalized(p.name).startsWith(normalized(street)) ||
+        (city && normalized(p.city) !== normalized(city)) || (state && region !== printShippingRegion("US", state))) continue;
+    const address = number + " " + p.name;
+    const full = [address, p.city, region, p.postcode].filter(Boolean).join(", ");
+    streets.set(full, normalized(address));
+    if (streets.size === 3) break;
+  }
+  const matches = await Promise.all([...streets].map(async ([full, address]) =>
+    (await censusMatch(full, number).catch(() => [])).filter(match => normalized(match.address) === address)));
+  return [...new Map(matches.flat().map(match => [match.label, match])).values()].slice(0, 5);
+}
+
 export async function shippingAddressSuggestions({ query, country, city, state, zip }: Search) {
   query = query.trim().replace(/\s+/g, " ");
   const number = houseNumber.exec(query)?.[1].toLowerCase();
@@ -61,8 +88,12 @@ export async function shippingAddressSuggestions({ query, country, city, state, 
     if (matches.length) return matches;
   }
 
-  const results = await lookupLocationMatches(scope.length <= 200 ? scope : query, country, number);
-  return results.flatMap(match => {
+  const canSearchStreets = country === "US" && number && !inlineLocality && !zip && !(city && state);
+  const results = await lookupLocationMatches(scope.length <= 200 ? scope : query, country, number).catch(error => {
+    if (!canSearchStreets) throw error;
+    return [];
+  });
+  const matches = results.flatMap(match => {
     const region = printShippingRegion(country, match.state);
     if (match.address.length > 100) return [];
     if (country === "US") {
@@ -75,4 +106,6 @@ export async function shippingAddressSuggestions({ query, country, city, state, 
     }
     return [{ ...match, state: region }];
   });
+  if (matches.length || !canSearchStreets || !number) return matches;
+  return streetMatches(query, number, city, state);
 }

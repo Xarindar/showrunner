@@ -23,7 +23,7 @@ type SDK = { createInstance(options: object): Promise<{
 export type CardState = "loading" | "unavailable" | "ready" | "busy" | "retry" | "check" | "paid";
 
 export function PrintCardFields({ clientId, id, state, setState }: {
-  clientId: string; id: string; state: CardState; setState: (state: CardState) => void;
+  clientId: string; id?: string; state: CardState; setState: (state: CardState) => void;
 }) {
   const [loaded, setLoaded] = useState(false);
   const form = useRef<HTMLFormElement>(null);
@@ -59,7 +59,7 @@ export function PrintCardFields({ clientId, id, state, setState }: {
   }, [clientId, loaded, setState]);
 
   async function pay() {
-    if (submitting.current || !session.current || !["ready", "retry", "check"].includes(state)) return;
+    if (!id || submitting.current || !session.current || !["ready", "retry", "check"].includes(state)) return;
     if (state !== "check" && valid.current === false) return setInvalid(true);
     submitting.current = true;
     setState("busy");
@@ -86,7 +86,7 @@ export function PrintCardFields({ clientId, id, state, setState }: {
   if (state === "paid") return <div className={styles.cardFields} role="status"><h2>Payment received</h2><p>Thank you. Your print order is confirmed.</p></div>;
   return <form ref={form} id="print-card" className={styles.cardFields} onSubmit={event => { event.preventDefault(); void pay(); }}>
     <Script src="https://www.paypal.com/web-sdk/v6/core" onReady={() => setLoaded(true)} onError={() => setState("unavailable")} />
-    <h2>Credit or debit card</h2>
+    <h2>Payment</h2><p>Credit or debit card</p>
     {fields.map(([type, label]) => <div key={type}>{label}<div data-card={type} /></div>)}
     <p role="status">{invalid ? "Complete all three card fields." : state === "loading" ? "Loading secure card fields…" :
       state === "unavailable" ? "Card fields are unavailable. Refresh the page to try again." :

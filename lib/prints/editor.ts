@@ -230,9 +230,19 @@ export function parsePrintCart(value: string): PrintCartLine[] | null {
   return lines;
 }
 
+// Shipping may begin during Quick Add processing. Pricing and payment still require finishedPrintCart.
+export async function shippingPrintCart(siteId: string, lines: PrintCartLine[], firstArtwork: string) {
+  return loadCart(siteId, lines, firstArtwork, true);
+}
+
 export async function finishedPrintCart(siteId: string, lines: PrintCartLine[], firstArtwork?: string) {
+  return loadCart(siteId, lines, firstArtwork, false);
+}
+
+async function loadCart(siteId: string, lines: PrintCartLine[], firstArtwork: string | undefined, allowQuick: boolean) {
   const items = await Promise.all(lines.map(async ({ design, quantity }, index) => {
-    const item = await finishedPrintEditor(siteId, design, index === 0 ? firstArtwork : undefined);
+    const item = await loadPrintEditor(siteId, design, index === 0 ? firstArtwork : undefined, !allowQuick);
+    if (item && !item.session.completedAt && (!allowQuick || item.session.returnTokenHash || !quickAddSchema.safeParse(item.session.quickAdd).success)) return null;
     return item && { ...item, quantity };
   }));
   if (!items.every(item => item !== null)) return null;
