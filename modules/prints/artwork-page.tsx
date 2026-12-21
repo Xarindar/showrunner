@@ -49,7 +49,7 @@ export async function PrintArtworkEditPage({ photoId, productModule = false }: {
   }));
   return <ArtworkForm key={photoId} offer={row ? { ...row, options: savedArtworkOptionsSchema.parse(row.options) } : undefined}
     draft={row?.draft ? artworkDraftSchema.parse(row.draft) : undefined}
-    initialPhoto={initialPhoto} categories={categories} catalog={catalog} markup={markup} productModule={productModule}
+    initialPhoto={initialPhoto} categories={categories} catalog={catalog} markup={markup} normalizePrices={pricing?.normalizePrices} productModule={productModule}
     canUpload={hasAdminPermission(actor, "media:manage") && printPhotoDrivers.some(driver => driver === mediaDriver) && isMediaUploadDriverConfigured(mediaDriver)}
     canManageSettings={hasAdminPermission(actor, "settings:update")} />;
 }

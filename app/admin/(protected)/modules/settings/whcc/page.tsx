@@ -21,7 +21,7 @@ export default async function WhccPage({ searchParams }: { searchParams: Promise
   const [connection, live, pricing, studio, params, environment, catalog] = await Promise.all([
     prisma.whccConnection.findUnique({ where: { siteId }, select: { revision: true, mocked: true } }),
     prisma.whccLiveConnection.findUnique({ where: { siteId }, select: { revision: true } }),
-    prisma.printPricing.findUnique({ where: { siteId }, select: { revision: true, markupBps: true } }),
+    prisma.printPricing.findUnique({ where: { siteId }, select: { revision: true, markupBps: true, normalizePrices: true } }),
     getStudioPrintAddress(siteId),
     searchParams,
     printEditorEnvironment(siteId),
@@ -49,7 +49,7 @@ export default async function WhccPage({ searchParams }: { searchParams: Promise
           </Card>}
           {!params.ref && <Card as="section" aria-labelledby="whcc-default-markup" bodyClassName="stack">
             <h2 id="whcc-default-markup">Default markup</h2>
-            <PrintPricingForm revision={pricing?.revision ?? 0} markup={pricing?.markupBps ?? null} />
+            <PrintPricingForm revision={pricing?.revision ?? 0} markup={pricing?.markupBps ?? null} normalizePrices={pricing?.normalizePrices} />
             {draftPath && <div><ButtonLink href={draftPath} variant="secondary">Back to print draft</ButtonLink></div>}
           </Card>}
           <WhccProductsView siteId={siteId} params={params} />

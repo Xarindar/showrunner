@@ -34,7 +34,14 @@ try {
   await page.waitForURL("**/modules/settings/whcc");
   const markup = page.getByRole("region", { name: "Default markup" });
   await markup.getByLabel("Default markup above WHCC cost (%)").fill("30");
-  await markup.getByRole("button", { name: "Save markup" }).click();
+  const rounding = markup.getByRole("switch", { name: /Round marked-up prices/ });
+  await rounding.setChecked(true);
+  await markup.getByRole("button", { name: "Save pricing" }).click();
+  await page.getByText("Print pricing saved.", { exact: true }).waitFor();
+  await page.reload();
+  assert(await rounding.isChecked());
+  await rounding.setChecked(false);
+  await markup.getByRole("button", { name: "Save pricing" }).click();
   await page.getByText("Print pricing saved.", { exact: true }).waitFor();
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await markup.getByLabel("Default markup above WHCC cost (%)").inputValue(), "30");
@@ -95,7 +102,7 @@ try {
 } finally {
   await db.printArtwork.update({where:{id:art.id},data:{options:art.options,revision:{increment:1}}});
   await db.$transaction(originalRanks.map(r => db.printArtwork.update({where:{id:r.id},data:{sortOrder:r.sortOrder}})));
-  if(old) await db.printPricing.update({where:{siteId:art.siteId},data:{offers:old.offers,markupBps:old.markupBps,revision:{increment:1}}});
+  if(old) await db.printPricing.update({where:{siteId:art.siteId},data:{offers:old.offers,markupBps:old.markupBps,normalizePrices:old.normalizePrices,revision:{increment:1}}});
   else await db.printPricing.deleteMany({where:{siteId:art.siteId}});
   await browser.close(); await db.$disconnect();
 }

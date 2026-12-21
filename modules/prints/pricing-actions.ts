@@ -22,8 +22,10 @@ export async function savePrintPricing(_state: { message?: string; error?: strin
     const revision = Number(form.get("revision"));
     if (revision !== (current?.revision || 0)) return { error: "Pricing changed. Reload before saving." };
     const offers = studioOffers.parse(current?.offers ?? []);
+    let normalizePrices = current?.normalizePrices ?? false;
     let markupBps = current?.markupBps ?? null;
     if (intent === "markup") {
+      normalizePrices = form.has("normalizePrices");
       const percent = String(form.get("markup") ?? "").trim();
       if (percent && (!/^\d{1,4}(\.\d{1,2})?$/.test(percent) || Number(percent) > 1000)) return { error: "Enter a markup between 0 and 1,000 percent." };
       markupBps = percent ? Math.round(Number(percent) * 100) : null;
@@ -76,9 +78,9 @@ export async function savePrintPricing(_state: { message?: string; error?: strin
       if (index < 0) offers.push(offer); else offers[index] = offer;
     } else return { error: "Choose a pricing action." };
     if (current) {
-      const updated = await prisma.printPricing.updateMany({ where: { siteId, revision }, data: { offers, markupBps, revision: { increment: 1 } } });
+      const updated = await prisma.printPricing.updateMany({ where: { siteId, revision }, data: { offers, markupBps, normalizePrices, revision: { increment: 1 } } });
       if (!updated.count) return { error: "Pricing changed. Reload before saving." };
-    } else await prisma.printPricing.create({ data: { siteId, offers, markupBps } });
+    } else await prisma.printPricing.create({ data: { siteId, offers, markupBps, normalizePrices } });
     revalidatePath("/admin/modules/products");
     revalidatePath("/admin/modules/content/prints");
     revalidatePath("/admin/modules/settings/whcc");

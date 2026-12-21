@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PRINT_PRODUCTS, printDimensions, printFinishLabel, printProduct } from "../clients/print-preview/catalog";
-import { configuredPrintPrice, publishedOption, retailCents } from "../lib/prints/pricing";
+import { configuredPrintPrice, pricedOffers, publishedOption, retailCents } from "../lib/prints/pricing";
 import { printOptionsSchema } from "../lib/prints/validation";
 
 test("legacy photo offers and six WHCC display families retain distinct server terms", () => {
@@ -30,6 +30,21 @@ test("fixed studio prices take precedence over markup, and unpriced products sta
   const option = publishedOption(offer, 2500);
   assert.equal(printOptionsSchema.parse([option])[0].priceCents, 1275);
   assert.equal(printProduct(option!).name, "Bamboo panel");
+});
+
+test("studio rounding applies once to marked-up unit prices, including configured wall art", () => {
+  const offer = { id: crypto.randomUUID(), ref: "framed-print", name: "Frame", size: "18×24", finish: "Black",
+    selections: {}, dynamic: true as const, costCents: 13790, fixedCents: null };
+  const [rounded] = pricedOffers({ offers: [offer], normalizePrices: true });
+  assert.equal(publishedOption(offer, 1500)?.priceCents, 15859);
+  assert.equal(publishedOption(rounded, 1500)?.priceCents, 15999);
+  assert.equal(configuredPrintPrice(rounded, 13790, 1500).priceCents, 15999);
+  assert.equal(configuredPrintPrice(rounded, 13912, 1500).priceCents, 15999);
+  assert.equal(configuredPrintPrice(rounded, 10000, 1500).priceCents, 11599);
+  assert.equal(configuredPrintPrice(rounded, 13790, 0).priceCents, 13790);
+  assert.equal(configuredPrintPrice({ ...rounded, fixedCents: 15010 }, 13790, 1500).priceCents, 15010);
+  assert.equal(configuredPrintPrice(rounded, 0, 1500).priceCents, null);
+  assert.equal(configuredPrintPrice(rounded, 500000, 10000).priceCents, null);
 });
 
 test("fixed catalog pricing passes through only the cost above the base", () => {
