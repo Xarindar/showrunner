@@ -55,6 +55,18 @@ html:has(.checkout) { scrollbar-gutter: stable; }
 .checkoutSummary button:hover:not(:disabled) { background: #17201d; color: white; }
 .checkoutLayout { display: grid; align-items: start; gap: clamp(22px, 3vw, 44px); }
 .addressForm { display: grid; gap: var(--checkout-field-spacing); }
+.addressForm[hidden] { display: none; }
+.reviewAddress {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  padding: clamp(22px, 2.4vw, 30px);
+  border: 1px solid var(--print-line);
+  border-radius: 6px;
+  background: white;
+}
+.reviewAddress address { display: grid; font-style: normal; }
+.checkoutHeading h1 { scroll-margin-top: 88px; }
 .addressLookup { position: relative; }
 .addressLookup .addressSuggestions {
   position: absolute;

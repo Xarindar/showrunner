@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { locationMapHref, locationMatches, locationSuggestions } from "../lib/locations";
+import { shippingAddressSuggestions } from "../lib/prints/shipping-address-lookup";
 import { printShippingRegion } from "../lib/prints/shipping-address";
 
 test("location suggestions build addresses, deduplicate and reject invalid provider data", () => {
@@ -32,4 +33,30 @@ test("shipping lookups suggest street addresses and fill the region accepted by 
   assert.equal(printShippingRegion("CA", "Québec"), "QC");
   assert.equal(printShippingRegion("CA", "unknown"), "");
   assert.equal(printShippingRegion("DE", "Berlin"), "Berlin");
+});
+
+test("US shipping lookup accepts a full address and drops unrelated streets with the same number", async t => {
+  const calls: URL[] = [];
+  let censusAvailable = true;
+  t.mock.method(globalThis, "fetch", async (input: URL) => {
+    calls.push(input);
+    if (input.hostname === "geocoding.geo.census.gov") {
+      return Response.json({ result: { addressMatches: censusAvailable ? [{
+        matchedAddress: "123 W EXAMPLE ST, EXAMPLE CITY, MO, 63900",
+        addressComponents: { city: "EXAMPLE CITY", state: "MO", zip: "63900" },
+      }] : [] } });
+    }
+    return Response.json({ features: [{ properties: {
+      street: "South Unrelated Road", housenumber: "123", city: "Different City", state: "Missouri", postcode: "63800",
+    } }] });
+  });
+
+  const input = { country: "US", query: "123 W  Example st Example City MO" };
+  const matches = await shippingAddressSuggestions(input);
+  assert.equal(matches[0]?.address, "123 W EXAMPLE ST");
+  assert.equal(matches[0]?.zip, "63900");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].searchParams.get("address"), "123 W Example st Example City MO");
+  censusAvailable = false;
+  assert.deepEqual(await shippingAddressSuggestions(input), []);
 });
