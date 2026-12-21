@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { authorizeEmbedRequest, embedError, embedJson, EmbedRequestError, handleEmbedPreflight, type EmbedContext } from "@/lib/embed/gateway";
-import { openPrintEditor, parsePrintCart, printEditorCartReview, printEditorReview, reopenPrintEditor } from "@/lib/prints/editor";
+import { openPrintEditor, parsePrintCart, printEditorCartReview, printEditorReview, printQuantity, reopenPrintEditor } from "@/lib/prints/editor";
 import { selectionsSchema } from "@/lib/prints/configure";
 import { galleryPrintHeader } from "@/lib/prints/gallery-shop";
 
@@ -23,9 +23,12 @@ export async function POST(request: NextRequest) {
       catch { throw new EmbedRequestError("Invalid print selection.", 400); }
     }
     const quick = params.get("preset") === "1" && design === null;
+    const quantityParam = params.get("quantity") ?? "1";
+    const quantity = quick && /^[1-9][0-9]*$/.test(quantityParam) ? printQuantity.safeParse(Number(quantityParam)).data : undefined;
+    if (quick && quantity === undefined) throw new EmbedRequestError("Invalid print quantity.", 400);
     const url = design !== null
       ? await reopenPrintEditor(context.siteId, design, context.origin)
-      : await openPrintEditor(context.siteId, artwork, params.get("offer") || "", context.origin, params.get("returnPath") || "", choices, request.headers.get(galleryPrintHeader) ?? undefined, quick);
+      : await openPrintEditor(context.siteId, artwork, params.get("offer") || "", context.origin, params.get("returnPath") || "", choices, request.headers.get(galleryPrintHeader) ?? undefined, quantity);
     if (!url) throw new EmbedRequestError("This print cannot be opened in the editor.", 404);
     const response = embedJson(quick ? { design: url } : { url }, context);
     response.headers.set("Cache-Control", "no-store");

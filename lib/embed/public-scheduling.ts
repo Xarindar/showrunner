@@ -81,11 +81,13 @@ function publicAssetUrl(value: string | null) {
 }
 
 function publicServiceImageUrl(service: PublicService) {
+  if (service.mediaAsset?.isPrivate || service.mediaAsset?.deletedAt) return null;
   if (service.mediaAsset) return publicAssetUrl(mediaAssetDisplayUrl(service.mediaAsset, service.imageFraming ? MediaVariantType.FULL : MediaVariantType.CARD));
   return publicAssetUrl(cleanOptionalString(service.imageUrl));
 }
 
 function publicCategoryImageUrl(category: PublicServiceCategory) {
+  if (category.mediaAsset?.isPrivate || category.mediaAsset?.deletedAt) return null;
   if (category.mediaAsset) return publicAssetUrl(mediaAssetDisplayUrl(category.mediaAsset, MediaVariantType.CARD));
   return publicAssetUrl(cleanOptionalString(category.imageUrl));
 }
@@ -232,14 +234,33 @@ async function listPublicSchedulingCategoryRows(siteId: string) {
   });
 }
 
-export async function listPublicSchedulingCatalog(siteId: string) {
-  const [services, serviceCategories, documents, packageFields, hourlyRates, paymentProvider] = await Promise.all([
+async function bookingSessionPhotos(siteId: string) {
+  // Only the Jazzr integration opts in. Installation site IDs can be identical across deployments.
+  const rows = await prisma.service.findMany({
+    where: { siteId, site: { domains: { some: { hostname: "admin.jazzrphotography.com" } } }, isActive: true, isOneOff: false },
+    select: {
+      id: true, mediaAssetId: true, rectangularMediaAssetId: true,
+      galleryAssets: {
+        where: { siteId, deletedAt: null, isPrivate: false, mimeType: { startsWith: "image/", mode: "insensitive" } },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { id: true, driver: true, isPrivate: true, key: true, storageProviderId: true, url: true }
+      }
+    }
+  });
+  return new Map(rows.map(row => [row.id, row.galleryAssets
+    .filter(asset => asset.id !== row.mediaAssetId && asset.id !== row.rectangularMediaAssetId)
+    .map(asset => ({ url: publicAssetUrl(mediaAssetDisplayUrl(asset, MediaVariantType.CARD)) }))]));
+}
+
+export async function listPublicSchedulingCatalog(siteId: string, options: { includeSessionPhotos?: boolean } = {}) {
+  const [services, serviceCategories, documents, packageFields, hourlyRates, paymentProvider, sessionPhotos] = await Promise.all([
     nativeSchedulingAdapter.listActiveServices({ siteId }),
     listPublicSchedulingCategoryRows(siteId),
     listBookingDocuments(siteId),
     getPackageFields(siteId),
     prisma.hourlyRate.findMany({ where: { siteId }, select: { id: true, name: true, amountCents: true } }),
-    bookingPaymentProvider(siteId)
+    bookingPaymentProvider(siteId),
+    options.includeSessionPhotos ? bookingSessionPhotos(siteId) : null
   ]);
   const libraryIds = [...new Set(services.flatMap(service => readSessionOffering(service.sessionOffering)?.addOns.flatMap(extra => extra.libraryItemId ? [extra.libraryItemId] : []) || []))];
   const libraryItems = libraryIds.length ? await prisma.serviceLibraryItem.findMany({ where: { siteId, id: { in: libraryIds } }, include: { mediaAsset: true } }) : [];
@@ -255,7 +276,10 @@ export async function listPublicSchedulingCatalog(siteId: string) {
     }) };
     if (offering) service = { ...service, sessionOffering: priceSessionOffering(offering, hourlyRates, { pricingType: service.pricingType === "HOURLY" ? "HOURLY" : "FLAT_RATE", hourlyRateId: service.hourlyRateId ?? "" }) };
     const requirements=resolveBookingRequirements(service,documents);
-    return {...serializePublicService(service,categoriesByName.get(categoryKey(service.category))),bookingRules:requirements.bookingRules,policyText:requirements.policyText || null,requirePolicy:requirements.requirePolicy,bookingRequirementsRevision:requirements.revision,
+    const published = serializePublicService(service, categoriesByName.get(categoryKey(service.category)));
+    const gallery = sessionPhotos?.get(service.id);
+    return {...published, media: gallery ? { ...published.media, gallery } : published.media,
+      bookingRules:requirements.bookingRules,policyText:requirements.policyText || null,requirePolicy:requirements.requirePolicy,bookingRequirementsRevision:requirements.revision,
       bookingFormTitle:requirements.documents.find(document=>document.kind==="INTAKE")?.name || "Session details",
       bookingTermsTitle:requirements.documents.find(document=>document.kind==="TERMS")?.name || "Booking terms"};
   });

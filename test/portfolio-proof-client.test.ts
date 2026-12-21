@@ -153,9 +153,8 @@ function clientMarkup(view: ProofSelectionView, brand?: { name: string; logoUrl:
   const button = ({ children, ...props }: Record<string, unknown>) => createElement("button", props, children as string);
   const anchor = ({ children, ...props }: Record<string, unknown>) => createElement("a", props, children as string);
   const loaded = mockedModule("modules/portfolio/proof-client.tsx", {
-    "@/modules/prints/gallery-print-picker": { GalleryPrintPicker: () => null },
     "./proof-tutorial": { ProofTutorialIntro: () => null },
-    "./proof-client.module.css": {}, "@/components/ui/button": { Button: button, ButtonAnchor: anchor }, "@/components/ui/modal": { Modal: () => null }
+    "./proof-client.module.css": {}, "@/components/public/photo-image": { PhotoImage: ({ src, alt }: { src: string; alt: string }) => createElement("img", { src, alt }) }, "@/components/ui/button": { Button: button, ButtonAnchor: anchor }, "@/components/ui/modal": { Modal: () => null }
   });
   return renderToStaticMarkup(createElement(loaded.ProofClient as ComponentType<{ initialView: ProofSelectionView; token: string; brand?: typeof brand }>, { initialView: view, token: "private-test-token", brand }));
 }
@@ -196,6 +195,13 @@ test("finalizing replaces the gallery with preparation, then one ZIP and a share
   assert.match(ready, /Download photos/);
   assert.doesNotMatch(ready, /Save to Google Drive|Google Drive save and status/);
   assert.match(ready, /> Share gallery link<\/button>/);
+  const jazzrReady = clientMarkup({ ...initialView, purchase: { ...purchase, bundle: { state: "READY", sizeBytes: 12e6 } } },
+    { name: "Jazzr Photography", logoUrl: "", theme: "jazzr" });
+  assert.match(jazzrReady, /> Share<\/button>/);
+  assert.match(jazzrReady, /> Download 1 photo<\/a>/);
+  assert.doesNotMatch(jazzrReady, /<header|Selection progress|12\s?MB/);
+  assert.match(jazzrReady, /media\/photo-2[^"]*variant=INTRO/, "The background uses the welcome set, including photos outside the final selection");
+  assert.doesNotMatch(jazzrReady, /variant=DELIVERY/);
   assert.match(ready, /12\s?MB/);
   assert.doesNotMatch(ready, /Photo proofs|iCloud|Dropbox|variant=DOWNLOAD/);
 });

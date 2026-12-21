@@ -22,7 +22,7 @@ export type ProofSelectionView = {
   gallery: { id: string; slug: string; title: string; description: string | null };
   termsVersion: string;
   includedCount: number; extraImagePriceCents: number; currency: string;
-  items: Array<{ id: string; title: string | null; altText: string | null }>;
+  items: Array<{ id: string; title: string | null; altText: string | null; width?: number; height?: number }>;
   purchase: null | { id: string; status: string; downloadExpiresAt: string; downloadExpiresLabel: string; selectedItemIds: string[]; includedCount: number; extraCount: number; extraImagePriceCents: number; totalCents: number; currency: string; checkoutUrl: string | null; canRetryCheckout: boolean; bundle: null | { state: string; sizeBytes: number | null } };
 };
 
@@ -166,11 +166,19 @@ export async function getProofSelection(token: string): Promise<ProofSelectionVi
   const bundle = purchase && canBundle
     ? await prisma.portfolioProofBundle.findUnique({ where: { purchaseId: purchase.id } }) : null;
   const staleArchive = bundle?.state === "READY" && !bundle.key?.startsWith(proofArchivePrefix);
+  const photos = gallery.items.filter(item => item.type === "IMAGE" && item.isDownloadable && item.mediaAsset?.isPrivate && !item.mediaAsset.deletedAt && item.mediaAsset.siteId === settings.siteId && ["S3", "R2", "SERVER_ASSETS"].includes(item.mediaAsset.driver));
+  const photoSizes = new Map((photos.length && !purchase ? await prisma.mediaAssetVariant.findMany({
+    where: { assetId: { in: photos.flatMap(item => item.mediaAssetId ? [item.mediaAssetId] : []) }, type: "CARD", width: { gt: 0 }, height: { gt: 0 } },
+    select: { assetId: true, width: true, height: true },
+  }) : []).map(size => [size.assetId, size]));
   return {
     gallery: { id: gallery.id, slug: gallery.slug, title: gallery.title, description: gallery.description },
     termsVersion: termsVersion(gallery, allowance, terms),
     includedCount: allowance, extraImagePriceCents: purchase?.extraPriceCents ?? terms.extraPriceCents, currency: purchase?.currency ?? terms.currency,
-    items: gallery.items.filter(item => item.type === "IMAGE" && item.isDownloadable && item.mediaAsset?.isPrivate && !item.mediaAsset.deletedAt && item.mediaAsset.siteId === settings.siteId && ["S3", "R2", "SERVER_ASSETS"].includes(item.mediaAsset.driver)).map(item => ({ id: item.id, title: item.title, altText: item.altText })),
+    items: photos.map(item => {
+      const size = photoSizes.get(item.mediaAssetId!);
+      return { id: item.id, title: item.title, altText: item.altText, width: size?.width, height: size?.height };
+    }),
     purchase: purchase ? {
       id: purchase.id, status, downloadExpiresAt: downloadExpiresAt(purchase).toISOString(), downloadExpiresLabel: new Intl.DateTimeFormat("en-US", { year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit", hour12: true, timeZone: settings.timezone, timeZoneName: "short" }).format(downloadExpiresAt(purchase)), selectedItemIds: purchase.selections.map(s => s.itemId), includedCount: purchase.allowance, extraCount: purchase.extraCount, extraImagePriceCents: purchase.extraPriceCents, totalCents: purchase.totalCents, currency: purchase.currency,
       checkoutUrl: null,

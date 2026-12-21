@@ -37,7 +37,7 @@ export async function resolvePrintOffer(siteId: string, artworkId: string, optio
     return { ...item, offer: { ...item.offer, selections, size: result.size, finish: result.finish } };
   } catch { return null; }
 }
-export function editedPrintIds(optionId: string) {
+export function editedPrintLines(optionId: string) {
   if (optionId.startsWith("cart.")) return parsePrintCart(optionId.slice(5));
   if (optionId.startsWith("editor.")) return parsePrintCart(optionId.slice(7));
   return null;
@@ -45,6 +45,7 @@ export function editedPrintIds(optionId: string) {
 
 const editorLine = z.object({
   offerId: z.string().uuid(), name: z.string().min(1), cents: z.number().int().positive(),
+  quantity: z.number().int().positive().default(1),
 });
 
 async function buildDirectPrint(siteId: string, item: NonNullable<Awaited<ReturnType<typeof resolvePrintOffer>>>) {
@@ -76,7 +77,7 @@ async function lockFinishedPrints(tx: Prisma.TransactionClient, siteId: string, 
 
 export async function quoteArtwork(artworkId: string, optionId: string, address: z.infer<typeof shippingForm>) {
   const settings = await getSiteSettings(), siteId = settings.siteId;
-  const designs = editedPrintIds(optionId);
+  const designs = editedPrintLines(optionId);
   const edited = designs ? await finishedPrintCart(siteId, designs, artworkId) : null;
   const direct = designs ? null : await resolvePrintOffer(siteId, artworkId, optionId);
   if (!edited && !direct) throw new Error("This print is unavailable.");
@@ -88,7 +89,7 @@ export async function quoteArtwork(artworkId: string, optionId: string, address:
     addr1: "1600 Pennsylvania Avenue NW", city: "Washington", state: "DC", zip: "20500", country: "US",
   };
   const { email, phone, ...shipTo } = destination;
-  const submissionBody = { items: ids.map(configuredProductId => ({ configuredProductId, quantity: 1 })),
+  const submissionBody = { items: ids.map((configuredProductId, index) => ({ configuredProductId, quantity: edited?.[index].quantity ?? 1 })),
     shipping: { type: "dropship", priority: "dropship_lowest_cost", address: { ...shipTo, ...(phone ? { phone } : {}) } } };
   const calculated = await whccRequest(siteId, "commerce/submissions/calculate", submissionBody);
   if (!calculated.validation?.isValidForSubmit || !calculated.accountId || calculated.items?.length !== ids.length) {
@@ -99,21 +100,22 @@ export async function quoteArtwork(artworkId: string, optionId: string, address:
     if (!row) throw new Error("A quoted print could not be found.");
     return row;
   });
-  const editedItems = edited?.map((item, index) => readEditedItem(items[index], ids[index], item.session.providerProductId));
-  const terms = edited || [direct!];
-  const lines = terms.map(({ offer, art, markupBps }, index) => {
+  const editedItems = edited?.map((item, index) => readEditedItem(items[index], ids[index], item.session.providerProductId, item.quantity));
+  const terms = edited || [{ ...direct!, quantity: 1 }];
+  const lines = terms.map(({ offer, art, markupBps, quantity }, index) => {
     const { priceCents: cents } = configuredPrintPrice(offer, money(items[index].unitPrice), markupBps);
     if (!cents) throw new Error("Studio pricing is unavailable.");
     const name = editedItems
       ? [edited?.[index].clientPhoto ? "" : art.title, editedItems[index].primaryDisplayName || offer.name].filter(Boolean).join(" · ")
       : [art.title, offer.name, offer.size, printFinishLabel(offer.finish)].join(" · ");
-    return { offerId: offer.id, name, cents };
+    return { offerId: offer.id, name, cents, quantity };
   });
   const downloads = edited?.[0].downloads;
-  const printCents = lines.reduce((total, line) => total + line.cents, 0);
+  const printCents = lines.reduce((total, line) => total + line.cents * line.quantity, 0);
   const subtotalCents = printCents + (downloads?.cents ?? 0);
   const shippingCents = money(calculated.totalPrice.subtotals.shipping);
   const taxCents = settings.commerceTaxEnabled ? Math.round((printCents + (settings.commerceTaxAppliesToShipping ? shippingCents : 0)) * settings.commerceTaxRateBps / 10000) : 0;
+  if (subtotalCents + shippingCents + taxCents > 2147483647) throw new Error("The order total exceeds the supported amount.");
   const data = {
     siteId, artworkId, offerId: optionId, accountId: calculated.accountId,
     environment,
@@ -132,13 +134,13 @@ export async function quoteArtwork(artworkId: string, optionId: string, address:
 
 async function verifyEditedQuote(quote: PrintCheckout) {
   if (!quote.editorFingerprint) return;
-  const body = z.object({ items: z.array(z.object({ configuredProductId: z.string() })).min(1) }).parse(quote.submissionBody);
+  const body = z.object({ items: z.array(z.object({ configuredProductId: z.string(), quantity: z.number().int().positive().default(1) })).min(1) }).parse(quote.submissionBody);
   const calculated = await whccRequest(quote.siteId, "commerce/submissions/calculate", quote.submissionBody);
   if (!calculated.validation?.isValidForSubmit || calculated.accountId !== quote.accountId || calculated.items?.length !== body.items.length) {
     throw new Error("The print or shipping quote changed. Request a new quote.");
   }
-  const fingerprints = body.items.map(({ configuredProductId }) => editorFingerprint(readEditedItem(
-    calculated.items.find((item: { configuredProductId: string }) => item.configuredProductId === configuredProductId), configuredProductId,
+  const fingerprints = body.items.map(({ configuredProductId, quantity }) => editorFingerprint(readEditedItem(
+    calculated.items.find((item: { configuredProductId: string }) => item.configuredProductId === configuredProductId), configuredProductId, undefined, quantity,
   )));
   const fingerprint = quote.editorLines ? JSON.stringify(fingerprints) : fingerprints[0];
   if (fingerprint !== quote.editorFingerprint || money(calculated.totalPrice.subtotals.shipping) !== quote.shippingCents) {
@@ -151,13 +153,13 @@ export async function payPrintQuote(id: string) {
   if (!(await livePrintsEnabled(siteId))) throw new Error("Live print checkout is unavailable.");
   const provider = await resolvePaymentProviderForSite(siteId, undefined, true);
   const quote = await prisma.printCheckout.findFirstOrThrow({ where: { siteId, id, environment: "live", expiresAt: { gt: new Date() } } });
-  const designs = editedPrintIds(quote.offerId);
+  const designs = editedPrintLines(quote.offerId);
   const edited = designs ? await finishedPrintCart(siteId, designs, quote.artworkId) : null;
   if (designs ? !edited : !await resolvePrintOffer(siteId, quote.artworkId, quote.offerId)) throw new Error("Offer unavailable.");
   const lines = quote.editorLines ? z.array(editorLine).min(1).parse(quote.editorLines)
-    : [{ offerId: edited?.[0].offer.id || quote.offerId.split(".")[0], name: quote.itemName, cents: quote.subtotalCents }];
+    : [{ offerId: edited?.[0].offer.id || quote.offerId.split(".")[0], name: quote.itemName, cents: quote.subtotalCents, quantity: 1 }];
   const gallery = edited?.[0];
-  const digitalCents = quote.subtotalCents - lines.reduce((sum, line) => sum + line.cents, 0);
+  const digitalCents = quote.subtotalCents - lines.reduce((sum, line) => sum + line.cents * line.quantity, 0);
   if (digitalCents !== (gallery?.downloads?.cents ?? 0)) throw new Error("Your gallery changed. Refresh your cart.");
   await verifyEditedQuote(quote);
   const orderId = await prisma.$transaction(async tx => {
@@ -184,7 +186,7 @@ export async function payPrintQuote(id: string) {
     }
     const totalCents = quote.subtotalCents + quote.shippingCents + quote.taxCents;
     const printItems = lines.map(line => ({
-      productId: productIds.get(line.offerId)!, name: line.name, quantity: 1, unitPriceCents: line.cents, lineTotalCents: line.cents,
+      productId: productIds.get(line.offerId)!, name: line.name, quantity: line.quantity, unitPriceCents: line.cents, lineTotalCents: line.cents * line.quantity,
     }));
     if (digitalCents && gallery?.purchaseId) {
       // Use the same lock order as gallery checkout recovery. Never mutate a hosted payment.

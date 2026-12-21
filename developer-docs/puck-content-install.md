@@ -34,6 +34,8 @@ Configure optional `booking.profileLabels` alongside `profilesByCategory` to giv
 
 Service Media preserves `imageUrl`, `mediaAssetId` and `imageFraming` as the square booking photo. The additive `20261021120000_service_media` migration adds a rectangular asset and framing plus gallery asset references. `/api/public/v1/services` retains its existing image fields and adds `media.square` and `media.rectangular`, each with a URL, aspect ratio and framing. Gallery assets are stored for later use and are not automatically published. Apply migrations before starting the upgraded server.
 
+The Jazzr booking page requests `/api/public/v1/services?include=sessionPhotos`. Only a site with the registered Jazzr admin domain can return `media.gallery`. The list contains public service photos in the editor's order, excluding the main and rectangular photos. Other integrations retain the original response.
+
 ## Optional random portfolio photos
 
 Client adapters may opt image sections into `allowRandomPhotos`. Their image rows store `photoMode` as `selected` or `random`; absent/empty values retain the chosen or inherited image. The inspector offers Photo selection beside the existing media picker and framing control. Switching to random keeps the chosen URL and crop for switching back. Sites resolve random photos from their existing public portfolio API, never private/client galleries. Public renderers must honor selected photos and framing at every viewport and only sample when `photoMode` is `random`.

@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSiteSettings } from "@/lib/site";
 import { galleryShoppingSelection } from "@/lib/portfolio/purchases";
-import { galleryPrintGrant, galleryPrintReturnCookie, galleryPrintReturnPath } from "@/lib/prints/gallery-shop";
-import { livePrintsEnabled } from "@/lib/prints/provider";
+import { galleryPrintGrant, galleryPrintReturnCookie, galleryPrintReturnPath, galleryPrintShopUrl } from "@/lib/prints/gallery-shop";
+import { printEditorEnvironment } from "@/lib/prints/editor";
+import { hostedPrintSandboxEnabled } from "@/lib/prints/whcc";
 import { resolvePaymentProviderForSite } from "@/lib/payments/registry";
 import { publicRateLimitMessage } from "@/lib/public-rate-limit";
 import { proofTokenSchema } from "@/modules/portfolio/api/proof-request";
@@ -20,14 +21,12 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
   const access = await prisma.portfolioGalleryAccess.findFirst({ where: { siteId, accessToken: token }, select: { id: true, galleryId: true } });
   const bundle = access && await galleryShoppingSelection(siteId, access.galleryId, access.id);
   if (!bundle) return new Response("Finish confirming your download selections to shop your photos.", { status: 404, headers });
-  if (!await livePrintsEnabled(siteId) || !await resolvePaymentProviderForSite(siteId, undefined, true).catch(() => null)) {
-    return new Response("The Print Shop is currently unavailable.", { status: 503, headers });
+  if (!hostedPrintSandboxEnabled(siteId) && (await printEditorEnvironment(siteId) !== "live" ||
+      !await resolvePaymentProviderForSite(siteId, undefined, true).catch(() => null))) {
+    return new Response(null, { status: 303, headers: { ...headers, Location: `/proofs/${encodeURIComponent(token)}` } });
   }
-  const shop = new URL("https://jazzrphotography.com/prints?gallery-print");
   const grant = await galleryPrintGrant({ siteId, galleryId: bundle.galleryId, accessId: bundle.accessId });
-  if (new URL(_request.url).searchParams.has("suggestions")) shop.searchParams.set("suggestions", "1");
-  shop.hash = new URLSearchParams({ gallery: grant, back: bundle.accessId }).toString();
-  const response = NextResponse.redirect(shop, { status: 303, headers });
+  const response = NextResponse.redirect(galleryPrintShopUrl(grant, bundle.accessId), { status: 303, headers });
   response.cookies.set(galleryPrintReturnCookie, grant, {
     path: galleryPrintReturnPath(bundle.accessId), secure: true, httpOnly: true, sameSite: "lax", maxAge: 12 * 60 * 60,
   });

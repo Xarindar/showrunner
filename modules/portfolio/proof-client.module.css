@@ -12,9 +12,6 @@
 .compactHeader .brand img { height: 28px; }
 .instructions { color: var(--proof-muted); font-size: 14px; line-height: 1.6; max-width: 65ch; margin: 12px auto 0; }
 .workspace { display: block; }
-.printNavigation { display: flex; gap: 6px; padding: 18px 0 0; }
-.printNavigation button { border: 1px solid var(--proof-border); background: transparent; color: var(--proof-muted); border-radius: 24px; min-height: 44px; padding: 10px 22px; font: inherit; font-size: 14px; cursor: pointer; }
-.printNavigation [aria-pressed="true"] { color: var(--proof-text); background: var(--proof-surface); }
 .photos { min-width: 0; }
 .galleryToolbar { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; padding: 12px 0 20px; }
 .filters { display: flex; gap: 4px; }
@@ -36,7 +33,7 @@
 .previewSelect:disabled { cursor: default; opacity: .6; }
 /* Casual saving deterrents; browsers cannot prevent OS screenshots. */
 .photoFrame, .viewerImage { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
-.photoSelect img { display: block; width: 100%; height: auto; object-fit: contain; border-radius: inherit; }
+.photoSelect img { display: block; width: 100%; height: auto; object-fit: contain; border-radius: inherit; aspect-ratio: auto 4 / 3; }
 .photoSelect[aria-pressed="true"]::after, .viewerPhoto.selected::after { content: ""; position: absolute; inset: 0; border: 3px solid #f3f4f5; border-radius: inherit; box-shadow: inset 0 0 0 1px #15181c; pointer-events: none; }
 .selectionMark { position: absolute; z-index: 1; bottom: 7px; left: 7px; display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid #f3f4f5; border-radius: 50%; background: var(--color-brand); color: var(--color-brand-contrast); box-shadow: 0 1px 4px #15181c80; pointer-events: none; }
 .selectionMark svg { animation: selectionCheck 180ms cubic-bezier(.16, 1, .3, 1) both; }
@@ -49,8 +46,6 @@
   .previewSelect:not(:disabled):hover { background: #343941; }
 }
 @keyframes selectionCheck { from { opacity: 0; transform: scale(.5); } to { opacity: 1; transform: scale(1); } }
-.imageFailure { display: grid; place-content: center; gap: 8px; min-height: 120px; color: var(--proof-muted); font-size: 13px; }
-.imageFailure svg { margin: auto; }
 .summary { position: fixed; bottom: 0; left: 0; right: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 16px clamp(16px, 3vw, 48px) max(16px, env(safe-area-inset-bottom)); background: var(--proof-surface); border-top: 1px solid var(--proof-border); }
 .summary p { margin: 4px 0 0; font-size: 13px; color: var(--proof-muted); }
 .summary > .error, .summary > .notice { flex-basis: 100%; }
@@ -134,57 +129,103 @@
   color-scheme: light;
   font-family: var(--jazzr-sans);
 }
-.jazzrDelivery .header { min-height: 76px; }
-.jazzrDelivery .brand { font-weight: 400; }
-.jazzrDelivery .handoff { --proof-gutter: clamp(1.35rem, 5vw, 4rem); width: min(100%, 54rem); margin-top: clamp(3.75rem, 12vh, 8rem); }
-.jazzrDelivery .handoff h1 { max-width: 16ch; font: 400 clamp(3.5rem, 8vw, 6rem)/.94 var(--jazzr-serif); letter-spacing: -.035em; }
-.jazzrDelivery .handoff p { max-width: 43ch; margin-top: 1.2rem; font-size: .95rem; }
-.jazzrDelivery .handoffDetails { justify-content: flex-start; gap: .5rem 1.75rem; margin-top: clamp(2.25rem, 6vh, 4rem); font-size: .85rem; }
-.jazzrDelivery .handoffDetails strong { font-weight: 500; }
-.jazzrDelivery .handoffActions { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 25rem; }
-.jazzrDelivery .readyActions { grid-template-columns: 1fr; }
-.jazzrDelivery .handoffActions > :is(a, button) { min-height: 48px; border: 1px solid var(--proof-text); border-radius: 2px; font: 500 .7rem/1.4 var(--jazzr-sans); letter-spacing: .1em; text-transform: uppercase; box-shadow: none; }
+.jazzrDelivery .handoff { margin-top: clamp(2.5rem, 8vh, 5rem); }
+.jazzrDelivery .handoff h1 { font: 400 clamp(2.25rem, 5vw, 3.25rem)/1.1 var(--jazzr-serif); }
+.jazzrDelivery .handoffDetails { font-size: .875rem; }
+.jazzrDelivery .handoffActions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.jazzrDelivery .handoffActions > :is(a, button) { min-height: 44px; border-radius: 999px; font: 500 .875rem/1.4 var(--jazzr-sans); box-shadow: none; }
+.jazzrDelivery .handoffActions > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 .jazzrDelivery .archiveProgress::before { background: var(--jazzr-accent); }
 .jazzrDelivery :is(button, a, textarea):focus-visible { outline-color: var(--jazzr-accent); }
 .jazzrDelivery ::selection { background: var(--color-hover); color: var(--proof-text); }
-@media (max-width: 420px) {
-  .jazzrDelivery .handoffActions { grid-template-columns: 1fr; }
+.jazzrDelivery.photoDeliveryPage { display: flex; flex-direction: column; padding-bottom: 0; }
+.jazzrDelivery .photoDelivery {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  flex: 1;
+  width: auto;
+  margin: 0 calc(-1 * var(--proof-gutter));
+  padding: clamp(4.25rem, 10vh, 6rem) var(--proof-gutter) max(2rem, env(safe-area-inset-bottom));
+  background: var(--jazzr-gallery);
 }
-
-.jazzrDelivery:has(.jazzrReady) { display: grid; place-items: center; padding-block: clamp(20px, 5vh, 48px); }
-.jazzrDelivery .jazzrReady { width: min(100%, 40rem); margin-block: 0; text-align: center; }
-.jazzrReady .handoffDetails { justify-content: center; }
-.jazzrReady .readyIcon { display: block; margin: 0 auto 1.25rem; }
-.jazzrDelivery .jazzrReady h1 { max-width: none; font-size: clamp(3.15rem, 8vw, 5.35rem); }
-.jazzrDelivery .jazzrReady p { margin-inline: auto; }
-.jazzrReady .readyActions { max-width: 22rem; margin: 1.9rem auto 0; }
-.jazzrDelivery .jazzrReady :is(.readyActions, .readyContacts) > :is(a, button) {
-  padding-inline: 1rem;
-  background: #fff;
-  color: var(--proof-text);
-  border: 1px solid var(--proof-border);
-  border-radius: 4px;
-  box-shadow: none;
-  font: 500 .85rem/1.4 var(--jazzr-sans);
-  letter-spacing: normal;
-  text-transform: none;
+.deliveryBackdrop {
+  --delivery-photo-gap: clamp(4px, 1vw, 10px);
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  display: grid;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: var(--delivery-photo-gap);
+  pointer-events: none;
 }
-.jazzrDelivery .jazzrReady :is(.readyActions, .readyContacts) > :is(a, button):hover {
-  background: var(--color-hover);
-  border-color: var(--proof-muted);
-  text-decoration: none;
+.deliveryBackdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--jazzr-text) 45%, transparent);
 }
-.readyContacts { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; border-top: 1px solid var(--proof-border); margin-top: 2.15rem; padding-top: 1rem; }
-.readyContacts a { min-height: 44px; }
+.deliveryStrip {
+  display: flex;
+  width: max-content;
+  min-height: 0;
+  animation: drift 96s linear infinite;
+}
+.deliveryStrip:nth-child(2) { animation-direction: reverse; animation-delay: -18s; }
+.deliveryBackdrop[data-paused="true"] .deliveryStrip,
+.deliveryBackdrop:not(:has([data-photo-state="ready"])) .deliveryStrip { animation-play-state: paused; }
+.deliveryStrip > * {
+  flex: none;
+  width: max(29vw, 24rem);
+  height: 100%;
+  margin-right: var(--delivery-photo-gap);
+}
+.deliveryBackdrop [data-photo-state] { --photo-skeleton-base: var(--jazzr-gallery); }
+.deliveryBackdrop > [data-photo-state]:only-child { grid-row: 1 / -1; }
+.deliveryBackdrop img { width: 100%; height: 100%; object-fit: cover; object-position: center 38%; filter: saturate(.14); }
+.photoDelivery .deliveryContent {
+  width: min(100%, 32rem);
+  min-width: 0;
+  padding: clamp(1.25rem, 4vw, 2.5rem);
+  border-radius: var(--radius-card, 12px);
+  background: var(--proof-surface);
+  box-shadow: 0 24px 64px color-mix(in srgb, black 28%, transparent);
+  text-align: center;
+}
+.photoDelivery .deliveryContent > p { font-size: .9rem; }
+.photoDelivery .handoffDetails {
+  justify-content: center;
+  column-gap: .75rem;
+  margin-top: 1.25rem;
+  padding-block: .75rem;
+  border-block-end: 0;
+  overflow-wrap: anywhere;
+}
+.photoDelivery .handoffActions { margin-top: .5rem; }
+.photoDelivery .readyActions { margin-top: 1.5rem; }
+.photoDelivery .handoffActions > :is(a, button) { min-inline-size: 0; }
+.photoDelivery .readyActions > :first-child { grid-column: 1 / -1; }
+.photoDelivery .readyActions > :last-child:not(:first-child) { grid-column: auto; }
+.photoDelivery .copyMessage { text-align: start; font-size: .875rem; }
+.photoDelivery .deliveryMotionToggle { top: 10px; }
+@media (max-width: 600px) {
+  .deliveryStrip > * { width: max(42vw, 13rem); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .deliveryStrip { animation: none; }
+  .photoDelivery .deliveryMotionToggle { display: none; }
+}
 
 .jazzrViewer { background: var(--jazzr-gallery); }
 .jazzrProof :is(button, a):focus-visible { outline-color: var(--color-brand); }
 .jazzrProof ::selection { background: var(--color-hover); color: var(--proof-text); }
 .jazzrProof .error { color: #a12222; }
 .jazzrProof .confirmDialog:global(.ui-dialog) { background: var(--proof-surface); color: var(--proof-text); border-color: var(--proof-border); }
-.jazzrProof .header { display: grid; grid-template-columns: 1fr auto 1fr; min-height: 52px; padding-block: 0; background: var(--proof-surface); }
-.jazzrProof .brand { justify-self: start; font: 400 clamp(.9rem, 2.7vw, 1.4rem)/1 var(--jazzr-serif); }
-.jazzrProof .brand img { max-width: clamp(46px, 12vw, 110px); max-height: 32px; }
+:is(.jazzrDelivery, .jazzrProof) .header { display: grid; grid-template-columns: 1fr auto 1fr; min-height: 52px; padding-block: 0; background: var(--proof-surface); }
+:is(.jazzrDelivery, .jazzrProof) .brand { justify-self: start; font: 400 clamp(.9rem, 2.7vw, 1.4rem)/1 var(--jazzr-serif); }
+:is(.jazzrDelivery, .jazzrProof) .brand img { max-width: clamp(46px, 12vw, 110px); max-height: 32px; }
 .selectionSteps { display: flex; align-items: center; gap: clamp(4px, 2vw, 16px); }
 .selectionSteps > * {
   display: grid;
@@ -402,129 +443,7 @@ html:has(.jazzrProof):not(:has(.viewer[open], dialog[data-proof-intro][open])) {
 .introAction:hover { background: #edf3ef; }
 .intro .introAction:focus-visible { outline-color: white; outline-offset: 5px; }
 
-.guide {
-  position: fixed;
-  inset: 0;
-  z-index: 10;
-  overflow: clip;
-  pointer-events: none;
-  font-family: var(--font-geist-sans, system-ui), sans-serif;
-}
-
-.spotlight {
-  position: absolute;
-  box-sizing: border-box;
-  border-radius: 9px;
-  box-shadow: 0 0 0 200vmax rgb(9 25 21 / .64);
-  outline: 1px solid #ffffffbd;
-}
-
-.guide:is([data-step="expand"], [data-step="close"], [data-step="count"], [data-step="help"]) .spotlight { border-radius: 999px; }
-.guide[data-step="select"] { animation: introIn 260ms ease-out both; }
-
-.finger {
-  position: absolute;
-  left: calc(50% - 17px);
-  top: calc(50% - 13px);
-  width: 42px;
-  height: auto;
-  overflow: visible;
-  filter: drop-shadow(0 2px 3px #0006);
-}
-.guide:is([data-step="expand"], [data-step="close"]) .finger {
-  top: calc(50% - 5px);
-  left: calc(50% - 15px);
-  width: 36px;
-}
-
-.finger path {
-  fill: #fffdf8;
-  stroke: #193c32;
-  stroke-width: 4;
-  stroke-linejoin: round;
-  transform-origin: 89.43px 64.48px;
-  animation: tutorialTap 1250ms 2 ease-in-out both;
-}
-
-.finger circle {
-  fill: none;
-  stroke: white;
-  stroke-width: 4;
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: ripple 1250ms 2 ease-out both;
-}
-
-.bubble {
-  position: absolute;
-  width: min(18rem, calc(100% - 24px));
-  border-radius: 8px;
-  background: #fffdf8;
-  color: #203b34;
-  box-shadow: 0 12px 32px #091d1933;
-  pointer-events: auto;
-  text-align: left;
-  animation: introIn 180ms ease-out;
-}
-
-.arrow {
-  position: absolute;
-  top: 0;
-  width: 14px;
-  height: 14px;
-  background: inherit;
-  transform: translate(-50%, -50%) rotate(45deg);
-}
-.arrow[data-above="true"] { top: 100%; }
-.tipContent { max-height: calc(100dvh - 24px); overflow: auto; padding: 2px 18px 18px; }
-.guideActions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 44px;
-  color: #526961;
-  font-size: .8125rem;
-  font-weight: 450;
-  font-variant-numeric: tabular-nums;
-}
-
-.tipContent p {
-  margin: 0;
-  color: #203b34;
-  font: 400 1.25rem/1.2 var(--jazzr-serif);
-  text-wrap: pretty;
-}
-
-.tipContent button {
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #304f48;
-  font: inherit;
-  cursor: pointer;
-}
-.tipContent .skip { padding-inline: 6px; margin-right: -6px; }
-.tipContent .skip:hover { text-decoration: underline; text-underline-offset: 3px; }
-.tipContent .next {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 10px 0 -6px auto;
-  font-size: .9375rem;
-  font-weight: 550;
-}
-
 @keyframes introIn { from { opacity: 0; } to { opacity: 1; } }
-@keyframes tutorialTap {
-  0%, 68%, 100% { transform: translateY(10px) rotate(-9deg); }
-  25%, 33% { transform: translateY(0) scale(.9) rotate(-4deg); }
-}
-@keyframes ripple {
-  0%, 24% { opacity: 0; transform: scale(.45); }
-  30% { opacity: 1; }
-  72%, 100% { opacity: 0; transform: scale(2); }
-}
 
 @media (max-height: 590px) {
   .introScreen { --top: 18px; row-gap: 14px; }
@@ -532,6 +451,18 @@ html:has(.jazzrProof):not(:has(.viewer[open], dialog[data-proof-intro][open])) {
   .collage::after { background: #000a; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .introScreen[data-loading="false"] .collage, .strip, .copy, .introAction, .bubble, .guide[data-step="select"], .finger path, .finger circle { animation: none; }
+  .introScreen[data-loading="false"] .collage, .strip, .copy, .introAction { animation: none; }
   .motionToggle { display: none; }
+}
+
+.photoSelect img[width][height] { aspect-ratio: auto; }
+.photoSelect [data-photo-state="error"] svg { margin-inline: auto; }
+.viewerImage [data-photo-state] { --photo-skeleton-base: color-mix(in srgb, var(--jazzr-gallery) 88%, white); }
+.viewerImage [data-photo-state]:not([data-photo-state="ready"]) img {
+  width: min(65vw, 75dvh);
+  aspect-ratio: auto 4 / 3;
+}
+.viewerImage [data-photo-state]:not([data-photo-state="ready"]) img[width][height] { aspect-ratio: auto; }
+.page:not(.jazzrProof) .photoSelect [data-photo-state] {
+  --photo-skeleton-base: color-mix(in srgb, var(--proof-surface) 88%, white);
 }

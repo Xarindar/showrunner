@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { authorizeEmbedRequest, embedError, embedJson, EmbedRequestError, handleEmbedPreflight, type EmbedContext } from "@/lib/embed/gateway";
 import { publicPrintCollection } from "@/lib/prints/store";
 import { printEditorEnvironment } from "@/lib/prints/editor";
+import { hostedPrintSandboxEnabled } from "@/lib/prints/whcc";
 import { galleryShoppingSelection } from "@/lib/portfolio/purchases";
 import { recoverGalleryCheckout } from "@/lib/portfolio/checkout-recovery";
 import { galleryPrintScope, galleryPrintCollection, galleryPrintHeader } from "@/lib/prints/gallery-shop";
@@ -28,10 +29,11 @@ export async function GET(request: NextRequest) {
     const environment = await printEditorEnvironment(context.siteId);
     const grant = request.headers.get(galleryPrintHeader);
     if (grant !== null) {
-      const gallery = environment === "live" ? await galleryPrintCollection(context.siteId, grant) : null;
+      const preview = hostedPrintSandboxEnabled(context.siteId);
+      const gallery = environment === "live" || preview ? await galleryPrintCollection(context.siteId, grant) : null;
       if (!gallery) throw new EmbedRequestError("This gallery session is unavailable. Reopen the Print Shop from your gallery.", 404);
-      const editorEnabled = Boolean(await resolvePaymentProviderForSite(context.siteId, undefined, true).catch(() => null));
-      const response = embedJson({ ...gallery, editorEnabled }, context);
+      const editorEnabled = environment === "live" && Boolean(await resolvePaymentProviderForSite(context.siteId, undefined, true).catch(() => null));
+      const response = embedJson({ ...gallery, editorEnabled, checkoutPreviewEnabled: preview }, context);
       response.headers.set("Cache-Control", "private, no-store");
       return response;
     }

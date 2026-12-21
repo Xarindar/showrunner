@@ -1,0 +1,144 @@
+.guide {
+  --tutorial-surface: #fffdf8;
+  --tutorial-text: #203b34;
+  --tutorial-muted: #526961;
+  --tutorial-action: #304f48;
+  --tutorial-shade: rgb(9 25 21 / .64);
+  --tutorial-outline: rgb(255 255 255 / .74);
+  --tutorial-gesture-ink: #193c32;
+  --tutorial-shadow: 0 12px 32px rgb(9 29 25 / .2);
+  --tutorial-radius: 8px;
+  position: fixed;
+  inset: 0;
+  z-index: var(--gallery-tutorial-layer, 10);
+  overflow: clip;
+  pointer-events: none;
+  font-family: var(--font-geist-sans, system-ui), sans-serif;
+}
+
+.spotlight {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 9px;
+  box-shadow: 0 0 0 200vmax var(--tutorial-shade);
+  outline: 1px solid var(--tutorial-outline);
+}
+
+.guide:is([data-gallery-tutorial="control"], [data-gallery-tutorial="info"]) .spotlight { border-radius: 999px; }
+.guide[data-enter="true"] { animation: introIn 260ms ease-out both; }
+
+.finger {
+  position: absolute;
+  left: calc(50% - 17px);
+  top: calc(50% - 13px);
+  width: 42px;
+  height: auto;
+  overflow: visible;
+  filter: drop-shadow(0 2px 3px #0006);
+}
+.guide[data-gallery-tutorial="control"] .finger {
+  top: calc(50% - 5px);
+  left: calc(50% - 15px);
+  width: 36px;
+}
+
+.finger path {
+  fill: var(--tutorial-surface);
+  stroke: var(--tutorial-gesture-ink);
+  stroke-width: 4;
+  stroke-linejoin: round;
+  transform-origin: 89.43px 64.48px;
+  animation: tutorialTap 1250ms 2 ease-in-out both;
+}
+
+.finger circle {
+  fill: none;
+  stroke: white;
+  stroke-width: 4;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ripple 1250ms 2 ease-out both;
+}
+
+.bubble {
+  position: absolute;
+  width: min(18rem, calc(100% - 24px));
+  border-radius: var(--tutorial-radius);
+  background: var(--tutorial-surface);
+  color: var(--tutorial-text);
+  box-shadow: var(--tutorial-shadow);
+  pointer-events: auto;
+  text-align: left;
+  animation: introIn 180ms ease-out;
+}
+
+.bubble[data-positioned="false"] { visibility: hidden; }
+
+.arrow {
+  position: absolute;
+  top: 0;
+  width: 14px;
+  height: 14px;
+  background: inherit;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+.arrow[data-above="true"] { top: 100%; }
+.tipContent { max-height: calc(100dvh - 24px); overflow: auto; padding: 2px 18px 18px; }
+.guideActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  color: var(--tutorial-muted);
+  font-size: .8125rem;
+  font-weight: 450;
+  font-variant-numeric: tabular-nums;
+}
+
+.tipContent p {
+  margin: 0;
+  color: var(--tutorial-text);
+  font: 400 1.25rem/1.2 var(--jazzr-serif, var(--serif, "DM Serif Display", serif));
+  text-wrap: pretty;
+}
+
+.tipContent button {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--tutorial-action);
+  font: inherit;
+  cursor: pointer;
+}
+.tipContent .skip { padding-inline: 6px; margin-right: -6px; }
+.tipContent .skip:hover { text-decoration: underline; text-underline-offset: 3px; }
+.tipContent .next {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 -6px auto;
+  font-size: .9375rem;
+  font-weight: 550;
+}
+
+@keyframes introIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes tutorialTap {
+  0%, 68%, 100% { transform: translateY(10px) rotate(-9deg); }
+  25%, 33% { transform: translateY(0) scale(.9) rotate(-4deg); }
+}
+@keyframes ripple {
+  0%, 24% { opacity: 0; transform: scale(.45); }
+  30% { opacity: 1; }
+  72%, 100% { opacity: 0; transform: scale(2); }
+}
+
+@media (max-height: 600px) {
+  .guide[data-gallery-tutorial="panel"] { position: static; overflow: visible; }
+  .guide[data-gallery-tutorial="panel"] .bubble { position: static; width: 100%; visibility: visible; }
+  .guide[data-gallery-tutorial="panel"] :is(.spotlight, .arrow) { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bubble, .guide[data-enter="true"], .finger path, .finger circle { animation: none; }
+}

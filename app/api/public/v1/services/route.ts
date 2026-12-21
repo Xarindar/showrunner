@@ -16,7 +16,8 @@ export async function GET(request: NextRequest) {
       requireModuleId: "scheduling",
       rateLimit: { limit: 60, windowMinutes: 1 }
     });
-    return embedJson(await listPublicSchedulingCatalog(context.siteId), context);
+    const includeSessionPhotos = request.nextUrl.searchParams.get("include") === "sessionPhotos";
+    return embedJson(await listPublicSchedulingCatalog(context.siteId, { includeSessionPhotos }), context);
   } catch (error) {
     return embedError(error, { origin: context?.origin ?? null });
   }

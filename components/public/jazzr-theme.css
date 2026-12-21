@@ -10,5 +10,5 @@
   --jazzr-accent-soft: #e8eeeb;
   --jazzr-gallery: #202124;
   --jazzr-serif: "DM Serif Display", "Times New Roman", serif;
-  --jazzr-sans: Poppins, var(--font-geist-sans), sans-serif;
+  --jazzr-sans: Poppins, var(--font-geist-sans, system-ui), sans-serif;
 }

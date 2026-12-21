@@ -1,0 +1,44 @@
+.frame {
+  position: relative;
+  display: block;
+  min-width: 0;
+  border-radius: inherit;
+  --photo-base: var(--photo-skeleton-base, var(--jazzr-accent-soft, #e8eeeb));
+  --photo-glint: color-mix(in srgb, var(--photo-base) 62%, white);
+}
+.frame picture { display: block; border-radius: inherit; }
+.frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-color: var(--photo-base);
+  pointer-events: none;
+  transition: opacity 180ms ease-out;
+}
+.frame[data-photo-state="ready"]::after { opacity: 0; }
+.frame[data-photo-state="loading"]::after {
+  background-image: linear-gradient(105deg, transparent 25%, var(--photo-glint) 50%, transparent 75%);
+  background-size: 250% 100%;
+  background-position: 125% 0;
+  animation: photo-shimmer 1.8s ease-in-out 180ms infinite;
+}
+.frame:not([data-photo-state="ready"]) img { opacity: 0; }
+.fallback { display: none; }
+.frame[data-photo-state="error"] .fallback {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  color: inherit;
+  padding: .5rem;
+  font-size: .875rem;
+  text-align: center;
+  pointer-events: none;
+}
+@keyframes photo-shimmer { to { background-position: -125% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .frame::after { transition: none; }
+  .frame[data-photo-state="loading"]::after { animation: none; background-image: none; }
+}

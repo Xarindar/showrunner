@@ -180,10 +180,12 @@ test("open session galleries use studio pricing instead of a linked booking add-
   Object.assign(f.gallery, { packageProductId: null, purchasedOrder: null, purchasedOrderId: null, packageProduct: null, purchase: null,
     extraPhotoAddOnId: "user-addon", bookingId: "booking-a", booking: { siteId: "site-a", clientId: "client-a", status: "CONFIRMED" },
     extraPhotoAddOn: { id: "user-addon", siteId: "site-a", name: "My own label", deliverables: { finalPhotos: 1 }, pricingType: "PER_UNIT", priceCents: 1350, commerceProductId: "digital-product", commerceProduct: { siteId: "site-a", currency: "USD", type: "DIGITAL", status: "ACTIVE" } } });
-  const db = { studioDownloadPrice: 1850, portfolioGalleryAccess: { findFirst: async () => f.access } };
+  const db = { mediaAssetVariant: { findMany: async () => [{ assetId: f.asset.id, width: 720, height: 480 }] }, studioDownloadPrice: 1850, portfolioGalleryAccess: { findFirst: async () => f.access } };
   const api = load(db);
   const first = await api.getProofSelection("token-a");
   assert.equal(first.extraImagePriceCents, 1850);
+  assert.equal(first.items[0].width, 720);
+  assert.equal(first.items[0].height, 480);
   (f.gallery as any).extraPhotoAddOn.priceCents = 2250;
   assert.equal((await api.getProofSelection("token-a")).extraImagePriceCents, 1850);
   db.studioDownloadPrice = 2000;
@@ -209,6 +211,7 @@ test("session links quote and sell extra downloads without a booking add-on, the
   let productQuery: any;
   let createdOrder: any;
   const db: any = {
+    mediaAssetVariant: { findMany: async () => [] },
     $queryRaw: async () => [],
     portfolioGallery: { update: async ({ data }: any) => Object.assign(f.gallery, data) },
     portfolioGalleryAccess: { findFirst: async () => f.access, updateMany: async () => ({ count: 1 }) },

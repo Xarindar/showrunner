@@ -176,3 +176,5 @@ button.addressSuggestionRow:is(:hover, :focus-visible) { background: var(--print
 }
 @media (min-width: 700px) { .checkout { --print-edge: 32px; } }
 @media (min-width: 1000px) { .checkout { --print-edge: 48px; } }
+
+.proof [data-photo-state]:not([data-photo-state="ready"]) { width: min(100%, 240px); aspect-ratio: 4 / 3; }
