@@ -6,11 +6,14 @@ import { warning, type ModuleHealthCheck } from "@/lib/platform-health";
 
 export const getHealth: ModuleHealthCheck = async ({ settings }) => {
   const warnings = [];
-  const activeFormCount = await prisma.form.count({ where: { siteId: settings.siteId, status: FormStatus.ACTIVE } });
+  const [formCount, activeFormCount] = await Promise.all([
+    prisma.form.count({ where: { siteId: settings.siteId } }),
+    prisma.form.count({ where: { siteId: settings.siteId, status: FormStatus.ACTIVE } })
+  ]);
 
-  if (activeFormCount === 0) {
+  if (formCount > 0 && activeFormCount === 0) {
     warnings.push(
-      warning("No active forms", "Forms are enabled, but no form is active for public visitors.", "warning", "forms", "/admin/modules/forms")
+      warning("No active forms", "Publish a form before sharing it with clients.", "warning", "forms", "/admin/modules/forms")
     );
   }
 

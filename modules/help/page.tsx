@@ -1,23 +1,16 @@
 import Link from "next/link";
 import { ChevronDown } from "lucide-react";
-import { getPlatformStatus, platformFoundationItems, type PlatformWarningSeverity } from "@/lib/platform-status";
+import { getPlatformStatus, type PlatformWarningSeverity } from "@/lib/platform-status";
 import { getSiteSettings } from "@/lib/site";
-import { moduleIcons } from "@/shell/modules";
-import { ButtonLink, Card, Table } from "@/components/ui";
+import { Badge, ButtonLink, Card, Table } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
-
-function warningPillClassName(severity: PlatformWarningSeverity) {
-  if (severity === "critical") return "ui-badge ui-badge-danger";
-  if (severity === "warning") return "ui-badge ui-badge-warning";
-  return "ui-badge";
-}
 
 const commonWorkflows = [
 {
   label: "Add or edit services",
   href: "/admin/modules/services",
-  detail: "Update base services, categories, tags, and packages."
+  detail: "Edit sessions, prices and included photos."
 },
 {
   label: "Set appointment rules",
@@ -41,13 +34,13 @@ const commonWorkflows = [
 },
 {
   label: "Create a client gallery",
-  href: "/admin/modules/portfolio",
-  detail: "Create and publish the gallery, add media-backed items, issue access links, then open the public gallery or token route."
+  href: "/admin/modules/clients",
+  detail: "Open the client and add photos to their session gallery. Check selection options before sharing the private link."
 },
 {
   label: "Review conversion activity",
   href: "/admin/modules/analytics",
-  detail: "Review automatic and manual events, attribution, goals, CSV export, adapter IDs, and retention policy."
+  detail: "See where visitors came from and which actions they took."
 }];
 
 
@@ -56,143 +49,64 @@ export default async function HelpPage() {
   const platformStatus = await getPlatformStatus(settings);
   const warningPriority = { critical: 0, warning: 1, info: 2 } satisfies Record<PlatformWarningSeverity, number>;
   const warnings = [...platformStatus.warnings].sort((left, right) => warningPriority[left.severity] - warningPriority[right.severity]);
-  const enabledModules = platformStatus.modules.filter((item) => item.enabled);
+  const enabledRoutes = new Set(platformStatus.modules.filter(item => item.enabled).map(item => item.module.href));
+  const workflows = commonWorkflows.filter(item => [...enabledRoutes].some(route => item.href === route || item.href.startsWith(route + "/")));
 
   return (
     <div className="stack">
       <header className="page-header">
         <div>
-          <p className="eyebrow">Help</p>
           <h1>Help</h1>
-          <p>Setup status, active warnings, and common workflows for the modules enabled in this admin.</p>
         </div>
         <ButtonLink href="/admin/modules/settings" variant="secondary">
           Settings
         </ButtonLink>
       </header>
 
-      <section className="help-status-strip" aria-label="Readiness snapshot">
-        <span>
-          <strong>{platformStatus.enabledCount}</strong> modules enabled
-        </span>
-        <span>
-          <strong>{platformStatus.liveCount}</strong> live or mixed
-        </span>
-        <span>
-          <strong>{platformStatus.manualCount}</strong> manual mode
-        </span>
-        <span className={warnings.length ? "help-status-alert" : undefined}>
-          <strong>{warnings.length}</strong> setup warnings
-        </span>
-      </section>
-
       <Card as="section">
         <div className="page-header">
           <div>
-            <h2 className="section-title">Current setup notes</h2>
-            <p>Warnings combine manifest readiness with live configuration and data checks.</p>
+            <h2 className="section-title">Needs attention</h2>
           </div>
         </div>
         {warnings.length ?
         <Table>
             <thead>
               <tr>
-                <th>Severity</th>
-                <th>Area</th>
-                <th>Detail</th>
+                <th>Issue</th>
+                <th>What to do</th>
               </tr>
             </thead>
             <tbody>
               {warnings.map((item) =>
             <tr key={`${item.moduleId || "platform"}-${item.title}`}>
                   <td>
-                    <span className={warningPillClassName(item.severity)}>{item.severity}</span>
+                    <strong>{item.title}</strong>
+                    {item.severity === "critical" && <Badge tone="danger">Urgent</Badge>}
                   </td>
-                  <td>{item.title}</td>
-                  <td>{item.href ? <Link href={item.href}>{item.detail}</Link> : item.detail}</td>
+                  <td>{item.detail} {item.href && <Link href={item.href}>Review {item.title.toLowerCase()}</Link>}</td>
                 </tr>
             )}
             </tbody>
           </Table> :
 
-        <p className="empty-state">No setup warnings are active.</p>
+        <p className="empty-state">No issues need attention.</p>
         }
-      </Card>
-
-      <Card as="section">
-        <h2 className="section-title">Enabled modules</h2>
-        <Table>
-          <thead>
-            <tr>
-              <th>Module</th>
-              <th>Readiness</th>
-              <th>Mode</th>
-              <th>Notes</th>
-            </tr>
-          </thead>
-          <tbody>
-            {enabledModules.map((item) => {
-              const Icon = moduleIcons[item.module.icon];
-
-              return (
-                <tr key={item.module.id}>
-                  <td>
-                    <Link className="help-module-link" href={item.module.href}>
-                      <Icon size={16} aria-hidden="true" />
-                      {item.module.label}
-                    </Link>
-                  </td>
-                  <td>
-                    <span className={item.pillClassName}>{item.readinessLabel}</span>
-                  </td>
-                  <td>{item.modeLabel}</td>
-                  <td>
-                    {item.module.readiness.primaryGap ||
-                    item.module.readiness.summary ||
-                    (item.hasPublicRoute ? "Public route declared." : "Admin-only surface.")}
-                  </td>
-                </tr>);
-
-            })}
-          </tbody>
-        </Table>
       </Card>
 
       <Card as="section">
         <h2 className="section-title">Common workflows</h2>
         <Table>
           <tbody>
-            {commonWorkflows.map((workflow) =>
+            {workflows.map((workflow) =>
             <tr key={workflow.label}>
-                <td>{workflow.label}</td>
-                <td>
-                  Go to <Link href={workflow.href}>{workflow.href.replace("/admin/modules/", "")}</Link>. {workflow.detail}
-                </td>
+                <td><Link href={workflow.href}>{workflow.label}</Link></td>
+                <td>{workflow.detail}</td>
               </tr>
             )}
           </tbody>
         </Table>
       </Card>
-
-      <details className="ui-disclosure">
-        <summary>
-          <span>Security and compliance foundations</span>
-          <small>{platformFoundationItems.length} platform safeguards</small>
-          <ChevronDown aria-hidden="true" className="ui-disclosure-caret" size={16} />
-        </summary>
-        <div className="foundation-list">
-          {platformFoundationItems.map((item) =>
-          <div className="foundation-row" key={item.key}>
-              <span className={item.status === "schema-ready" ? "ui-badge ui-badge-success" : "ui-badge ui-badge-warning"}>{item.status.replaceAll("-", " ")}</span>
-              <span>
-                <strong>{item.title}</strong>
-                <small>{item.detail}</small>
-                <small>Models: {item.models.join(", ")}</small>
-              </span>
-            </div>
-          )}
-        </div>
-      </details>
 
       <details className="ui-disclosure">
         <summary>
@@ -201,8 +115,7 @@ export default async function HelpPage() {
           <ChevronDown aria-hidden="true" className="ui-disclosure-caret" size={16} />
         </summary>
         <p className="ui-disclosure-note">
-          Check that the service is active, weekly availability exists, there is no blockout, minimum notice has passed,
-          the selected date is inside the advance booking window, and no appointment or buffer is already using that time.
+          Check the session is active and the time falls within your booking hours and notice rules. Then check for other bookings or closures.
         </p>
       </details>
     </div>);

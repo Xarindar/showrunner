@@ -16,7 +16,18 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   const sequence = useRef(0);
   useEffect(() => {
     // Native modal dialogs make the rest of the page inert, including a shell toast.
-    const update = () => setDialog(Array.from(document.querySelectorAll<HTMLDialogElement>("dialog[open]")).at(-1) ?? null);
+    let stack = Array.from(document.querySelectorAll<HTMLDialogElement>(".showrunner-admin dialog:modal"));
+    const update = (records: MutationRecord[] = []) => {
+      const active = [...document.querySelectorAll<HTMLDialogElement>(".showrunner-admin dialog:modal")];
+      stack = stack.filter(dialog => active.includes(dialog));
+      for (const record of records) {
+        const dialog = record.target;
+        if (record.type !== "attributes" || !(dialog instanceof HTMLDialogElement) || !active.includes(dialog)) continue;
+        stack = [...stack.filter(entry => entry !== dialog), dialog];
+      }
+      stack.push(...active.filter(dialog => !stack.includes(dialog)));
+      setDialog(stack.at(-1) ?? null);
+    };
     const observer = new MutationObserver(update);
     observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] });
     update();

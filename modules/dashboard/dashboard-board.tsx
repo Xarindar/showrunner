@@ -296,7 +296,6 @@ export function DashboardWidgetsBoard({ cards, catalogGroups }: DashboardWidgets
       <div className="dashboard-quickcards-toolbar">
         <div>
           <h2>Widgets</h2>
-          <p>Arrange the information you want close at hand.</p>
         </div>
         <div className="dashboard-quickcards-actions">
           {saveStatus ? (

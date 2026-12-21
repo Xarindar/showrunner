@@ -164,7 +164,7 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, chil
         </p>
         {q ? q.live
           ? <form action={pay}><Button type="submit" className="checkout-primary-action" aria-busy={opening} disabled={opening}>Continue to payment</Button></form>
-          : <Button type="button" disabled>Awaiting Live Key</Button>
+          : <Button type="button" disabled>Test mode · No payment</Button>
           : <Button type="submit" className="checkout-primary-action" form="shipping-address" aria-busy={pending} disabled={pending}>Calculate total</Button>}
         {(q ? paid.error : !pending && state.error) && <p className={styles.footerStatus} role="alert">{q ? paid.error : state.error}</p>}
       </div>

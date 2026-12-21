@@ -157,7 +157,7 @@ export default async function TestimonialsPage({ searchParams }: TestimonialsPag
           <Star size={22} />
           <h3>{featuredCount} featured</h3>
           <p className="lead lead-compact">
-            Approved quotes shown in the homepage proof block.
+            Approved quotes marked for featured display.
           </p>
         </Card>
       </EqualGrid>

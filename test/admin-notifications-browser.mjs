@@ -3,10 +3,12 @@ import { createRequire } from "node:module";
 import { readFileSync, mkdtempSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const require = createRequire(import.meta.url);
 const { build } = require("esbuild");
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
+const playwright = process.env.PLAYWRIGHT_MODULE;
+const { chromium } = await import(playwright ? pathToFileURL(resolve(playwright)).href : "playwright");
 const output = resolve(mkdtempSync(resolve(tmpdir(), "showrunner-notifications-")), "fixture");
 const captures = resolve(".impeccable/review/notifications");
 mkdirSync(captures, { recursive: true });
@@ -26,6 +28,7 @@ await build({
     function Fixture() {
       const notify = useNotify();
       const [open, setOpen] = useState(false);
+      const [second, setSecond] = useState(false);
       const [revision, setRevision] = useState(0);
       const [state, action] = useActionState(async () => ({error: 'Save failed. Try again.'}), {error: ''});
       return <main id="admin-main" tabIndex={-1} className="admin-main">
@@ -37,8 +40,12 @@ await build({
         <Button onClick={() => notify('Saved.')}>Show success</Button>
         <Button onClick={() => notify('Connection failed. Try again.', 'danger')}>Show error</Button>
         <Button onClick={() => setOpen(true)}>Open dialog</Button>
+        <Modal open={second} onClose={() => setSecond(false)} title="Second dialog">
+          <Button onClick={() => notify('Second dialog failed.', 'danger')}>Save second dialog</Button>
+        </Modal>
         <Modal open={open} onClose={() => setOpen(false)} title="Editing">
           <Button onClick={() => notify('Dialog save failed. Try again.', 'danger')}>Save in dialog</Button>
+          <Button onClick={() => setSecond(true)}>Open second dialog</Button>
         </Modal>
       </main>;
     }
@@ -110,6 +117,13 @@ try {
   await page.screenshot({ path: `${captures}/dialog-desktop.png`, animations: "disabled" });
   await dismiss();
   assert.equal(await dialog.evaluate(element => element === document.activeElement), true, "Dismissing a focused toast returns focus to its dialog");
+  await dialog.getByRole("button", { name: "Open second dialog" }).click();
+  const secondDialog = page.getByRole("dialog", { name: "Second dialog" });
+  await secondDialog.getByRole("button", { name: "Save second dialog" }).click();
+  await secondDialog.getByRole("alert").waitFor();
+  await dismiss();
+  await page.keyboard.press("Escape");
+  await dialog.getByRole("button", { name: "Open second dialog" }).waitFor();
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Show error", exact: true }).click();
   await page.locator("main + .admin-notifications .admin-notification").waitFor();

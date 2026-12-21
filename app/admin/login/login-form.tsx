@@ -14,13 +14,7 @@ export function LoginForm() {
 
   return (
     <Card action={action} className="login-card" as="form" bodyClassName="form-grid">
-      <div>
-        <p className="eyebrow">Admin</p>
-        <h1 className="ui-title-lg ui-title-tight">Sign in</h1>
-        <p className="lead lead-compact">
-          Manage content, media, services, hours, and bookings.
-        </p>
-      </div>
+      <h1 className="ui-title-lg ui-title-tight">Sign in</h1>
 
       {state.error ? <Notification tone="danger" eventKey={state}>{state.error}</Notification> : null}
 

@@ -146,7 +146,7 @@ export function PaymentsWorkspace({
     : "Tax off";
   const shippingSummary = checkoutTotals.shippingEnabled
     ? `${checkoutTotals.shippingLabel} ${moneyLabel(checkoutTotals.shippingFlatCents)}`
-    : "Shipping off";
+    : "Flat shipping off";
   const activeCheckoutLabel = checkout.providers.find((provider) => provider.value === checkout.active)?.label;
 
   return (
@@ -186,7 +186,7 @@ export function PaymentsWorkspace({
                 ) : null}
                 {provider.connected && provider.webhookMissing ? (
                   <span className="ui-badge ui-badge-warning">
-                    {provider.provider === "SQUARE" ? "Add webhook key" : "Webhook needs setup"}
+                    {provider.provider === "SQUARE" ? "Add payment update key" : "Payment updates need setup"}
                   </span>
                 ) : null}
               </span>
@@ -258,7 +258,7 @@ export function PaymentsWorkspace({
         </SettingRow>
 
         <SettingRow
-          description={`${taxSummary} · ${shippingSummary} — shown in cart and checkout totals.`}
+          description={`${taxSummary} · ${shippingSummary} · WHCC calculates print shipping by address.`}
           title="Tax & shipping">
           <Button onClick={() => setActive({ kind: "checkoutTotals" })} size="sm" type="button" variant="secondary">
             Edit

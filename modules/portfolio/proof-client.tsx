@@ -432,14 +432,14 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
             "If this persists, contact your photographer."}</p>
         </div>
         {ready && <p>Downloads are available for 14 days after your selections are finalized, until <time dateTime={purchase.downloadExpiresAt}>{purchase.downloadExpiresLabel}</time>.</p>}
-        {!jazzrReady && <div className={styles.handoffDetails}><strong>{view.gallery.title}</strong><span>{count} {count === 1 ? "photo" : "photos"}{size ? ` · ZIP · ${size}` : ""}</span></div>}
+        <div className={styles.handoffDetails}><strong>{view.gallery.title}</strong><span>{count} {count === 1 ? "photo" : "photos"}{size ? ` · ZIP · ${size}` : ""}</span></div>
         {preparing && <div className={styles.archiveProgress} aria-hidden="true" />}
         {error && <p className={styles.error} role="alert">{error}</p>}
         <div className={`${styles.handoffActions} ${ready ? styles.readyActions : ""}`}>
           {ready ? <>
-            <ButtonAnchor download href={`${endpoint}/bundle`} referrerPolicy="no-referrer"><Download size={17} aria-hidden="true" /> Download ZIP</ButtonAnchor>
+            <ButtonAnchor download href={`${endpoint}/bundle`} referrerPolicy="no-referrer"><Download size={17} aria-hidden="true" /> Download photos</ButtonAnchor>
             {printShop}
-            <Button onClick={() => void shareGallery()} type="button" variant="secondary"><Share2 size={17} aria-hidden="true" /> Share</Button>
+            <Button onClick={() => void shareGallery()} type="button" variant="secondary"><Share2 size={17} aria-hidden="true" /> Share gallery link</Button>
           </> : <>
             {released && bundle && !preparing && <Button onClick={() => void prepareBundle(true)} type="button">Retry preparation</Button>}
             {canRetryCheckout && <Button disabled={submitting} onClick={() => void finalize()} type="button">{submitting ? "Checking checkout…" : "Resume or renew checkout"}</Button>}
@@ -447,7 +447,7 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
             {printShop}
           </>}
         </div>
-        {ready && !jazzrReady && <p className={styles.deliveryTip}>Open the ZIP to find your original photos.</p>}
+        {ready && <p className={styles.deliveryTip}>Anyone with the gallery link can access the photos until it expires.</p>}
         {shareNotice && <p className={styles.deliveryTip} role="status">{shareNotice}</p>}
         {shareText && <label className={styles.copyMessage}>Copy this message to share your photos
           <textarea readOnly rows={3} value={shareText} onFocus={event => event.currentTarget.select()} />
@@ -604,7 +604,7 @@ export function ProofClient({ initialView, token, prints, printShopHref, brand =
           {currentHint === "close" && <ProofTutorialHint step={currentHint} target={tutorialClose} onSkip={finishTutorial} onNext={finishTutorial} />}
         </> : null}
       </Dialog>
-      <Modal className={styles.confirmDialog} onClose={() => setPendingExtraId(null)} open={pendingExtraId !== null} title="Package limit reached">
+      <Modal className={styles.confirmDialog} onClose={() => setPendingExtraId(null)} open={pendingExtraId !== null} title="Add an extra photo?">
         <div className={styles.confirmBody}>
           <p>You’ve reached your package limit. Add this photo for <strong>{money(extraPrice, currency)}</strong>?</p>
           <p>After you accept, additional photos will be added to your cart at {money(extraPrice, currency)} each without asking again.</p>

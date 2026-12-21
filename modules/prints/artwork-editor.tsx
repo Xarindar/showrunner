@@ -82,7 +82,7 @@ export function ArtworkEditor({ offers, categories, hasPhotos, productModule }: 
                   <Image unoptimized width={48} height={48} src={`/api/media/assets/${encodeURIComponent(offer.mediaAssetId)}?variant=CARD`} alt="" />
                   <strong>{offer.title}</strong>
                 </div></td>
-                <td data-mobile-column><span className={offer.published ? "ui-badge ui-badge-success" : "ui-badge"}>{offer.published ? "Published" : "Draft"}</span></td>
+                <td data-mobile-column><span className={offer.published ? "ui-badge ui-badge-success" : "ui-badge"}>{offer.id.startsWith("print-sandbox-") ? "Test sample" : offer.published ? "Published" : "Draft"}</span></td>
                 <td>{categoryName(offer.categoryId)}</td>
                 <td>{new Set(offer.options.map(option => printProduct(option).id)).size}</td>
                 <td data-mobile-column>{productModule ? edit : <form action={move} className="ui-inline-actions">

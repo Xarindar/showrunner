@@ -11,7 +11,6 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { useCatalogTablePagination } from "./use-catalog-table-pagination";
 
 export type ServicePackageTablePackage = {
-  bookingPath: string;
   categories: string[];
   description: string;
   durationMinutes: number;
@@ -42,7 +41,6 @@ function packageMatchesSearch(servicePackage: ServicePackageTablePackage, search
   if (!searchQuery) return true;
   const haystack = [
     servicePackage.name,
-    servicePackage.bookingPath,
     servicePackage.description,
     ...servicePackage.categories,
     ...servicePackage.tags,

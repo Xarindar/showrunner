@@ -32,8 +32,8 @@ export default async function ProofPage({ params }: { params: Promise<{ token: s
     if (!delivery) notFound();
     return <main className={styles.page}>
       <header className={styles.header}><div className={styles.brand}>{settings.logoImageUrl ? <Image alt={settings.businessName} height={70} width={280} src={settings.logoImageUrl} unoptimized referrerPolicy="no-referrer" /> : <span>{settings.businessName}</span>}</div></header>
-      <section className={styles.downloads} aria-labelledby="gallery-setup-title"><h1 id="gallery-setup-title">{delivery.title}</h1><p>Your photographer is finishing your photo-selection options. Please check back soon.</p></section>
-      <aside aria-label="Selection summary" className={styles.summary}><strong>Photo selection is being prepared</strong></aside>
+      <section className={styles.downloads} aria-labelledby="gallery-setup-title"><h1 id="gallery-setup-title">{delivery.title}</h1><p>Contact your photographer to get access to these photos.</p></section>
+      <aside aria-label="Selection summary" className={styles.summary}><strong>Photo selection unavailable</strong></aside>
     </main>;
   }
   const jazzr = await prisma.siteDomain.findFirst({ where: { siteId: settings.siteId, hostname: "admin.jazzrphotography.com" }, select: { id: true } });

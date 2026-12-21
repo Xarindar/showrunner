@@ -121,7 +121,7 @@ function parsePreviewTokens(value: string) {
 
   const parsed = JSON.parse(value);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("Token JSON must be an object.");
+    throw new Error("Sample values (JSON) must be an object.");
   }
 
   return Object.fromEntries(
@@ -295,7 +295,7 @@ export default async function CommunicationsPage({ searchParams }: Communication
         <textarea id="template-body" name="body" required />
       </div>
       <div className="ui-field">
-        <label htmlFor="template-tokens">Allowed tokens</label>
+        <label htmlFor="template-tokens">Available email fields</label>
         <input id="template-tokens" name="tokens" placeholder="businessName, customerName, appointmentTime" />
       </div>
       <div className="module-modal-actions">
@@ -329,7 +329,7 @@ export default async function CommunicationsPage({ searchParams }: Communication
         </select>
       </div>
       <div className="ui-field">
-        <label htmlFor="preview-tokens">Token JSON</label>
+        <label htmlFor="preview-tokens">Sample values (JSON)</label>
         <textarea id="preview-tokens" name="tokensJson" defaultValue={previewTokensText} />
       </div>
       <div className="module-modal-actions">
@@ -471,16 +471,10 @@ export default async function CommunicationsPage({ searchParams }: Communication
         <Card>
           <Mail size={22} />
           <h3>{activeTemplateCount} active templates</h3>
-          <p className="lead lead-compact">
-            Ready for booking, order, invoice, form, and admin notification flows.
-          </p>
         </Card>
         <Card>
           <MessageSquareText size={22} />
           <h3>{sentCount} sent emails</h3>
-          <p className="lead lead-compact">
-            Actual outbox rows marked sent by the email processor.
-          </p>
         </Card>
         <Card>
           <ShieldOff size={22} />
@@ -494,10 +488,7 @@ export default async function CommunicationsPage({ searchParams }: Communication
       <section className="email-builder-launchpad" aria-labelledby="email-builder-heading">
         <div className="email-builder-launchpad-header">
           <div>
-            <h2 className="section-title" id="email-builder-heading">Visual email playground</h2>
-            <p>
-              Open any email in a full-screen builder with blocks, text tools, token insertion, preview, and text fallback.
-            </p>
+            <h2 className="section-title" id="email-builder-heading">Edit emails</h2>
           </div>
           <span className="ui-badge">{emailTemplates.length} email templates</span>
         </div>
@@ -595,7 +586,7 @@ export default async function CommunicationsPage({ searchParams }: Communication
                     <strong>{template.name}</strong>
                     <br />
                     <span className="muted-text">
-                      {template.key ? `System key: ${template.key}` : stringArrayCsv(template.tokens) || "No token allowlist"}
+                      {template.key ? `Template ID: ${template.key}` : stringArrayCsv(template.tokens) || "No custom fields"}
                     </span>
                   </td>
                   <td>
@@ -702,7 +693,7 @@ export default async function CommunicationsPage({ searchParams }: Communication
       <Card as="section" bodyClassName="ui-stack">
           <div className="page-header compact-header">
             <div>
-              <h2 className="section-title">Actual outbox delivery</h2>
+              <h2 className="section-title">Email delivery</h2>
             </div>
             <ModuleActionModals
               items={[

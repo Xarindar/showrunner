@@ -6,6 +6,7 @@ import { Plus } from "lucide-react";
 import { requireAdmin } from "@/lib/auth";
 import { isMediaUploadDriverConfigured, mediaAssetDisplayUrl } from "@/lib/media";
 import { prisma } from "@/lib/prisma";
+import { resolvePaymentProviderForSite } from "@/lib/payments/registry";
 import { getSiteSettings } from "@/lib/site";
 import { ButtonLink, type AssetPickerAsset, type SelectMenuOption } from "@/components/ui";
 import { toggleServiceAction } from "./actions";
@@ -83,7 +84,6 @@ function toServiceCatalogTableService(service: ServiceCatalogItem): ServiceCatal
     service.hourlyRate ? servicePriceCents(service) : service.priceCents
   ];
   return {
-    bookingPath: "Online booking unavailable",
     category: serviceCategory(service) || "Uncategorized",
     description: service.description || "",
     durationMinutes: service.durationMinutes,
@@ -103,7 +103,6 @@ function toServicePackageTablePackage(servicePackage: ServicePackageWithItems): 
   const durationMinutes = servicePackage.items.reduce((total, item) => total + item.quantity * item.service.durationMinutes, 0);
 
   return {
-    bookingPath: "Online booking unavailable",
     categories: servicePackageCategories(servicePackage),
     description: servicePackage.description,
     durationMinutes,
@@ -137,7 +136,7 @@ export default async function SchedulingPage({ searchParams, section }: Scheduli
     const query = new URLSearchParams(Object.entries(params).filter(([key, value]) => key !== "tab" && value !== undefined) as [string, string][]);
     redirect(`/admin/modules/services/${params.tab}${query.size ? `?${query}` : ""}`);
   }
-  const [services, servicePackages, serviceCategories, mediaAssets] = await Promise.all([
+  const [services, servicePackages, serviceCategories, mediaAssets, checkoutProvider, hours] = await Promise.all([
     prisma.service.findMany({
       where: { siteId: settings.siteId, isOneOff: false },
       include: { hourlyRate: true },
@@ -162,7 +161,9 @@ export default async function SchedulingPage({ searchParams, section }: Scheduli
       where: { siteId: settings.siteId, deletedAt: null, isPrivate: false },
       orderBy: { createdAt: "desc" },
       take: 40
-    })
+    }),
+    resolvePaymentProviderForSite(settings.siteId, undefined, true),
+    prisma.availabilityRule.count({ where: { siteId: settings.siteId } })
   ]);
 
   const searchQuery = (params.q || "").trim().slice(0, 120);
@@ -218,6 +219,8 @@ export default async function SchedulingPage({ searchParams, section }: Scheduli
   const servicesContent = (
     <ServiceCatalogTable
       categoryOptions={categoryOptions}
+      onlineBookingStatus={!services.some(service => service.isActive) ? "Add an active session" :
+        !hours ? "Set booking hours" : !checkoutProvider ? "Connect payments for online bookings" : "Online booking configured"}
       createAction={
         <ButtonLink href="/admin/modules/services/new" size="sm">
           <Plus size={15} />

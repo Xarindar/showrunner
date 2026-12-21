@@ -26,6 +26,6 @@ test("unconfigured client links use the branded preparation page instead of lega
   runInNewContext(source, { exports, require: (id: string) => mocks[id] ?? require(id) });
   const html = renderToStaticMarkup(await exports.default!({ params: Promise.resolve({ token: "private-token" }) }));
   assert.match(html, /Photo Studio/); assert.match(html, /Family session/);
-  assert.match(html, /Photo selection is being prepared/);
+  assert.match(html, /Photo selection unavailable/);
   assert(!html.includes("private-original")); assert(!html.includes("private.jpg"));
 });

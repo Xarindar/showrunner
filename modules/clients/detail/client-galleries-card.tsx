@@ -291,11 +291,11 @@ export function ClientSessionDetail({ clientId, initialWorkspace, initialGallery
           {gallery ? <>
             <p className={styles.help}>{gallery.photoCount} photos · Private gallery link</p>
             {gallery.allPhotosIncluded ? <p className={styles.help}>All photos in this gallery are included. The client goes straight to downloads.</p> : gallery.selectionAllowance !== null ? <p className={styles.help}>{gallery.packageName}: {gallery.selectionAllowance} included photos / {currencyAmount(gallery.extraPhotoPriceCents, gallery.selectionCurrency)} per extra photo</p> : null}
-            <p className={styles.help}>Only share this link with the client. Photos are viewed in the gallery, not attached to the email.</p>
-            {!gallery.selectionReady ? <p className={styles.help}>Photo selection is unavailable for this session.</p> : <div className={styles.actions}>
+            <p className={styles.help}>Anyone with this link can view the gallery. Share it only with your client.</p>
+            {!gallery.selectionReady ? <p className={styles.help}>Set the included photos and any extra photo price before sharing this gallery.</p> : <div className={styles.actions}>
               {gallery.accessPath ? <><Button disabled={busy || uploading || sending} onClick={copyLink} size="sm" type="button" variant="secondary"><Copy aria-hidden="true" size={15} />Copy client link</Button><a className={styles.openLink} href={gallery.accessPath} rel="noreferrer" target="_blank">Preview gallery <ExternalLink aria-hidden="true" size={14} /></a></> : <Button disabled={busy || uploading || sending} onClick={createLink} size="sm" type="button" variant="secondary">Create client link</Button>}
             </div>}
-            {imageStatus !== "Ready" ? <p className={styles.help}>Email becomes available once all session images are ready.</p> : !workspace.canSendEmail ? <p className={styles.help}>Email delivery requires Communications and a valid client email.</p> : null}
+            {imageStatus !== "Ready" ? <p className={styles.help}>Email becomes available once all session images are ready.</p> : !workspace.canSendEmail ? <p className={styles.help}>Check the client’s email address and email setup before sending.</p> : null}
           </> : null}
           <footer className="module-modal-actions"><Button disabled={sending || busy} onClick={() => setSendOpen(false)} type="button" variant="secondary">Cancel</Button><Button disabled={!gallery?.selectionReady || sending || busy || uploading || !workspace.canSendEmail || imageStatus !== "Ready"} onClick={sendEmail} type="button"><Mail aria-hidden="true" size={15} />{sending ? "Queuing…" : "Send email"}</Button></footer>
         </div>

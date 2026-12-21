@@ -169,8 +169,8 @@ function collectPlatformWarnings(): PlatformWarning[] {
   if (envLooksDefault(process.env.AUTH_SECRET) || (process.env.AUTH_SECRET?.length ?? 0) < 32) {
     warnings.push(
       warning(
-        "AUTH_SECRET should be hardened",
-        "Set a unique AUTH_SECRET of at least 32 characters. Production sign-in requires it.",
+        "Sign-in settings need attention",
+        "Contact support to finish configuring sign-in.",
         process.env.NODE_ENV === "production" ? "critical" : "info",
         "settings",
         "/admin/modules/settings"

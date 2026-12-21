@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useId, useState } from "react";
-import { ArrowLeft, ExternalLink, Loader2, ShieldCheck } from "lucide-react";
+import { ArrowLeft, ExternalLink, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
@@ -27,7 +27,7 @@ export function buildConnectWizards(): Record<Exclude<WizardConfig["provider"], 
   const paypalLink = { href: "https://developer.paypal.com/dashboard/applications/live", label: "Open PayPal apps" };
   const environment = (name: string, live: string): WizardStep => ({ kind: "field", title: "Choose live payments or testing",
     lead: "Choose Live to accept real payments. Sandbox is for testing with your processor's test account.",
-    field: { name, label: "Payment environment", options: [{ value: live, label: "Live payments" }, { value: "sandbox", label: "Sandbox (testing)" }] } });
+    field: { name, label: "Payment environment", options: [{ value: live, label: "Live payments" }, { value: "sandbox", label: "Test payments" }] } });
   return {
     STRIPE: { provider: "STRIPE", name: "Stripe", action: connectStripeAction, steps: [
       { kind: "intro", title: "Start with your Stripe account", lead: "Use an account owned by your business. If you already have one, sign in and continue here.",
@@ -110,8 +110,7 @@ export function ConnectWizard({ config, defaultUseForCheckout, onClose, open }: 
         <div className="pay-wizard">
           {lab && state.message && <Notification eventKey={state}>{state.message}</Notification>}
           <h3 className="ui-zero">{config.name} is connected</h3>
-          <p className="pay-step-lead">Your credentials are stored encrypted in this deployment. You can replace them or disconnect from {lab ? "WHCC settings" : "Payments"} at any time.</p>
-          {!lab && <p className="pay-step-lead">{useForCheckout ? "This account is selected for new checkouts. " : "Your checkout account choice has not changed. "}No test payment was charged. Complete a sandbox checkout before relying on a new connection.</p>}
+          {!lab && <p className="pay-step-lead">{useForCheckout ? "New checkouts use this account. " : ""}Verify checkout before taking payments.</p>}
           <div className="module-modal-actions"><Button onClick={close} type="button">Done</Button></div>
         </div>
       ) : (
@@ -148,7 +147,6 @@ export function ConnectWizard({ config, defaultUseForCheckout, onClose, open }: 
               {!lab && <>
               <input name="squareLocationId" type="hidden" value={locationId} />
               <label className="ui-checkbox-row"><input checked={useForCheckout} name="useForCheckout" onChange={(event) => setUseForCheckout(event.target.checked)} type="checkbox" />Use this account for new checkouts</label></>}
-              <p className="pay-secure-note"><ShieldCheck size={16} />Verified with {config.name}, then stored encrypted.</p>
               {!lab && <p className="pay-step-lead">A failed check keeps your saved connection. Replacing an account can prevent refunds for earlier payments. Finish outstanding payments and refunds before switching accounts.</p>}
               {state.status === "error" ? <Notification tone="danger" eventKey={state}>{state.message}</Notification> : null}
             </form> : null}

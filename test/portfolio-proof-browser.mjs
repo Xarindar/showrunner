@@ -424,7 +424,7 @@ await confirm.getByRole('button',{name:'Confirm',exact:true}).evaluate(button=>{
 await page.waitForURL('https://pay.example/checkout');assert.equal(postCount,1);
 await page.goto('https://proof-fixture.example/proofs/payment-return?checkout=success');await page.waitForURL('https://proof-fixture.example/proofs/synthetic-private-token');
 await page.getByRole('heading',{name:'Awaiting payment confirmation',exact:true}).waitFor();
-assert.equal(await page.getByRole('link',{name:'Download ZIP'}).count(),0);
+assert.equal(await page.getByRole('link',{name:'Download photos'}).count(),0);
 assert.equal(await page.getByRole('link',{name:'Print Shop',exact:true}).count(),0);
 assert.equal(await page.getByRole('region',{name:'Photo proofs'}).count(),0);
 purchase={...purchase,status:'RELEASED',canRetryCheckout:false,checkoutUrl:null,bundle:{state:'NEW',sizeBytes:null}};
@@ -435,29 +435,29 @@ await page.reload();
 await page.getByRole('heading',{name:'Preparing your photos',exact:true}).waitFor();
 purchase={...purchase,bundle:{state:'READY',sizeBytes:12000000}};
 await page.getByRole('heading',{name:'Your photos are ready!',exact:true}).waitFor();
-assert.equal(await page.getByRole('link',{name:'Download ZIP',exact:true}).count(),1);
+assert.equal(await page.getByRole('link',{name:'Download photos',exact:true}).count(),1);
 assert.equal(await page.getByRole('link',{name:'Print Shop',exact:true}).getAttribute('href'),'/api/portfolio/proofs/synthetic-private-token/print-shop');
 assert.equal(await page.getByRole('region',{name:'Your photos are ready!'}).locator('p').first().innerText(),
   'Thank you for choosing Jazzr Photography!\nWe hope you enjoy your photos!');
 assert.equal(await page.getByRole('navigation',{name:'Contact Jazzr Photography'}).getByRole('link').count(),3);
 assert.equal(await page.getByRole('button',{name:'Save to Google Drive',exact:true}).count(),0);
 assert.equal(await page.locator('iframe').count(),0,'Delivery does not load the Google widget');
-await page.getByRole('button',{name:'Share',exact:true}).click();
+await page.getByRole('button',{name:'Share gallery link',exact:true}).click();
 assert.deepEqual(await page.evaluate(()=>window.sharedProof), {
   text:'Hey, the pictures from Jazzr Photography are ready! Check them out here!',
   url:'https://proof-fixture.example/proofs/synthetic-private-token'
 });
 await page.evaluate(()=>Object.defineProperty(navigator,'share',{value:undefined}));
-await page.getByRole('button',{name:'Share',exact:true}).click();
+await page.getByRole('button',{name:'Share gallery link',exact:true}).click();
 await page.getByRole('status').filter({hasText:'Message and link copied.'}).waitFor();
 assert.equal(await page.evaluate(()=>window.copiedProof),'Hey, the pictures from Jazzr Photography are ready! Check them out here! https://proof-fixture.example/proofs/synthetic-private-token');
 await page.setViewportSize({width:390,height:844});
 const delivery = await page.getByRole('region',{name:'Your photos are ready!'}).boundingBox();
 assert.ok(Math.abs(delivery.y + delivery.height / 2 - 844 / 2) <= 1,'The ready screen is vertically centered');
-const downloadButton = await page.getByRole('link',{name:'Download ZIP',exact:true}).boundingBox();
+const downloadButton = await page.getByRole('link',{name:'Download photos',exact:true}).boundingBox();
 const printButton = await page.getByRole('link',{name:'Print Shop',exact:true}).boundingBox();
 assert.deepEqual([printButton.width, printButton.height],[downloadButton.width, downloadButton.height]);
-const shareButton = await page.getByRole('button',{name:'Share',exact:true}).boundingBox();
+const shareButton = await page.getByRole('button',{name:'Share gallery link',exact:true}).boundingBox();
 assert.ok(downloadButton.y < printButton.y && printButton.y < shareButton.y);
 await page.screenshot({path:resolve(captures,'zip-ready-mobile.png')});
 assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);

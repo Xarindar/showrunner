@@ -6,6 +6,7 @@ import { shippingCountries } from "@/lib/prints/shipping-countries";
 import { ShippingQuote } from "@/modules/prints/shipping-quote";
 import { printFinishLabel } from "@/clients/print-preview/catalog";
 import "@/clients/print-preview/print-wizard.css";
+import "@/components/public/jazzr-theme.css";
 import styles from "./checkout.module.css";
 
 export const metadata = { title: "Shipping | Print Shop" };
@@ -23,6 +24,7 @@ export default async function PrintCheckout({ params, searchParams }: { params: 
   cartUrl?.searchParams.set("cart", "");
 
   return <div className={styles.checkout}>
+    <link rel="stylesheet" href="/proof-delivery/jazzr-fonts.css" />
     <header className="print-wizard__topbar print-wizard__topbar--flow">
       {shopUrl ? <a className="print-wizard__brand" href={shopUrl.href}>Print Shop</a> : <span className="print-wizard__brand">Print Shop</span>}
       <nav className="print-wizard__steps" aria-label="Print steps">

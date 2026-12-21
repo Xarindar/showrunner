@@ -25,7 +25,7 @@ export const getHealth: ModuleHealthCheck = async ({ settings }) => {
     warnings.push(
       warning(
         "No active services",
-        "Public booking has no active service to show until Services has at least one active service.",
+        "Make a session active so clients can choose it.",
         "critical",
         "scheduling",
         "/admin/modules/services"
@@ -37,7 +37,7 @@ export const getHealth: ModuleHealthCheck = async ({ settings }) => {
     warnings.push(
       warning(
         "No weekly availability",
-        "The native booking adapter cannot offer slots until at least one availability rule exists.",
+        "Set weekly hours so clients can choose a time.",
         "critical",
         "scheduling",
         "/admin/modules/appointments/schedule?tab=availability"
@@ -62,8 +62,8 @@ export const getHealth: ModuleHealthCheck = async ({ settings }) => {
   if (envLooksDefault(process.env.BOOKING_REMINDER_WORKER_SECRET || process.env.EMAIL_WORKER_SECRET)) {
     warnings.push(
       warning(
-        "Booking reminder worker secret needs setup",
-        "Set BOOKING_REMINDER_WORKER_SECRET and provision the scheduled reminder sweep (npm run booking-reminders:process) before relying on appointment reminders.",
+        "Automatic booking reminders need setup",
+        "Contact support to verify automatic reminders before relying on them.",
         "warning",
         "scheduling",
         "/admin/modules/appointments/schedule?tab=calendar"
