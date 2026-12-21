@@ -35,7 +35,7 @@ export async function resolvePrintOffer(siteId: string, artworkId: string, optio
     const selections = selectionsSchema.parse(JSON.parse(Buffer.from(encoded, "base64url").toString()));
     const result = await configureProduct(siteId, item.offer, item.markupBps, selections);
     if (!result.ready) return null;
-    return { ...item, offer: { ...item.offer, selections, size: result.size, finish: result.finish } };
+    return { ...item, configuredCents: result.priceCents, offer: { ...item.offer, selections, size: result.size, finish: result.finish } };
   } catch { return null; }
 }
 export function editedPrintLines(optionId: string) {
@@ -139,7 +139,7 @@ export async function quoteArtwork(artworkId: string, optionId: string, address:
     return previous || tx.printCheckout.create({ data });
   }) : await prisma.printCheckout.create({ data });
   const preview = items[0].previewUrl || items[0].previews?.[0]?.scale_1024;
-  return { ...quote, downloadCents: downloads?.cents ?? 0, previewUrl: typeof preview === "string" && preview.startsWith("https://") && items.length === 1 ? preview : undefined };
+  return { ...quote, linePrices: lines.map(line => line.cents), downloadCents: downloads?.cents ?? 0, previewUrl: typeof preview === "string" && preview.startsWith("https://") && items.length === 1 ? preview : undefined };
 }
 
 async function verifyEditedQuote(quote: PrintCheckout) {

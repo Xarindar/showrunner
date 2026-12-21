@@ -1,6 +1,6 @@
 html:has(.checkout) { scrollbar-gutter: stable; }
 .checkout {
-  --print-bg: var(--jazzr-page);
+  --print-bg: var(--jazzr-soft);
   --print-line: var(--jazzr-line);
   --print-display: var(--jazzr-serif);
   --print-edge: 20px;
@@ -56,9 +56,9 @@ html:has(.checkout) { scrollbar-gutter: stable; }
 .checkout a:focus-visible,
 .checkout :is(input, select, button):focus-visible { outline: 2px solid var(--print-accent); outline-offset: 3px; }
 .checkoutBody {
-  --checkout-section-size: 1.55rem;
+  --checkout-section-size: 1.45rem;
   --checkout-section-leading: 1.12;
-  --checkout-field-spacing: 16px;
+  --inset: clamp(16px, 2vw, 24px);
   --checkout-label-spacing: 4px;
   display: grid;
   gap: clamp(20px, 2.4vw, 30px);
@@ -69,7 +69,7 @@ html:has(.checkout) { scrollbar-gutter: stable; }
 .checkoutBody :is(h1, h2, p, ul) { margin: 0; }
 .checkoutBody h1 { font: 400 clamp(28px, 4vw, 48px)/1.1 var(--print-display); }
 .checkoutBody h2 { font: 400 var(--checkout-section-size)/var(--checkout-section-leading) var(--print-display); }
-.checkoutHeading { display: flex; align-items: start; justify-content: space-between; gap: 14px; }
+.checkoutHeading { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .secondaryAction,
 .checkoutSummary button {
   display: inline-flex;
@@ -84,7 +84,9 @@ html:has(.checkout) { scrollbar-gutter: stable; }
   box-sizing: border-box;
   flex: none;
   min-height: 44px;
-  padding: 0 16px;
+  padding: 0;
+  border: 0;
+  gap: 3px;
   background: transparent;
   color: var(--print-accent);
   font: inherit;
@@ -101,34 +103,64 @@ html:has(.checkout) { scrollbar-gutter: stable; }
 }
 .checkoutSummary button:disabled { opacity: .55; cursor: not-allowed; }
 .checkoutSummary button:global(.ui-button-secondary) { background: transparent; color: var(--print-accent); }
-.secondaryAction:hover,
+.secondaryAction:hover { text-decoration: underline; }
 .checkoutSummary button:hover:not(:disabled) { background: #17201d; color: white; }
 .checkoutLayout { display: grid; align-items: start; gap: clamp(22px, 3vw, 44px); }
+.checkoutDetails, .addressForm { display: grid; min-width: 0; gap: 20px; }
+.addressFields, .cardFields, .checkoutSummary, .reviewAddress {
+  min-width: 0;
+  margin: 0;
+  padding: 0 var(--inset);
+  border: 1px solid var(--jazzr-line);
+  border-radius: 18px;
+  background: white;
+}
 .addressFields {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
 }
-.addressFields h2:not(:first-child) { margin-top: 14px; }
-.checkoutDetails { min-width: 0; }
-.checkoutDetails input { box-sizing: border-box; font: inherit; font-size: 16px; }
+.addressFields h2, .cardFields h2 {
+  padding-block: 20px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.cardFields h2 span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--jazzr-accent);
+  font: 500 .8rem/1.4 var(--jazzr-sans);
+}
+.addressFields > :not(h2, .deliveryHeading), .cardFields > :is(div, p) { border-top: 1px solid var(--print-line); }
+.addressFields, .cardFields { padding-bottom: 5px; }
 .checkoutSummary > p[role="status"] { color: #505a55; font-size: .9rem; }
 .checkoutSummary button:disabled { cursor: default; opacity: .65; }
 .reviewAddress {
   display: grid;
   gap: 12px;
   justify-items: start;
-  padding: clamp(22px, 2.4vw, 30px);
-  border: 1px solid var(--print-line);
-  border-radius: 6px;
-  background: white;
+  padding-block: var(--inset);
 }
 .reviewAddress address { display: grid; font-style: normal; }
 .checkoutHeading h1 { scroll-margin-top: 88px; }
+.deliveryHeading, .countryPicker { display: flex; align-items: center; gap: 6px; }
+.deliveryHeading { justify-content: space-between; flex-wrap: wrap; }
+.countryPicker {
+  position: relative;
+  max-width: 60%;
+  min-height: 44px;
+  color: var(--print-accent);
+  font-size: .875rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.countryPicker svg { flex: none; }
+.countryPicker select { position: absolute; inset: 0; height: 100%; opacity: 0; cursor: pointer; }
+.countryPicker:focus-within { outline: 2px solid var(--print-accent); outline-offset: 2px; border-radius: 5px; }
+.countryPicker:hover span { text-decoration: underline; }
 .addressLookup { position: relative; }
 .addressLookup .addressSuggestions {
   position: absolute;
@@ -180,40 +212,51 @@ button.addressSuggestionRow:is(:hover, :focus-visible) { background: var(--print
 .addressSuggestionText > span:not(:global(.skeleton-line)) { color: var(--print-accent); font-size: .8125rem; }
 .addressLocality {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(60px, .7fr) minmax(76px, 1fr);
-  gap: clamp(8px, 2vw, 16px);
-  align-items: end;
+  grid-template-columns: minmax(0, 2fr) minmax(78px, 1fr) minmax(84px, 1fr);
+  align-items: stretch;
 }
-.addressLocality > label { min-width: 0; }
-.addressLocality input { box-sizing: border-box; min-width: 0; }
-.checkoutDetails label { display: grid; gap: var(--checkout-label-spacing); font-weight: 600; }
-.checkoutDetails label:has(> :required) :global(.ui-field-label)::after {
-  content: " *" / "";
-  color: #cb2b2b;
-  font-weight: 700;
+.checkoutDetails label, .cardFields > div {
+  display: grid;
+  min-width: 0;
+  gap: var(--checkout-label-spacing);
+  padding-block: 12px 9px;
+  color: var(--jazzr-muted);
+  font: 500 .8125rem/1.35 var(--jazzr-sans);
 }
 .checkoutDetails :global(.ui-field-hint):empty { display: none; }
 .checkoutDetails :is(input, select) {
+  box-sizing: border-box;
+  min-width: 0;
   width: 100%;
-  min-height: 50px;
-  padding: 12px 16px;
-  border: 1px solid #b9c0bc;
-  border-radius: 6px;
-  background: white;
-  color: inherit;
-  font-weight: 400;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--jazzr-text);
+  font: 400 1rem/1.5 var(--jazzr-sans);
 }
-.checkoutDetails select { box-sizing: border-box; min-width: 0; font: inherit; font-weight: 400; }
-.addressLocality select { padding-inline: 8px; }
-.checkoutSummary { display: grid; gap: 12px; border: 1px solid var(--print-line); border-radius: 6px; background: white; padding: clamp(22px, 2.4vw, 30px); }
+.checkoutDetails input::placeholder { color: #747a77; }
+.checkoutDetails :is(input, select):focus-visible { outline: none; }
+.checkoutDetails label:focus-within, .cardFields > div:focus-within {
+  box-shadow: inset 0 -2px var(--print-accent);
+  color: var(--print-accent);
+}
+.addressLocality > label + label, .cardFields > div:last-of-type {
+  padding-left: 14px;
+  border-left: 1px solid var(--print-line);
+}
+.addressLocality > label:not(:last-child), .cardFields > div:nth-of-type(2) { padding-right: 14px; }
+.checkoutSummary { display: grid; gap: 16px; padding-block: var(--inset); }
 .checkoutSummary ul { display: grid; gap: 8px; list-style: none; padding: 12px 0 0; border-top: 1px solid var(--print-line); }
 .checkoutSummary :is(form, figure, dl) { margin: 0; }
 .proof { display: flex; align-items: center; gap: 12px; font-size: .875rem; }
 .proof [data-photo-state] { display: block; width: 60px; height: 60px; flex: none; }
 .proof img { display: block; width: 100%; height: 100%; object-fit: contain; }
-.totals > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--print-line); }
+.totals > div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; }
 .totals dd { margin: 0; font-variant-numeric: tabular-nums; }
-.totals > div:last-child { font-weight: 600; }
+.totals { border-top: 1px solid var(--print-line); padding-top: 10px; }
+.totals > div:last-child { font-size: 1.15rem; font-weight: 600; margin-top: 10px; padding-top: 16px; border-top: 1px solid var(--print-line); }
 .checkoutFooter { display: grid; gap: 12px; }
 .footerLabel { display: none; }
 @media (min-width: 921px) {
@@ -248,35 +291,55 @@ button.addressSuggestionRow:is(:hover, :focus-visible) { background: var(--print
 @media (min-width: 700px) { .checkout { --print-edge: 32px; } }
 @media (min-width: 1000px) { .checkout { --print-edge: 48px; } }
 
+.orderLines li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 9px; align-items: baseline; }
+.orderLines li > :first-child { color: var(--jazzr-muted); }
+.orderLines li > :nth-child(2) { overflow-wrap: anywhere; }
+.orderLines li > :last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.checkoutLayout [hidden] { display: none; }
+.contactSummary { overflow-wrap: anywhere; padding-block: 14px; }
+.editContact, .continueContact {
+  border: 0;
+  cursor: pointer;
+  color: var(--print-accent);
+  background: transparent;
+  font: 500 .9rem/1.4 var(--jazzr-sans);
+}
+.editContact { min-height: 44px; margin-block: -10px; padding: 0 4px; }
+.editContact:hover { text-decoration: underline; }
+.addressFields > .continueContact {
+  justify-self: end;
+  border: 0;
+  border-radius: 999px;
+  color: white;
+  background: var(--print-accent);
+  padding: 14px 22px;
+  margin-block: 12px 15px;
+}
+.continueContact:hover { background: var(--jazzr-text); }
+.addressFields { scroll-margin-block: 84px 100px; }
+@media (max-width: 599px) { .addressFields > .continueContact { width: 100%; } }
 
 
 .cardFields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  margin-top: 28px;
-  border-top: 1px solid var(--print-line);
-  padding-top: 24px;
+  align-items: stretch;
 }
 .cardFields > :is(h2, p, div:first-of-type) { grid-column: 1 / -1; }
-.cardFields > div { font-weight: 600; }
-.cardFields [data-card] {
-  height: 48px;
-  margin-top: 4px;
-  border: 1px solid #939d97;
-  border-radius: 6px;
-  background: white;
-}
-.cardFields [data-card]:focus-within { outline: 2px solid var(--print-accent); }
+.cardFields > p { padding-block: 14px; font-size: .8125rem; color: var(--jazzr-muted); }
+.cardFields [data-card] { height: 40px; min-width: 0; }
 .cardFields [data-card] > * { display: block; width: 100%; height: 100%; }
 @media (min-width: 600px) {
   .addressFields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .addressFields > * { grid-column: 1 / -1; }
-  .addressFields > label:has([name="country"]), .addressFields > label:has([name="name"]),
-  .addressFields > .addressLookup, .addressFields > label:has([name="addr2"]) { grid-column: auto; min-width: 0; }
-  .addressSuggestions { width: calc(200% + 14px); }
+  .addressFields > label:has([name="email"], [name="phone"]) { grid-column: auto; }
+  .addressFields > label:has([name="phone"]) { border-left: 1px solid var(--print-line); padding-left: 16px; }
+  .addressFields > label:has([name="email"]) { padding-right: 16px; }
 }
 @media (max-width: 460px) {
   .addressLocality { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .addressLocality > :first-child { grid-column: 1 / -1; }
+  .checkoutDetails :is(input, select) { scroll-margin-bottom: 100px; }
+  .addressLocality > label + label { border-top: 1px solid var(--print-line); }
+  .addressLocality > label:nth-child(2) { border-left: 0; padding-left: 0; }
 }
