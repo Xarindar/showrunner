@@ -1,4 +1,5 @@
 import * as sessionOffering from "../lib/scheduling/session-offering";
+import * as unitRates from "../lib/scheduling/unit-rates";
 import * as timeFrames from "../lib/scheduling/service-time-frame";
 import * as bookingDocuments from "../lib/scheduling/booking-documents";
 import { bookingRuleSchema } from "../lib/scheduling/booking-rules";
@@ -56,7 +57,7 @@ function harness(options: { hourly?: boolean; existing?: boolean; existingCompan
     return exports;
   }
   const client = load("../lib/clients/public-client.ts", { "server-only": {}, "@/lib/objects": { isRecord }, "@/lib/clients/status-settings": { normalizeClientStatusSettings } });
-  const native = load("../lib/scheduling/native.ts", { "./session-offering": sessionOffering, "./service-time-frame": timeFrames, "./booking-documents": bookingDocuments, "./booking-document-store": {listBookingDocuments:async(_siteId:string,transaction?:unknown)=>transaction&&options.changedDocuments ? (options.documents??[]).map(doc=>({...doc,version:doc.version+1})) : options.documents??[]}, "server-only": {}, "@/lib/clients/public-client": client, "@/lib/email": { queueBookingCreatedEmails: async () => { emails++; } }, "@/lib/billing/documents": { generateBillingPublicToken: () => "payment-token" }, "@/lib/prisma": { prisma: db }, "@/lib/scheduling/google-calendar": {}, "@/lib/site": {getSiteSettingsForSite:async()=>({timezone:"America/Chicago"})}, "@/lib/timezone": {} });
+  const native = load("../lib/scheduling/native.ts", { "./session-offering": sessionOffering, "./unit-rates": unitRates, "./service-time-frame": timeFrames, "./booking-documents": bookingDocuments, "./booking-document-store": {listBookingDocuments:async(_siteId:string,transaction?:unknown)=>transaction&&options.changedDocuments ? (options.documents??[]).map(doc=>({...doc,version:doc.version+1})) : options.documents??[]}, "server-only": {}, "@/lib/clients/public-client": client, "@/lib/email": { queueBookingCreatedEmails: async () => { emails++; } }, "@/lib/billing/documents": { generateBillingPublicToken: () => "payment-token" }, "@/lib/prisma": { prisma: db }, "@/lib/scheduling/google-calendar": {}, "@/lib/site": {getSiteSettingsForSite:async()=>({timezone:"America/Chicago"})}, "@/lib/timezone": {} });
   const adapter = native.nativeSchedulingAdapter as { getAvailableSlots: () => Promise<unknown[]>; createBooking: (input: unknown) => Promise<{ clientId: string; serviceId: string; paymentToken?: string }> };
   const startsAt = new Date("2030-05-01T15:00:00Z");
   adapter.getAvailableSlots = async (...args: unknown[]) => [{ startsAt, endsAt: new Date(startsAt.getTime() + ((args[2] as { durationMinutes?: number } | undefined)?.durationMinutes ?? 60) * 60000), resourceIds: [] }];
