@@ -1,4 +1,6 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
+import { hasPrintCheckoutGrant } from "./checkout-grant";
 import { getPayPalCredentialsForSite } from "@/lib/payments/credentials";
 import { recoverGalleryCheckout } from "@/lib/portfolio/checkout-recovery";
 import { prisma } from "@/lib/prisma";
@@ -7,6 +9,7 @@ import { resolvePaymentProviderForSite } from "@/lib/payments/registry";
 import { createPaymentCheckoutSessionForOrder } from "@/lib/payments/checkout";
 import { z } from "zod";
 import { livePrintsEnabled, whccRequest } from "./provider";
+import { cardInputMessage, containsLikelyCardNumber } from "@/lib/payments/card-input";
 import { assignedOffer, configureProduct, selectionsSchema } from "./configure";
 import { labImageUrl, localPrintImageUrl } from "./source";
 import { configuredPrintPrice } from "./pricing";
@@ -16,7 +19,23 @@ import { Prisma, type PrintCheckout } from "@prisma/client";
 
 
 const line = z.string().trim().min(1).max(100);
-export const shippingForm = z.object({ name: line, email: z.string().email().max(254), phone: z.string().trim().max(40).optional(), addr1: line, addr2: z.string().trim().max(100), city: line, state: line, zip: line, country: z.string().regex(/^[A-Z]{2}$/) });
+export const shippingForm = z.object({ name: line, email: z.string().email().max(254), phone: z.string().trim().max(40).optional(), addr1: line, addr2: z.string().trim().max(100), city: line, state: line, zip: line, country: z.string().regex(/^[A-Z]{2}$/) })
+  .superRefine((address, context) => {
+    for (const [field, value] of Object.entries(address)) {
+      if (containsLikelyCardNumber(value, field)) context.addIssue({ code: "custom", path: [field], message: cardInputMessage });
+    }
+  });
+
+// Older saved quotes still need this check before their addresses leave the application.
+const safeSubmission = z.object({
+  shipping: z.object({ address: z.record(z.string(), z.string()) }),
+}).refine(({ shipping }) => !Object.entries(shipping.address).some(([field, value]) => containsLikelyCardNumber(value, field)));
+
+function checkSavedShipping(quote: PrintCheckout) {
+  if (!safeSubmission.safeParse(quote.submissionBody).success) {
+    throw new Error("The saved shipping address cannot be used. Contact the studio for help with this order.");
+  }
+}
 function money(value: { value: string; code: string }) {
   if (value?.code !== "USD" || !/^\d+(\.\d{1,2})?$/.test(String(value.value))) throw new Error("Invalid WHCC price.");
   const cents = Math.round(Number(value.value) * 100);
@@ -143,6 +162,7 @@ export async function quoteArtwork(artworkId: string, optionId: string, address:
 }
 
 async function verifyEditedQuote(quote: PrintCheckout) {
+  checkSavedShipping(quote);
   if (!quote.editorFingerprint) return;
   const body = z.object({ items: z.array(z.object({ configuredProductId: z.string(), quantity: z.number().int().positive().default(1) })).min(1) }).parse(quote.submissionBody);
   const calculated = await whccRequest(quote.siteId, "commerce/submissions/calculate", quote.submissionBody);
@@ -237,7 +257,7 @@ async function reservePrintPayment(id: string, card: boolean) {
       return existing;
     }
     const order = await tx.order.create({ data: {
-      siteId, orderNumber: (gallery?.accessId ? "PR-GALLERY-" : "PR-") + id, customerName: quote.customerName, customerEmail: quote.email,
+      siteId, orderNumber: (gallery?.accessId ? "PR-GALLERY-" : "PR-") + randomUUID(), customerName: quote.customerName, customerEmail: quote.email,
       subtotalCents: quote.subtotalCents, shippingCents: quote.shippingCents, taxCents: quote.taxCents, totalCents, printLabName: "WHCC",
       payments: { create: { provider, amountCents: totalCents, currency: "USD", ...(card && { rawSummary: cardAttempt }) } },
       items: { create: printItems },
@@ -305,16 +325,23 @@ export async function fulfillPaidPrint(siteId: string, orderId: string) {
 }
 
 export async function resumePrintCard(siteId: string, artworkId: string, id: string) {
-  const q = await prisma.printCheckout.findFirst({ where: { siteId, artworkId, id, environment: "live", orderId: { not: null } } });
+  if (!await hasPrintCheckoutGrant(siteId, id)) return null;
+  const q = await prisma.printCheckout.findFirst({
+    where: { siteId, artworkId, id, environment: "live", orderId: { not: null } },
+    select: { orderId: true, editorLines: true, itemName: true, subtotalCents: true, shippingCents: true, taxCents: true },
+  });
   if (!q?.orderId) return null;
-  const clientId = await printCardClientId(siteId);
+  const clientId = await printCardClientId(siteId).catch(() => undefined);
   if (!clientId) return null;
-  const payment = await prisma.payment.findFirst({ where: { orderId: q.orderId, order: { siteId, printLabName: "WHCC" },
-    provider: "PAYPAL", status: { in: ["PENDING", "PAID"] }, rawSummary: { path: ["clientId"], equals: clientId } } });
+  const payment = await prisma.payment.findFirst({ where: {
+    orderId: q.orderId, order: { siteId, printLabName: "WHCC" },
+    provider: "PAYPAL", refundedCents: 0, confirmedRefundAt: null, disputedAt: null,
+    OR: [{ status: "PENDING" }, { status: "PAID", providerVerifiedLive: true }],
+    rawSummary: { path: ["clientId"], equals: clientId },
+  }, select: { status: true } });
   if (!payment) return null;
-  const { shipping } = z.object({ shipping: z.object({ address: z.record(z.string(), z.string()) }) }).parse(q.submissionBody);
   const lines = q.editorLines ? z.array(editorLine).parse(q.editorLines) : [{ name: q.itemName, cents: q.subtotalCents, quantity: 1 }];
-  return { lines, paid: payment.status === "PAID", address: { ...shipping.address, email: q.email },
+  return { lines, paid: payment.status === "PAID",
     quote: { id, live: true, clientId, subtotal: q.subtotalCents, shipping: q.shippingCents, tax: q.taxCents,
       downloadCents: q.subtotalCents - lines.reduce((sum, line) => sum + line.quantity * line.cents, 0) } };
 }

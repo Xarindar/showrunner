@@ -163,7 +163,7 @@ export async function settleBillingPayment(input: {
         payment.externalPaymentId !== input.externalOrderId)) {
       throw new Error("Billing payment identity changed.");
     }
-    if (payment.status === PaymentStatus.PAID || payment.status === PaymentStatus.AUTHORIZED) {
+    if (payment.disputedAt || payment.status === PaymentStatus.PAID || payment.status === PaymentStatus.AUTHORIZED) {
       return {
         rejected: false,
         summary: await getBillingPaymentSummary(tx, payment.billingDocumentId)
@@ -206,8 +206,8 @@ export async function settleBillingPayment(input: {
       };
     }
 
-    await tx.billingPayment.update({
-      where: { id: payment.id },
+    const settled = await tx.billingPayment.updateMany({
+      where: { id: payment.id, status: payment.status, disputedAt: null },
       data: {
         externalCheckoutSession: input.externalCheckoutSession || payment.externalCheckoutSession,
         externalOrderId: input.externalOrderId || payment.externalOrderId,
@@ -218,6 +218,7 @@ export async function settleBillingPayment(input: {
       }
     });
 
+    if (!settled.count) throw new Error("Billing payment changed during settlement.");
     const summary = await getBillingPaymentSummary(tx, payment.billingDocumentId);
     const shouldMarkPaid =
       summary.remainingCents === 0 &&

@@ -19,6 +19,29 @@ function load<T>(file: string, mocks: Record<string, unknown>, globals: Record<s
   return exports as T;
 }
 
+test("paid order analytics omit buyer email while communications keep the verified site", async () => {
+  const email = "buyer@example.test";
+  const siteId = "verified-site";
+  const analytics: { siteId: string; clientEmail: string }[] = [];
+  const communications: { siteId: string; actorEmail: string }[] = [];
+  const { emitModuleEvent } = load<typeof import("../lib/events/emit")>("lib/events/emit.ts", {
+    "server-only": {},
+    "@/lib/prisma": { prisma: {
+      analyticsEvent: { create: async ({ data }: { data: typeof analytics[number] }) => analytics.push(data) },
+      automation: { findMany: async () => [] },
+      webhookEndpoint: { findMany: async () => [] }
+    } },
+    "@/lib/site": { getCurrentSiteId: () => { throw new Error("Payment events must supply a site"); } },
+    "@/lib/events/webhook-delivery": {},
+    "@/modules/communications/auto-send": {
+      queueCommunicationsEventEmails: async (_name: string, envelope: typeof communications[number]) => communications.push(envelope)
+    }
+  });
+  await emitModuleEvent("order.paid", { siteId, actorEmail: email, relatedId: "order", idempotencyKey: "fixture:paid" });
+  assert.deepEqual(analytics.map(data => [data.siteId, data.clientEmail]), [[siteId, ""]]);
+  assert.deepEqual(communications.map(envelope => [envelope.siteId, envelope.actorEmail]), [[siteId, email]]);
+});
+
 test("booking rate limits admit at most 30 concurrent submissions per site and identity", {
   skip: !process.env.BOOKING_TEST_DATABASE_URL
 }, async () => {
@@ -288,11 +311,14 @@ test("approved requests receive a payment link and remain pending", async () => 
   assert.deepEqual(notifications, ["invoice:approval"]);
 });
 
-test("processor settlement confirms the held slot exactly once and rejects captures on canceled bookings", async () => {
-  for (const canceled of [false, true]) {
+test("processor settlement confirms the held slot once and does not confirm closed or disputed bookings", async () => {
+  for (const scenario of ["open", "canceled", "disputed"]) {
+    const canceled = scenario === "canceled";
     const booking = { id: "booking", siteId: "owner", startsAt: new Date(), status: canceled ? "CANCELED" : "PENDING", service: {} };
     const document = { id: "invoice", bookingId: booking.id, status: canceled ? "VOID" : "SENT", totalCents: 30000, booking };
-    const payment = { id: "payment", billingDocumentId: document.id, billingDocument: document, amountCents: 30000, status: "PENDING", refundedCents: 0, externalPaymentId: null, rawSummary: {} };
+    const payment = { id: "payment", billingDocumentId: document.id, billingDocument: document,
+      amountCents: 30000, status: "PENDING", refundedCents: 0, externalPaymentId: null, rawSummary: {},
+      disputedAt: scenario === "disputed" ? new Date() : null };
     let confirmations = 0;
     const notifications = new Set();
     const tx = {
@@ -303,7 +329,12 @@ test("processor settlement confirms the held slot exactly once and rejects captu
       billingPayment: {
         findFirst: async () => payment,
         aggregate: async () => ({ _sum: { amountCents: payment.status === "PAID" ? payment.amountCents : 0 } }),
-        update: async ({ data }: { data: { status: string } }) => Object.assign(payment, data)
+        update: async ({ data }: { data: { status: string } }) => Object.assign(payment, data),
+        updateMany: async ({ where, data }: { where: { status: string; disputedAt: null }; data: { status: string } }) => {
+          if (payment.status !== where.status || payment.disputedAt !== where.disputedAt) return { count: 0 };
+          Object.assign(payment, data);
+          return { count: 1 };
+        }
       },
       booking: {
         update: async ({ data }: { data: { status: string } }) => { confirmations++; return Object.assign(booking, data); }
@@ -316,7 +347,12 @@ test("processor settlement confirms the held slot exactly once and rejects captu
       "@/lib/prisma": { prisma: { $transaction: async (fn: (client: typeof tx) => unknown) => fn(tx) } }
     });
     const settlement = { billingPaymentId: payment.id, siteId: "owner", externalPaymentId: "provider-capture" };
-    if (canceled) {
+    if (scenario === "disputed") {
+      await settleBillingPayment(settlement);
+      assert.equal(payment.status, "PENDING");
+      assert.equal(confirmations, 0);
+      assert.equal(notifications.size, 0);
+    } else if (canceled) {
       await settleBillingPayment(settlement);
       await settleBillingPayment(settlement);
       assert.equal(payment.status, "FAILED");

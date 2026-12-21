@@ -63,7 +63,7 @@ function mockedModule(path: string, dependencies: Record<string, unknown>) {
   const localRequire = createRequire(filename);
   const output = ts.transpileModule(readFileSync(filename, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX } }).outputText;
   const loadedModule = { exports: {} as Record<string, unknown> };
-  runInNewContext(output, { module: loadedModule, exports: loadedModule.exports, require: (id: string) => id in dependencies ? dependencies[id] : localRequire(id), URL, Headers, Request, Response, TextDecoder, Uint8Array });
+  runInNewContext(output, { module: loadedModule, exports: loadedModule.exports, require: (id: string) => id in dependencies ? dependencies[id] : localRequire(id), URL, Headers, Request, Response, TextDecoder, Uint8Array, Buffer, crypto, process });
   return loadedModule.exports;
 }
 
@@ -71,11 +71,12 @@ class FakeProofError extends Error {
   constructor(message: string, public status = 400) { super(message); }
 }
 
-function api(overrides: Record<string, unknown> = {}) {
+function api(overrides: Record<string, unknown> = {}, issuePrintCheckoutGrant: (siteId: string, quoteId: string) => Promise<void> = async () => {}) {
   return mockedModule("modules/portfolio/api/proofs.ts", {
     "@/lib/portfolio/purchases": { getProofSelection: async () => null, finalizeProofSelection: async () => ({ purchaseId: "purchase", checkoutUrl: null, status: "RELEASED" }), ProofSelectionError: FakeProofError, ...overrides },
     "@/lib/public-rate-limit": { publicRateLimitMessage: async () => "" },
-    "@/lib/site": { getSiteSettings: async () => ({ enabledModuleIds: ["portfolio"] }) }
+    "@/lib/site": { getSiteSettings: async () => ({ siteId: "studio", enabledModuleIds: ["portfolio"] }) },
+    "@/lib/prints/checkout-grant": { issuePrintCheckoutGrant },
   }) as { GET: (request: Request, props: { params: Promise<{ token: string }> }) => Promise<Response>; POST: (request: Request, props: { params: Promise<{ token: string }> }) => Promise<Response> };
 }
 
@@ -115,6 +116,19 @@ test("proof API exposes intended service errors but never internal details", asy
   assert.doesNotMatch(await failure.text(), /secret database/);
 });
 
+test("authenticated gallery recovery issues the checkout grant without serializing it", async () => {
+  const grants: string[][] = [];
+  const quoteId = "4b06fafd-edb1-441a-89bb-f66366bd5c78";
+  const checkoutUrl = `/prints/checkout/photo?resume=${quoteId}`;
+  const handlers = api({
+    finalizeProofSelection: async () => ({ purchaseId: "purchase", checkoutUrl, status: "PENDING", printCheckoutQuoteId: quoteId }),
+  }, async (...scope) => { grants.push(scope); });
+  const response = await handlers.POST(request(), params);
+  assert.equal(response.status, 200);
+  assert.deepEqual(grants, [["studio", quoteId]]);
+  assert.deepEqual(await response.json(), { purchaseId: "purchase", checkoutUrl, status: "PENDING" });
+});
+
 test("private proof and media URLs bypass attribution and send no-referrer", () => {
   const { proxy } = mockedModule("proxy.ts", {}) as { proxy: (request: NextRequest) => Response };
   for (const path of ["/proofs/private-test-token", "/proofs/legacy-token.jpg", "/proofs/payment-return?checkout=success", "/api/portfolio/proofs/private-test-token", "/api/portfolio/galleries/gallery/media/photo?access=private-test-token", "/api/prints/source/photo?signature=fixture", "/api/prints/editor-return?token=fixture", "/api/public/v1/content/prints/editor?design=fixture", "/prints/checkout/photo?option=fixture"]) {
@@ -123,6 +137,24 @@ test("private proof and media URLs bypass attribution and send no-referrer", () 
     assert.equal(response.headers.get("referrer-policy"), "no-referrer");
     assert.match(response.headers.get("cache-control") || "", /no-store/);
   }
+});
+
+test("print checkout uses a fresh nonce for Next and restricts scripts and frames", () => {
+  const { proxy } = mockedModule("proxy.ts", {}) as { proxy: (request: NextRequest) => Response };
+  const checkout = () => proxy(new NextRequest(origin + "/prints/checkout/photo", {
+    headers: { "x-nonce": "untrusted" }
+  }));
+  const response = checkout();
+  const policy = response.headers.get("content-security-policy") || "";
+  const nonce = response.headers.get("x-middleware-request-x-nonce");
+  assert.ok(nonce && nonce !== "untrusted");
+  assert.ok(policy.includes("'nonce-" + nonce + "'"));
+  assert.equal(response.headers.get("x-middleware-request-content-security-policy"), policy);
+  assert.notEqual(checkout().headers.get("content-security-policy"), policy);
+  assert.match(policy, /frame-ancestors 'none'/);
+  assert.match(policy, /frame-src 'self' https:\/\/\*\.paypal\.com https:\/\/\*\.paypalobjects\.com;/);
+  assert.doesNotMatch(policy.split("; ").find(item => item.startsWith("script-src ")) || "", /'unsafe-inline'| https:(?: |$)/);
+  assert.equal(response.headers.get("cross-origin-opener-policy"), "same-origin-allow-popups");
 });
 
 test("billing returns and legacy attribution cookies keep capabilities out of forwarded landing state", () => {

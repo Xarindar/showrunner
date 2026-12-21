@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { headers } from "next/headers";
 import { getSiteSettings } from "@/lib/site";
 import { printCardClientId, resumePrintCard, editedPrintLines, resolvePrintOffer } from "@/lib/prints/checkout";
 import { livePrintsEnabled } from "@/lib/prints/provider";
@@ -13,18 +14,19 @@ import "@/clients/print-preview/print-wizard.css";
 import "@/components/public/jazzr-theme.css";
 import styles from "./checkout.module.css";
 
-export const metadata = { referrer: "no-referrer" as const, title: "Checkout | Print Shop" };
+export const metadata = { referrer: "no-referrer" as const, robots: { index: false, follow: false }, title: "Checkout | Print Shop" };
 
 export default async function PrintCheckout({ params, searchParams }: { params: Promise<{ artworkId: string }>; searchParams: Promise<{ option?: string; resume?: string }> }) {
   const { siteId } = await getSiteSettings(), { artworkId } = await params, { option, resume } = await searchParams;
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   if (resume) {
     const saved = await resumePrintCard(siteId, artworkId, resume);
-    if (!saved) notFound();
     return <main className={styles.checkout}>
       <link rel="stylesheet" href="/proof-delivery/jazzr-fonts.css" />
       <div className={styles.checkoutBody}>
-        {saved.paid ? <h1>Payment received</h1> :
-          <ShippingQuote resume={saved} artworkId={artworkId} optionId="" printCount={saved.lines.length} countries={shippingCountries} items={saved.lines.map(({ name, cents, quantity }) => ({ name, cents, quantity }))} />}
+        {!saved ? <><h1>Checkout unavailable</h1><p>Try opening checkout in the original browser or return to your gallery. If you already paid, check your email for confirmation.</p></> :
+          saved.paid ? <h1>Payment received</h1> :
+          <ShippingQuote resume={saved} nonce={nonce} artworkId={artworkId} optionId="" printCount={saved.lines.length} countries={shippingCountries} items={saved.lines.map(({ name, cents, quantity }) => ({ name, cents, quantity }))} />}
       </div>
     </main>;
   }
@@ -53,7 +55,7 @@ export default async function PrintCheckout({ params, searchParams }: { params: 
       </nav>
     </header>
     <main className={styles.checkoutBody}>
-      <ShippingQuote clientId={clientId} preparing={selections?.some(item => !item.session.completedAt)} cartHref={cartUrl?.href} artworkId={artworkId} optionId={option} printCount={selections?.reduce((total, line) => total + line.quantity, 0) ?? 1} countries={shippingCountries}
+      <ShippingQuote clientId={clientId} nonce={nonce} preparing={selections?.some(item => !item.session.completedAt)} cartHref={cartUrl?.href} artworkId={artworkId} optionId={option} printCount={selections?.reduce((total, line) => total + line.quantity, 0) ?? 1} countries={shippingCountries}
         downloads={selections?.[0].downloads ? { count: selections[0].downloads.count, cents: selections[0].downloads.cents } : undefined}
         items={selections ? selections.map(({ art, offer, clientPhoto, quantity }) => ({
           name: clientPhoto ? offer.name : art.title + " · " + offer.name, quantity, cents: null,

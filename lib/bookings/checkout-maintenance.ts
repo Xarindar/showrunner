@@ -7,6 +7,7 @@ import { purgeExpiredPrintQuotes } from "@/lib/prints/checkout";
 import { purgeExpiredStudioPrintQuotes } from "@/lib/prints/studio-orders";
 import { createPaymentCheckoutSessionForBillingDocument } from "@/lib/payments/checkout";
 import { processBillingRefunds } from "@/lib/payments/billing-refunds";
+import { repairPayPalWebhookSubscriptions } from "@/lib/payments/provider-onboarding";
 import { releaseUnpaidBookingHolds } from "./payment";
 import { processBookingPaymentNotifications } from "./payment-notifications";
 
@@ -70,12 +71,16 @@ export async function processExpiredBookingCheckouts() {
 
 export function startBookingPaymentMaintenance() {
   let running = false;
+  let nextPayPalWebhookRepair = 0;
   const run = async () => {
     if (running) return;
     running = true;
+    const now = Date.now();
+    const repairWebhooks = now >= nextPayPalWebhookRepair;
+    if (repairWebhooks) nextPayPalWebhookRepair = now + 15 * 60_000;
     await Promise.allSettled([
       processExpiredBookingCheckouts(), processBookingPaymentNotifications(), processBillingRefunds(), purgeExpiredPrintQuotes(),
-      purgeExpiredStudioPrintQuotes(),
+      purgeExpiredStudioPrintQuotes(), ...(repairWebhooks ? [repairPayPalWebhookSubscriptions()] : []),
     ]).then((results) => {
       if (results.some(({ status }) => status === "rejected")) console.error("[booking-payment] maintenance unavailable");
       running = false;

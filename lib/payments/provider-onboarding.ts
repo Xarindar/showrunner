@@ -227,6 +227,77 @@ async function paypalVerify(environment: PayPalEnvironment, clientId: string, cl
   return body.access_token;
 }
 
+const paypalWebhookRevision = 1;
+const paypalCheckoutEvents = [
+  "CHECKOUT.ORDER.APPROVED",
+  "PAYMENT.CAPTURE.COMPLETED",
+  "PAYMENT.CAPTURE.DECLINED",
+  "PAYMENT.CAPTURE.DENIED",
+  "PAYMENT.CAPTURE.REFUNDED",
+  "PAYMENT.CAPTURE.REVERSED",
+  "CUSTOMER.DISPUTE.CREATED"
+];
+
+async function ensurePayPalWebhook(environment: PayPalEnvironment, token: string, webhookId?: string) {
+  const url = `${publicAppBaseUrl().replace(/\/$/, "")}/api/webhooks/paypal`;
+  if (new URL(url).protocol !== "https:") throw new Error("PayPal needs a public HTTPS Showrunner address for payment updates.");
+  const endpoint = `${paypalApiBaseUrl(environment)}/v1/notifications/webhooks`;
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  const listed = await fetch(endpoint, { headers, signal: AbortSignal.timeout(10_000) });
+  if (!listed.ok) throw new Error("PayPal could not check payment notifications. Check this app's permissions and try again.");
+  const body = await listed.json() as { webhooks?: { id: string; url: string; event_types?: { name: string }[] }[] };
+  const existing = body.webhooks?.find(item => item.url === url && (!webhookId || item.id === webhookId));
+  if (existing) {
+    const subscribed = (existing.event_types || []).map(event => event.name);
+    if (!subscribed.includes("*") && paypalCheckoutEvents.some(name => !subscribed.includes(name))) {
+      const names = [...new Set([...subscribed, ...paypalCheckoutEvents])];
+      const response = await fetch(`${endpoint}/${encodeURIComponent(existing.id)}`, {
+        method: "PATCH", headers, signal: AbortSignal.timeout(10_000),
+        body: JSON.stringify([{ op: "replace", path: "/event_types", value: names.map(name => ({ name })) }])
+      });
+      if (!response.ok) throw new Error("PayPal could not update payment notifications. Check this app's permissions and try again.");
+    }
+    return { id: existing.id, created: false };
+  }
+  if (webhookId) throw new Error("The connected PayPal webhook does not match this deployment.");
+  const response = await fetch(endpoint, {
+    method: "POST", headers, signal: AbortSignal.timeout(10_000),
+    body: JSON.stringify({ url, event_types: paypalCheckoutEvents.map(name => ({ name })) })
+  });
+  if (!response.ok) throw new Error("PayPal could not create payment notifications. Check this app's permissions and try again.");
+  const webhook = await response.json() as { id?: string };
+  if (!webhook.id) throw new Error("PayPal did not return its webhook identity.");
+  return { id: webhook.id, created: true };
+}
+
+export async function repairPayPalWebhookSubscriptions() {
+  const credentials = await prisma.paymentGatewayCredential.findMany({
+    where: {
+      provider: PaymentProvider.PAYPAL, status: PaymentGatewayConnectionStatus.CONNECTED
+    }
+  });
+  for (const credential of credentials) {
+    const metadata = metadataObject(credential.metadata);
+    const webhookId = metadata.webhookId;
+    if (metadata.paypalWebhookRevision === paypalWebhookRevision || typeof webhookId !== "string" || !webhookId ||
+        !credential.encryptedSecretKey) continue;
+    try {
+      const environment = metadata.environment === "live" ? "live" : "sandbox";
+      const token = await paypalVerify(environment, credential.externalAccountId, decryptGatewaySecret(credential.encryptedSecretKey));
+      await ensurePayPalWebhook(environment, token, webhookId);
+      const saved = await prisma.paymentGatewayCredential.updateMany({
+        where: { id: credential.id, updatedAt: credential.updatedAt },
+        data: { metadata: { ...metadata, paypalWebhookRevision } }
+      });
+      if (saved.count) console.info("[payments:paypal] webhook subscriptions verified", {
+        siteId: credential.siteId, revision: paypalWebhookRevision
+      });
+    } catch {
+      console.error("[payments:paypal] webhook subscription repair pending", { siteId: credential.siteId });
+    }
+  }
+}
+
 export async function savePayPalCredentials(input: {
   clientId: string;
   clientSecret: string;
@@ -237,38 +308,11 @@ export async function savePayPalCredentials(input: {
 }) {
   const clientId = requireValue(input.clientId, "Paste your PayPal app client ID.");
   const clientSecret = requireValue(input.clientSecret, "Paste your PayPal app secret.");
-  let webhookId = (input.webhookId || "").trim();
   const environment: PayPalEnvironment = input.environment === "live" ? "live" : "sandbox";
 
   encryptGatewaySecret(clientSecret);
   const token = await paypalVerify(environment, clientId, clientSecret);
-  const url = `${publicAppBaseUrl().replace(/\/$/, "")}/api/webhooks/paypal`;
-  let created = false;
-  if (!webhookId) {
-    if (new URL(url).protocol !== "https:") throw new Error("PayPal needs a public HTTPS Showrunner address for payment updates. Configure the deployment address, then try again.");
-    const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
-    const listed = await fetch(`${paypalApiBaseUrl(environment)}/v1/notifications/webhooks`, { headers, signal: AbortSignal.timeout(10_000) });
-    if (!listed.ok) throw new Error("PayPal could not check payment notifications. Check this app's permissions and try again.");
-    const body = await listed.json() as { webhooks?: { id: string; url: string; event_types?: { name: string }[] }[] };
-    const events = ["CHECKOUT.ORDER.APPROVED", "PAYMENT.CAPTURE.COMPLETED", "PAYMENT.CAPTURE.DENIED", "PAYMENT.CAPTURE.REFUNDED"];
-    const existing = body.webhooks?.find((item) => item.url === url);
-    if (existing && events.every((name) => existing.event_types?.some((event) => event.name === name || event.name === "*"))) webhookId = existing.id;
-    else if (existing) {
-      const names = [...new Set([...(existing.event_types || []).map((event) => event.name), ...events])];
-      const response = await fetch(`${paypalApiBaseUrl(environment)}/v1/notifications/webhooks/${encodeURIComponent(existing.id)}`, { method: "PATCH", headers,
-        body: JSON.stringify([{ op: "replace", path: "/event_types", value: names.map((name) => ({ name })) }]), signal: AbortSignal.timeout(10_000) });
-      if (!response.ok) throw new Error("PayPal could not update payment notifications. Check this app's permissions and try again.");
-      webhookId = existing.id;
-    }
-    else {
-      const response = await fetch(`${paypalApiBaseUrl(environment)}/v1/notifications/webhooks`, { method: "POST", headers,
-        body: JSON.stringify({ url, event_types: events.map((name) => ({ name })) }), signal: AbortSignal.timeout(10_000) });
-      const webhook = await response.json() as { id?: string };
-      if (!response.ok || !webhook.id) throw new Error("PayPal could not create payment notifications. Check this app's permissions and try again.");
-      webhookId = webhook.id;
-      created = true;
-    }
-  }
+  const { id: webhookId, created } = await ensurePayPalWebhook(environment, token, input.webhookId?.trim());
   try {
     await upsertConnectedGatewayCredential({
       accessToken: "", refreshToken: "", expiresAt: null,
@@ -277,7 +321,8 @@ export async function savePayPalCredentials(input: {
       encryptedMetadata: {
         environment,
         onboarding: "paypal_rest_app",
-        webhookId
+        webhookId,
+        paypalWebhookRevision
       } satisfies Prisma.InputJsonObject,
       externalAccountId: clientId,
       merchantId: clientId,

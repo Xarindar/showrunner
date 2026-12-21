@@ -48,6 +48,10 @@ test("a public print uses the server price, charges shipping, and retries one pa
     const address = { name:"Test", email:"buyer@example.test", addr1:"1 Test", addr2:"", city:"City", state:"MN", zip:"55121", country:"US" };
     assert(shippingForm.safeParse(address).success);
     assert(!shippingForm.safeParse({ ...address, email: "" }).success);
+    for (const field of ["name", "phone", "addr1", "addr2", "city", "state", "zip"]) {
+      assert(!shippingForm.safeParse({ ...address, [field]: "4111 1111 1111 1111" }).success);
+    }
+    assert(!shippingForm.safeParse({ ...address, email: "4111111111111111@example.test" }).success);
     const q = await quoteArtwork("art", offer.id, shippingForm.parse({ ...address, phone: " +1 651-555-0106 " }));
     assert.deepEqual([q.subtotalCents,q.shippingCents,q.taxCents], [1251,495,175]);
     assignment.retailOverrideCents = 3400;
@@ -68,6 +72,11 @@ test("a public print uses the server price, charges shipping, and retries one pa
     await fulfillPaidPrint("studio", "order");
     assert.equal(submitted.length, 0);
     reversed = false;
+    const originalStreet = saved.submissionBody.shipping.address.addr1;
+    saved.submissionBody.shipping.address.addr1 = "4111 1111 1111 1111";
+    await assert.rejects(fulfillPaidPrint("studio", "order"), /saved shipping address cannot be used/);
+    assert.equal(submitted.length, 0);
+    saved.submissionBody.shipping.address.addr1 = originalStreet;
     await assert.rejects(fulfillPaidPrint("studio","order"));
     await fulfillPaidPrint("studio","order");
     await fulfillPaidPrint("studio","order");

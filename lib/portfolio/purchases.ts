@@ -271,7 +271,7 @@ export async function galleryShoppingSelection(siteId: string, galleryId: string
     downloads: pending ? { slug: p.order!.items[0].product.slug, count: p.extraCount, unitCents: p.extraPriceCents, cents: p.totalCents } : null };
 }
 
-export async function finalizeProofSelection(input: { shopFirst?: boolean; token: string; itemIds: string[]; expectedTermsVersion: string }): Promise<{ purchaseId: string; checkoutUrl: string | null; status: string; shop?: boolean }> {
+export async function finalizeProofSelection(input: { shopFirst?: boolean; token: string; itemIds: string[]; expectedTermsVersion: string }): Promise<{ purchaseId: string; checkoutUrl: string | null; status: string; shop?: boolean; printCheckoutQuoteId?: string }> {
   if (!input.token || input.token.length > 256 || !Array.isArray(input.itemIds) || input.itemIds.length < 1 || input.itemIds.length > 2000 || input.itemIds.some(id => typeof id !== "string" || !id || id.length > 128) || new Set(input.itemIds).size !== input.itemIds.length) throw new ProofSelectionError("Choose a valid set of photos.");
   const settings = await getSiteSettings();
   if (!settings.enabledModuleIds.includes("portfolio")) throw new ProofSelectionError("Gallery unavailable.", 404);

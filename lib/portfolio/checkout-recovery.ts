@@ -17,7 +17,7 @@ const MAX_ATTEMPTS = 10;
 const purchaseInclude = { order: { include: { payments: { orderBy: [{ createdAt: "desc" }, { id: "desc" }] } } } } satisfies Prisma.PortfolioSelectionPurchaseInclude;
 type Purchase = Prisma.PortfolioSelectionPurchaseGetPayload<{ include: typeof purchaseInclude }>;
 type Tx = Prisma.TransactionClient;
-type Result = { purchaseId: string; checkoutUrl: string | null; status: string };
+type Result = { purchaseId: string; checkoutUrl: string | null; status: string; printCheckoutQuoteId?: string };
 
 export class GalleryCheckoutRecoveryError extends Error {
   constructor(message: string, public status: 409 | 503 = 409) { super(message); }
@@ -71,7 +71,10 @@ export async function recoverGalleryCheckout(input: { downloadsOnly?: boolean; p
     const previousSummary = object(previous.rawSummary);
     if (typeof previousSummary.paypalPrintCardStartedAt === "string") {
       const quote = await tx.printCheckout.findFirstOrThrow({ where: { siteId: input.siteId, orderId: purchase.order!.id, environment: "live" } });
-      return { response: result(purchase, "PENDING", `/prints/checkout/${encodeURIComponent(quote.artworkId)}?resume=${quote.id}`) };
+      return { response: {
+        ...result(purchase, "PENDING", `/prints/checkout/${encodeURIComponent(quote.artworkId)}?resume=${quote.id}`),
+        printCheckoutQuoteId: quote.id,
+      } };
     }
     if (purchase.checkoutStartedAt && lease.getTime() - purchase.checkoutStartedAt.getTime() < LEASE_MS) return { response: result(purchase, "PENDING") };
     if (purchase.checkoutStartedAt && !previous.externalCheckoutSession && typeof object(previousSummary.galleryCheckoutAttempt ?? null).startedAt !== "string") {

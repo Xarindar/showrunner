@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { readBoundedText, RequestBodyTooLarge } from "@/lib/api/bounded-body";
 import { publicRateLimitMessage } from "@/lib/public-rate-limit";
+import { containsLikelyCardNumber } from "@/lib/payments/card-input";
 import { shippingAddressSuggestions } from "@/lib/prints/shipping-address-lookup";
 
 const contextField = z.string().trim().max(100).nullish();
@@ -18,7 +19,9 @@ export async function POST(request: Request) {
     return Response.json({ suggestions: [] }, { status: error instanceof RequestBodyTooLarge ? 413 : 400, headers });
   }
   const input = search.safeParse(body);
-  if (!input.success) return Response.json({ suggestions: [] }, { status: 400, headers });
+  if (!input.success || Object.values(input.data).some(value => containsLikelyCardNumber(value))) {
+    return Response.json({ suggestions: [] }, { status: 400, headers });
+  }
   try {
     if (await publicRateLimitMessage("print-address-suggestions", { limit: 60, windowMinutes: 1 })) {
       return Response.json({ suggestions: [] }, { status: 429, headers });

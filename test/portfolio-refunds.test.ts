@@ -6,14 +6,14 @@ import { createRequire } from "node:module";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-function load(file: string, mocks: Record<string, unknown>, extra = "") {
+function load(file: string, mocks: Record<string, unknown>, extra = "", globals: Record<string, unknown> = {}) {
   const source = ts.transpileModule(readFileSync(file, "utf8") + extra, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
   const exports: any = {};
   const realRequire = createRequire(import.meta.url);
-  runInNewContext(source, { exports, console, Date, URL, Buffer, process, require: (name: string) => name in mocks ? mocks[name] : name === "server-only" || name.startsWith("@/") || name === "./orders" ? {} : realRequire(name) });
+  runInNewContext(source, { exports, console, Date, URL, Buffer, process, AbortSignal, Headers, ...globals, require: (name: string) => name in mocks ? mocks[name] : name === "server-only" || name.startsWith("@/") || name === "./orders" ? {} : realRequire(name) });
   return exports;
 }
-function harness(provider: string, gallery = true) {
+function harness(provider: string, gallery = true, unsettled = false) {
   const blocked: any[] = [];
   const frozen: any[] = [];
   const writes: any[] = [];
@@ -25,13 +25,28 @@ function harness(provider: string, gallery = true) {
     $transaction: async (fn: (client: unknown) => unknown) => fn(db),
     giftCard: { updateMany: async (query: any) => frozen.push(query) },
     portfolioSelectionPurchase: { findFirst: async () => gallery ? { id: "purchase" } : null, updateMany: async (query: any) => { writes.push(query); if (revokedAt === null) revokedAt = query.data.revokedAt; return { count: 1 }; } },
-    payment: { findFirst: async (query: any) => { lookups.push(query); return payment; }, update: async () => payment, updateMany: async (query: any) => blocked.push(query) },
+    payment: { findFirst: async (query: any) => {
+      lookups.push(query);
+      if (unsettled && !query.where.externalCheckoutSession) return null;
+      return payment;
+    }, update: async () => payment, updateMany: async (query: any) => { blocked.push(query); return { count: 1 }; } },
     billingPayment: { findFirst: async () => null }
   };
   const helpers = load("lib/portfolio/refunds.ts", { "@/lib/prisma": { prisma: db } });
-  const api = load(`lib/commerce/${provider}.ts`, { "@/lib/prisma": { prisma: db }, "@/lib/portfolio/refunds": helpers, "./orders": { updateOrderStatus: async () => {} } }, `\nexports.dispatch = dispatch${provider === "stripe" ? "Stripe" : provider === "square" ? "Square" : "PayPal"}Event;`);
+  const api = load(`lib/commerce/${provider}.ts`, {
+    "@/lib/prisma": { prisma: db }, "@/lib/portfolio/refunds": helpers,
+    "@/lib/payments/credentials": { getPayPalCredentialsForSite: async () => ({ environment: "live" }) },
+    "@/lib/payments/provider-onboarding": { paypalApiBaseUrl: () => "https://paypal.invalid" },
+    "./orders": { updateOrderStatus: async () => {} }
+  }, `\nexports.dispatch = dispatch${provider === "stripe" ? "Stripe" : provider === "square" ? "Square" : "PayPal"}Event;${provider === "paypal" ? "\nexports.summary = payPalEventSummary;" : ""}`, {
+    fetch: async (url: string) => {
+      if (url.endsWith("/token")) return Response.json({ access_token: "synthetic" });
+      assert.equal(url, "https://paypal.invalid/v2/payments/captures/CAPTURE123");
+      return Response.json({ id: "CAPTURE123", supplementary_data: { related_ids: { order_id: "SESSION123" } } });
+    }
+  });
   const dispatch = api.dispatch;
-  api.dispatch = (event: unknown) => dispatch(event, "site");
+  api.dispatch = (event: unknown, live = false) => dispatch(event, "site", live);
   return { api, helpers, writes, lookups, blocked, frozen, get revokedAt() { return revokedAt; } };
 }
 
@@ -117,4 +132,47 @@ test("a live Stripe dispute places a hold on the matching order and issued gift 
   assert.equal(h.blocked[0].where.id, "payment");
   assert.ok(h.blocked[0].data.disputedAt instanceof Date);
   assert.equal(h.frozen[0].data.status, "DISABLED");
+});
+
+test("live PayPal dispute places a fulfillment hold by seller capture, including before settlement", async () => {
+  const event = { event_type: "CUSTOMER.DISPUTE.CREATED", resource: {
+    disputed_transactions: [{ seller_transaction_id: "CAPTURE123", buyer_transaction_id: "BUYER123" }]
+  } };
+  for (const unsettled of [false, true]) {
+    const h = harness("paypal", false, unsettled);
+    await h.api.dispatch(event);
+    assert.equal(h.blocked.length, 0);
+    await h.api.dispatch(event, true);
+    assert.equal(h.blocked[0].where.disputedAt, null);
+    assert.equal(h.blocked[0].where.order.siteId, "site");
+    assert.equal(h.blocked[0].data.externalPaymentId, "CAPTURE123");
+    assert.ok(h.blocked[0].data.disputedAt instanceof Date);
+    assert.equal(h.frozen[0].data.status, "DISABLED");
+    if (unsettled) assert.equal(h.blocked[0].where.externalCheckoutSession, "SESSION123");
+    else assert.equal(h.blocked[0].where.externalPaymentId, "CAPTURE123");
+    assert.doesNotMatch(JSON.stringify(h.lookups), /BUYER123/);
+  }
+});
+
+test("PayPal capture reversal targets the capture even when another resource ID is supplied", async () => {
+  const h = harness("paypal", false);
+  await h.api.dispatch({ event_type: "PAYMENT.CAPTURE.REVERSED", resource_type: "refund", resource: {
+    id: "REVERSAL123", supplementary_data: { related_ids: { capture_id: "CAPTURE123" } }
+  } }, true);
+  assert.equal(h.blocked[0].where.externalPaymentId, "CAPTURE123");
+  assert.equal(h.blocked[0].where.disputedAt, null);
+  assert.equal(h.blocked[0].data.externalPaymentId, "CAPTURE123");
+  assert.equal(h.frozen[0].data.status, "DISABLED");
+});
+
+test("PayPal history retains validated payment identifiers and omits provider prose and card details", () => {
+  const { api } = harness("paypal");
+  const summary = api.summary({ id: "WH-123", event_type: "PAYMENT.CAPTURE.COMPLETED", summary: "synthetic prose",
+    resource: { id: "CAPTURE123", status: "COMPLETED", custom_id: { extra: "synthetic prose" },
+      amount: { currency_code: "USD", value: "10.00" }, payment_source: { card: { cardNumber: "synthetic private field" } } }
+  });
+  assert.equal(summary.resource.captureId, "CAPTURE123");
+  assert.equal(summary.resource.amount, "10.00");
+  assert.equal(summary.resource.customId, "");
+  assert.doesNotMatch(JSON.stringify(summary), /synthetic|payment_source|cardNumber/);
 });
