@@ -2,7 +2,8 @@
 import { PhotoImage } from "@/components/public/photo-image";
 import { type ReactNode, startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { MapPin } from "lucide-react";
-import { preparePrint, startPrintPayment } from "./checkout-actions";
+import { PrintCardFields, type CardState } from "./print-card-fields";
+import { type State, preparePrint, startPrintPayment } from "./checkout-actions";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
 import { SkeletonLine } from "@/clients/print-preview/print-skeletons";
@@ -14,7 +15,8 @@ const fields = [
   ["name", "Name", "name"], ["email", "Email", "email"], ["phone", "Phone", "tel"],
 ];
 type AddressSuggestion = { label: string; address: string; city: string; state: string; zip: string };
-export function ShippingQuote({ artworkId, optionId, printCount, countries, cartHref, children }: {
+export function ShippingQuote({ artworkId, optionId, printCount, countries, cartHref, resume, children }: {
+  resume?: { quote: State["quote"]; address: Record<string, string> };
   artworkId: string;
   optionId: string;
   printCount: number;
@@ -22,8 +24,9 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, cart
   countries: readonly { code: string; label: string }[];
   children: ReactNode;
 }) {
-  const [state, action, pending] = useActionState(preparePrint.bind(null, artworkId, optionId), {});
+  const [state, action, pending] = useActionState(preparePrint.bind(null, artworkId, optionId), { quote: resume?.quote } as State);
   const [paid, pay, opening] = useActionState(startPrintPayment.bind(null, state.quote?.id || ""), {});
+  const [card, setCard] = useState<CardState>("loading");
   const [editing, setEditing] = useState(false);
   const [submittedAddress, setSubmittedAddress] = useState<FormData>();
   const [country, setCountry] = useState("US");
@@ -75,12 +78,12 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, cart
     setQuery("");
   }
 
-  const addressText = (field: string) => String(submittedAddress?.get(field) ?? "").trim();
+  const addressText = (field: string) => String(submittedAddress?.get(field) ?? resume?.address[field] ?? "").trim();
 
   return <>
     <div className={styles.checkoutHeading}>
       <h1 id="shipping-details" tabIndex={-1} ref={heading}>{q ? "Review your order" : "Shipping details"}</h1>
-      {cartHref && <a className={styles.secondaryAction} href={cartHref}>Back to cart</a>}
+      {cartHref && !["busy", "paid", "check"].includes(card) && <a className={styles.secondaryAction} href={cartHref}>Back to cart</a>}
     </div>
     <div className={styles.checkoutLayout}>
       <section className={styles.checkoutDetails} aria-labelledby={q ? "shipping-destination" : "shipping-details"}>
@@ -160,8 +163,10 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, cart
             <span>{countries.find(item => item.code === addressText("country"))?.label}</span>
           </address>
           <p>{addressText("email")}</p>
-          <button type="button" className={styles.secondaryAction} onClick={() => setEditing(true)}>Edit shipping address</button>
+          {!resume && (card === "ready" || card === "loading" || card === "unavailable") &&
+            <button type="button" className={styles.secondaryAction} onClick={() => { setCard("loading"); setEditing(true); }}>Edit shipping address</button>}
         </div>}
+        {q?.clientId && <PrintCardFields key={q.id} id={q.id} clientId={q.clientId} state={card} setState={setCard} />}
       </section>
       <section className={styles.checkoutSummary} aria-labelledby="shipping-summary" data-quoted={Boolean(q)} data-calculating={pending} aria-busy={pending}>
         <h2 id="shipping-summary">Order summary</h2>
@@ -187,7 +192,9 @@ export function ShippingQuote({ artworkId, optionId, printCount, countries, cart
             <strong>{pending ? <SkeletonLine width="4.25rem" /> : q ? format.format((q.subtotal + q.shipping + q.tax) / 100) : `${printCount} ${printCount === 1 ? "print" : "prints"}`}</strong>
           </p>
           {q ? q.live
-            ? <form action={pay}><Button type="submit" className="checkout-primary-action" aria-busy={opening} disabled={opening}>Continue to payment</Button></form>
+            ? q.clientId ? <Button type="submit" form="print-card" className="checkout-primary-action" disabled={["loading", "busy", "paid", "unavailable"].includes(card)}>
+              {card === "paid" ? "Payment received" : card === "busy" ? "Processing..." : card === "check" ? "Check payment" : "Pay " + format.format((q.subtotal + q.shipping + q.tax) / 100)}
+            </Button> : <form action={pay}><Button type="submit" className="checkout-primary-action" aria-busy={opening} disabled={opening}>Continue to payment</Button></form>
             : <Button type="button" disabled>Test mode · No payment</Button>
             : <Button type="submit" className="checkout-primary-action" form="shipping-address" aria-busy={pending} disabled={pending}>Review order</Button>}
           {(q ? paid.error : !pending && state.error) && <p className={styles.footerStatus} role="alert">{q ? paid.error : state.error}</p>}

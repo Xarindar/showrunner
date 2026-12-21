@@ -19,6 +19,7 @@ test("mixed checkout extends one pending gallery payment and sends only prints t
   const db = {
     $transaction: fn => fn(db), $queryRaw: async () => [session],
     printCheckout: {
+      findFirst: async () => null,
       create: async ({ data }) => quote = { ...data, id: "quote", createdAt: new Date() },
       findFirstOrThrow: async () => quote, findUniqueOrThrow: async () => quote,
       update: args => update(quote)(args),

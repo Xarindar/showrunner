@@ -2,8 +2,8 @@
 import { redirect } from "next/navigation";
 import { getSiteSettings } from "@/lib/site";
 import { publicRateLimitForSite } from "@/lib/public-rate-limit";
-import { payPrintQuote, quoteArtwork, shippingForm } from "@/lib/prints/checkout";
-type State = { error?: string; quote?: { id: string; subtotal: number; downloadCents: number; shipping: number; tax: number; previewUrl?: string; live: boolean } };
+import { printCardClientId, startPrintCardOrder, confirmPrintCardOrder, payPrintQuote, quoteArtwork, shippingForm } from "@/lib/prints/checkout";
+export type State = { error?: string; quote?: { clientId?: string; id: string; subtotal: number; downloadCents: number; shipping: number; tax: number; previewUrl?: string; live: boolean } };
 export async function preparePrint(artworkId: string, optionId: string, _state: State, form: FormData): Promise<State> {
   const data = shippingForm.safeParse(Object.fromEntries(form));
   if (!data.success) return { error: "Enter a complete shipping address and email." };
@@ -11,7 +11,7 @@ export async function preparePrint(artworkId: string, optionId: string, _state: 
   if (await publicRateLimitForSite(siteId, "whcc_quote", { limit: 6, windowMinutes: 10 })) return { error: "Too many quote requests. Try again later." };
   try {
     const q = await quoteArtwork(artworkId, optionId, data.data);
-    return { quote: { id: q.id, subtotal: q.subtotalCents, downloadCents: q.downloadCents, shipping: q.shippingCents, tax: q.taxCents, previewUrl: q.previewUrl, live: q.environment === "live" } };
+    return { quote: { clientId: q.environment === "live" ? await printCardClientId(siteId) : undefined, id: q.id, subtotal: q.subtotalCents, downloadCents: q.downloadCents, shipping: q.shippingCents, tax: q.taxCents, previewUrl: q.previewUrl, live: q.environment === "live" } };
   } catch { return { error: "WHCC could not quote this print for your address. Check the address or try another option." }; }
 }
 export async function startPrintPayment(id: string, _state: State): Promise<State> {
@@ -19,4 +19,15 @@ export async function startPrintPayment(id: string, _state: State): Promise<Stat
   let url: string;
   try { url = await payPrintQuote(id); } catch { return { error: "Checkout is unavailable or the quote expired. Request a new quote." }; }
   redirect(url);
+}
+
+export async function cardPayment(id: string, operation: "start" | "confirm") {
+  const { siteId } = await getSiteSettings();
+  if (typeof id !== "string" || !/^[a-f0-9-]{36}$/i.test(id) ||
+      await publicRateLimitForSite(siteId, "print_card", { limit: 30, windowMinutes: 10 })) return null;
+  try {
+    if (operation === "confirm") return await confirmPrintCardOrder(id);
+    if (operation === "start") return await startPrintCardOrder(id);
+  } catch { /* Never expose provider or database details. */ }
+  return null;
 }

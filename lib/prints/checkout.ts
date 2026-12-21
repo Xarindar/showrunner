@@ -1,4 +1,5 @@
 import "server-only";
+import { getPayPalCredentialsForSite } from "@/lib/payments/credentials";
 import { recoverGalleryCheckout } from "@/lib/portfolio/checkout-recovery";
 import { prisma } from "@/lib/prisma";
 import { getSiteSettings } from "@/lib/site";
@@ -126,7 +127,16 @@ export async function quoteArtwork(artworkId: string, optionId: string, address:
   };
   const quote = edited ? await prisma.$transaction(async tx => {
     await lockFinishedPrints(tx, siteId, edited);
-    return tx.printCheckout.create({ data });
+    // Reuse the immutable reservation on a reload with the same materialized cart and address.
+    const previous = environment === "live" && await tx.printCheckout.findFirst({
+      where: {
+        siteId, artworkId, offerId: optionId, accountId: data.accountId, environment: "live", orderId: { not: null },
+        email: data.email, editorFingerprint: data.editorFingerprint, subtotalCents, shippingCents, taxCents,
+        submissionBody: { equals: submissionBody },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+    return previous || tx.printCheckout.create({ data });
   }) : await prisma.printCheckout.create({ data });
   const preview = items[0].previewUrl || items[0].previews?.[0]?.scale_1024;
   return { ...quote, downloadCents: downloads?.cents ?? 0, previewUrl: typeof preview === "string" && preview.startsWith("https://") && items.length === 1 ? preview : undefined };
@@ -148,11 +158,23 @@ async function verifyEditedQuote(quote: PrintCheckout) {
   }
 }
 
-export async function payPrintQuote(id: string) {
+export async function printCardClientId(siteId: string) {
+  if (await resolvePaymentProviderForSite(siteId, undefined, true) !== "PAYPAL") return;
+  const credentials = await getPayPalCredentialsForSite(siteId);
+  if (!credentials?.clientId || credentials.environment !== "live") throw new Error("Card payment unavailable.");
+  return credentials.clientId;
+}
+
+async function reservePrintPayment(id: string, card: boolean) {
   const { siteId } = await getSiteSettings();
   if (!(await livePrintsEnabled(siteId))) throw new Error("Live print checkout is unavailable.");
   const provider = await resolvePaymentProviderForSite(siteId, undefined, true);
-  const quote = await prisma.printCheckout.findFirstOrThrow({ where: { siteId, id, environment: "live", expiresAt: { gt: new Date() } } });
+  if (card !== (provider === "PAYPAL")) throw new Error("The payment method changed. Review your order again.");
+  const quote = await prisma.printCheckout.findFirstOrThrow({ where: {
+    siteId, id, environment: "live",
+    OR: [{ expiresAt: { gt: new Date() } }, ...(card ? [{ orderId: { not: null } }] : [])],
+  } });
+  if (card && quote.orderId) return { siteId, orderId: quote.orderId, provider };
   const designs = editedPrintLines(quote.offerId);
   const edited = designs ? await finishedPrintCart(siteId, designs, quote.artworkId) : null;
   if (designs ? !edited : !await resolvePrintOffer(siteId, quote.artworkId, quote.offerId)) throw new Error("Offer unavailable.");
@@ -162,14 +184,15 @@ export async function payPrintQuote(id: string) {
   const digitalCents = quote.subtotalCents - lines.reduce((sum, line) => sum + line.cents * line.quantity, 0);
   if (digitalCents !== (gallery?.downloads?.cents ?? 0)) throw new Error("Your gallery changed. Refresh your cart.");
   await verifyEditedQuote(quote);
+  const cardAttempt = card ? { clientId: await printCardClientId(siteId), paypalPrintCardStartedAt: new Date().toISOString() } : {};
   const orderId = await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "PrintCheckout" WHERE id = ${id} FOR UPDATE`;
     const locked = await tx.printCheckout.findUniqueOrThrow({ where: { id } });
-    if (locked.expiresAt <= new Date()) throw new Error("The quote expired.");
     if (locked.orderId) return locked.orderId;
+    if (locked.expiresAt <= new Date()) throw new Error("The quote expired.");
     if (edited) {
       await lockFinishedPrints(tx, siteId, edited);
-      if (edited[0].accessId && (await orderedPrints(tx, siteId, edited.map(({ session }) => session.id))).size) {
+      if ((card || edited[0].accessId) && (await orderedPrints(tx, siteId, edited.map(({ session }) => session.id))).size) {
         throw new Error("Payment has already started for this print.");
       }
       if (edited.some(({ session }) => session.completedAt! > locked.createdAt)) {
@@ -204,26 +227,44 @@ export async function payPrintQuote(id: string) {
       if (pending.payments.length !== 1 || payment.status !== "PENDING" || payment.externalCheckoutSession || payment.externalPaymentId ||
           payment.provider !== provider || payment.amountCents !== digitalCents || JSON.stringify(payment.rawSummary) !== "{}" || payment.providerVerifiedAt ||
           payment.refundedCents || payment.disputedAt || payment.confirmedRefundAt) throw new Error("Payment already started.");
-      await tx.payment.update({ where: { id: payment.id }, data: { amountCents: totalCents } });
+      await tx.payment.update({ where: { id: payment.id }, data: { amountCents: totalCents, ...(card && { rawSummary: cardAttempt }) } });
       await tx.order.update({ where: { id: existing }, data: {
         subtotalCents: quote.subtotalCents, shippingCents: quote.shippingCents, taxCents: quote.taxCents, totalCents, printLabName: "WHCC",
         items: { create: printItems },
       } });
-      await tx.portfolioSelectionPurchase.update({ where: { id: purchase.id }, data: { totalCents } });
+      await tx.portfolioSelectionPurchase.update({ where: { id: purchase.id }, data: { totalCents, ...(card && { checkoutStartedAt: new Date() }) } });
       await tx.printCheckout.update({ where: { id }, data: { orderId: existing } });
       return existing;
     }
     const order = await tx.order.create({ data: {
       siteId, orderNumber: (gallery?.accessId ? "PR-GALLERY-" : "PR-") + id, customerName: quote.customerName, customerEmail: quote.email,
       subtotalCents: quote.subtotalCents, shippingCents: quote.shippingCents, taxCents: quote.taxCents, totalCents, printLabName: "WHCC",
-      payments: { create: { provider, amountCents: totalCents, currency: "USD" } },
+      payments: { create: { provider, amountCents: totalCents, currency: "USD", ...(card && { rawSummary: cardAttempt }) } },
       items: { create: printItems },
     } });
     await tx.printCheckout.update({ where: { id }, data: { orderId: order.id } });
     return order.id;
   });
-  if (digitalCents && gallery?.purchaseId) {
-    const { checkoutUrl } = await recoverGalleryCheckout({ siteId, purchaseId: gallery.purchaseId });
+  return { siteId, orderId, provider, purchaseId: digitalCents ? gallery?.purchaseId : undefined };
+}
+
+export async function startPrintCardOrder(id: string) {
+  const { createPayPalPrintCardOrder } = await import("@/lib/commerce/paypal");
+  const { siteId, orderId } = await reservePrintPayment(id, true);
+  return createPayPalPrintCardOrder(siteId, orderId);
+}
+
+export async function confirmPrintCardOrder(id: string) {
+  const { confirmPayPalPrintCardOrder } = await import("@/lib/commerce/paypal");
+  const { siteId } = await getSiteSettings();
+  const quote = await prisma.printCheckout.findFirstOrThrow({ where: { id, siteId, environment: "live", orderId: { not: null } } });
+  return confirmPayPalPrintCardOrder(siteId, quote.orderId!);
+}
+
+export async function payPrintQuote(id: string) {
+  const { siteId, orderId, provider, purchaseId } = await reservePrintPayment(id, false);
+  if (purchaseId) {
+    const { checkoutUrl } = await recoverGalleryCheckout({ siteId, purchaseId });
     if (!checkoutUrl?.startsWith("https://")) throw new Error("Resume payment from your gallery.");
     return checkoutUrl;
   }
@@ -261,4 +302,19 @@ export async function fulfillPaidPrint(siteId: string, orderId: string) {
     await tx.printCheckout.update({ where: { id: quote.id }, data: { submissionId } });
     await tx.order.update({ where: { id: orderId }, data: { printLabReference: submissionId, printLabHandoffAt: new Date() } });
   }, { timeout: 40_000 });
+}
+
+export async function resumePrintCard(siteId: string, artworkId: string, id: string) {
+  const q = await prisma.printCheckout.findFirst({ where: { siteId, artworkId, id, environment: "live", orderId: { not: null } } });
+  if (!q?.orderId) return null;
+  const clientId = await printCardClientId(siteId);
+  if (!clientId) return null;
+  const payment = await prisma.payment.findFirst({ where: { orderId: q.orderId, order: { siteId, printLabName: "WHCC" },
+    provider: "PAYPAL", status: { in: ["PENDING", "PAID"] }, rawSummary: { path: ["clientId"], equals: clientId } } });
+  if (!payment) return null;
+  const { shipping } = z.object({ shipping: z.object({ address: z.record(z.string(), z.string()) }) }).parse(q.submissionBody);
+  const lines = q.editorLines ? z.array(editorLine).parse(q.editorLines) : [{ name: q.itemName, cents: q.subtotalCents, quantity: 1 }];
+  return { lines, paid: payment.status === "PAID", address: { ...shipping.address, email: q.email },
+    quote: { id, live: true, clientId, subtotal: q.subtotalCents, shipping: q.shippingCents, tax: q.taxCents,
+      downloadCents: q.subtotalCents - lines.reduce((sum, line) => sum + line.quantity * line.cents, 0) } };
 }

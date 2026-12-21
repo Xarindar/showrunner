@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { getSiteSettings } from "@/lib/site";
-import { editedPrintLines, resolvePrintOffer } from "@/lib/prints/checkout";
+import { resumePrintCard, editedPrintLines, resolvePrintOffer } from "@/lib/prints/checkout";
 import { finishedPrintCart } from "@/lib/prints/editor";
 import { galleryAccessParam } from "@/lib/prints/gallery-shop";
 import { shippingCountries } from "@/lib/prints/shipping-countries";
@@ -11,10 +11,23 @@ import "@/clients/print-preview/print-wizard.css";
 import "@/components/public/jazzr-theme.css";
 import styles from "./checkout.module.css";
 
-export const metadata = { title: "Shipping | Print Shop" };
+export const metadata = { referrer: "no-referrer" as const, title: "Shipping | Print Shop" };
 
-export default async function PrintCheckout({ params, searchParams }: { params: Promise<{ artworkId: string }>; searchParams: Promise<{ option?: string }> }) {
-  const { siteId } = await getSiteSettings(), { artworkId } = await params, { option } = await searchParams;
+export default async function PrintCheckout({ params, searchParams }: { params: Promise<{ artworkId: string }>; searchParams: Promise<{ option?: string; resume?: string }> }) {
+  const { siteId } = await getSiteSettings(), { artworkId } = await params, { option, resume } = await searchParams;
+  if (resume) {
+    const saved = await resumePrintCard(siteId, artworkId, resume);
+    if (!saved) notFound();
+    return <main className={styles.checkout}>
+      <link rel="stylesheet" href="/proof-delivery/jazzr-fonts.css" />
+      <div className={styles.checkoutBody}>
+        {saved.paid ? <h1>Payment received</h1> :
+          <ShippingQuote resume={saved} artworkId={artworkId} optionId="" printCount={saved.lines.length} countries={shippingCountries}>
+            <ul>{saved.lines.map((line, index) => <li key={index}>{line.quantity} {"\u00d7"} {line.name}</li>)}</ul>
+          </ShippingQuote>}
+      </div>
+    </main>;
+  }
   if (!option) notFound();
   const designs = editedPrintLines(option);
   const selections = designs ? await finishedPrintCart(siteId, designs, artworkId) : null;
