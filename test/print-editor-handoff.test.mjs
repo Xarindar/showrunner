@@ -13,6 +13,7 @@ test("the hosted editor waits for the selected photo and stops if WHCC rejects i
   const basePath = "commerce/configured-products";
   let saved;
   let quotedCents = 500;
+  let expectedSelections = { size: "8x10" };
   const substitutes = {
     "server-only": {},
     "@/lib/prisma": { prisma: { printCheckout: { findMany: async () => [] }, printEditorSession: {
@@ -31,7 +32,7 @@ test("the hosted editor waits for the selected photo and stops if WHCC rejects i
       whccRequest: async (_site, path, body) => {
         calls.push(path);
         if (path === basePath) {
-          assert.deepEqual(body.configuredProducts[0].selections, { size: "8x10" });
+          assert.deepEqual(body.configuredProducts[0].selections, expectedSelections);
           assert.deepEqual(body.configuredProducts[0].images, [{ url: assetUrl, printUrl: assetUrl }]);
           return { items: [{ configuredProductId: "configured", productId: "framed", status: "processing" }] };
         }
@@ -63,14 +64,20 @@ test("the hosted editor waits for the selected photo and stops if WHCC rejects i
     const open = () => openPrintEditor("studio", "art", crypto.randomUUID(), "https://shop.example.test", "/prints");
     assert.equal(await open(), "https://editor.dragdrop.design/editor/configured");
     assert.deepEqual(calls.splice(0), [basePath, basePath + "?ids=configured", basePath + "/configured/edit-link"]);
-    const quick = (artwork = "art", path = "/prints", choices) =>
-      openPrintEditor("studio", artwork, crypto.randomUUID(), "https://shop.example.test", path, choices, undefined, 2);
+    const quick = (artwork = "art", path = "/prints", choices, wall) =>
+      openPrintEditor("studio", artwork, crypto.randomUUID(), "https://shop.example.test", path, choices, undefined, 2, wall);
     assert.equal(await quick("unassigned"), null);
     assert.equal(await quick("art", "/prints?gallery-print"), null);
     assert.equal(await quick("art", "/prints", { size: "custom" }), null);
     quotedCents = 600;
     assert.equal(await quick(), null);
+    assert.equal(await quick("art", "/prints", undefined, { size: "16x24", unitCents: 500 }), null);
+    assert.equal(await quick("art", "/prints", undefined, { size: "20x30", unitCents: 600 }), null);
     assert.deepEqual(calls, []);
+    expectedSelections = { size: "16x24", moulding: "gallery_fine_black" };
+    assert.equal(await quick("art", "/prints", undefined, { size: "16x24", unitCents: 600 }), saved.id);
+    assert.deepEqual(calls.splice(0), [basePath, basePath + "?ids=configured", "commerce/submissions/calculate"]);
+    expectedSelections = { size: "8x10" };
     quotedCents = 500;
     polledStatus = "ready";
     assert.equal(await quick(), saved.id);
