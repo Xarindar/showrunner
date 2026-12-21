@@ -11,6 +11,17 @@ export const offerSchema = z.object({
 export const studioOffers = z.array(offerSchema);
 export type StudioOffer = z.infer<typeof offerSchema>;
 
+export function wallPrintPreset(ref: string, size: string): { label: string; selections: Record<string, string> } | null {
+  const dimensions = size.replace("x", "×");
+  if (ref === "framed-print" && ["16x24", "18x24"].includes(size)) {
+    return { label: dimensions + " black framed print", selections: { size, moulding: "gallery_fine_black" } };
+  }
+  if (ref === "gallery-wrap" && ["20x30", "30x40"].includes(size)) {
+    return { label: dimensions + " canvas wrap", selections: { size, canvas_type: "premium_fine_art", gallery_wrap_edge: "black_edge" } };
+  }
+  return null;
+}
+
 export function artworkOffer(offer: StudioOffer, retailOverrideCents: number | null | undefined): StudioOffer {
   return retailOverrideCents === undefined ? offer : { ...offer, fixedCents: retailOverrideCents };
 }

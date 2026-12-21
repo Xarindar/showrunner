@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { authorizeEmbedRequest, embedError, embedJson, EmbedRequestError, handleEmbedPreflight, type EmbedContext } from "@/lib/embed/gateway";
 import { assignedOffer, configureProduct, InvalidCatalogSelection, selectionsSchema, withUpgradePrices } from "@/lib/prints/configure";
 import { cachedMouldings } from "@/lib/prints/render-cache";
+import { wallPrintPreset } from "@/lib/prints/pricing";
 export const dynamic = "force-dynamic";
 export async function OPTIONS(request: NextRequest) { return handleEmbedPreflight(request); }
 export async function GET(request: NextRequest) {
@@ -16,6 +17,14 @@ export async function GET(request: NextRequest) {
     catch { throw new EmbedRequestError("Invalid selections.", 400); }
     const item = await assignedOffer(context.siteId, params.get("artwork") || "", params.get("offer") || "");
     if (!item?.offer.dynamic) throw new EmbedRequestError("Product unavailable.", 404);
+    const wallSize = params.get("wallSize");
+    if (wallSize !== null) {
+      const preset = wallPrintPreset(item.offer.ref, wallSize);
+      if (!preset) throw new EmbedRequestError("Unavailable wall print.", 422);
+      const quote = await configureProduct(item.art.siteId, item.offer, item.markupBps, preset.selections);
+      if (!quote.ready || !quote.priceCents) throw new EmbedRequestError("Unavailable wall print.", 422);
+      return embedJson({ label: preset.label, priceCents: quote.priceCents }, context);
+    }
     const configure = async (choices: Record<string, string>) => {
       const config = await configureProduct(item.art.siteId, item.offer, item.markupBps, choices);
       const { effective, ...state } = config;

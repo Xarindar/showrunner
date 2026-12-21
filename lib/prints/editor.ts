@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { assignedOffer, configureProduct } from "./configure";
-import { configuredPrintPrice } from "./pricing";
+import { configuredPrintPrice, wallPrintPreset } from "./pricing";
 import { livePrintsEnabled, liveWhccClient, whccRequest } from "./provider";
 import { requestWhccEditorLink } from "./hosted-editor";
 import { labImageUrl, localPrintImageUrl } from "./source";
@@ -34,10 +34,12 @@ export async function printEditorEnvironment(siteId: string) {
   return null;
 }
 
-export async function openPrintEditor(siteId: string, artworkId: string, offerId: string, origin: string, returnPath: string, selections?: Record<string, string>, galleryGrant?: string, quickQuantity?: number) {
+export async function openPrintEditor(siteId: string, artworkId: string, offerId: string, origin: string, returnPath: string, selections?: Record<string, string>, galleryGrant?: string, quickQuantity?: number, wall?: { size: string; unitCents: number }) {
   const quick = quickQuantity !== undefined;
   const galleryPreview = ["/prints?gallery-print", "/jazz/prints?gallery-print"].includes(returnPath);
   if (!galleryPreview && !["/prints", "/jazz/prints"].includes(returnPath)) return null;
+  if (quick && (selections || (galleryPreview && !galleryGrant))) return null;
+  if (wall && (!quick || galleryPreview)) return null;
   const environment = await printEditorEnvironment(siteId);
   const callbackOrigin = editorCallbackOrigin();
   if (!environment || !callbackOrigin || !uuid.safeParse(offerId).success) return null;
@@ -45,13 +47,15 @@ export async function openPrintEditor(siteId: string, artworkId: string, offerId
   if (galleryPreview && !galleryGrant && (environment !== "test" || !/^http:\/\/(?:localhost|127\.0\.0\.1):\d+$/.test(origin))) return null;
   const gallery = galleryGrant ? await assignedGalleryPrint(siteId, galleryGrant, artworkId, offerId) : null;
   const item = galleryGrant ? gallery : await assignedOffer(siteId, artworkId, offerId);
-  if (!item?.offer.dynamic || (quick && (!gallery || selections))) return null;
+  if (!item?.offer.dynamic) return null;
   const galleryLab = gallery ? await liveWhccClient(siteId) : null;
   if (gallery && !galleryLab) return null;
   const request = galleryLab?.request ?? ((path: string, body?: unknown) => whccRequest(siteId, path, body));
-  const options = await configureProduct(siteId, item.offer, item.markupBps, selections ?? item.offer.selections);
+  const preset = wall && wallPrintPreset(item.offer.ref, wall.size);
+  if (wall && !preset) return null;
+  const options = await configureProduct(siteId, item.offer, item.markupBps, preset?.selections ?? selections ?? item.offer.selections);
   if (!options.ready) return null;
-  if (quick && options.priceCents !== configuredPrintPrice(item.offer, item.offer.costCents, item.markupBps).priceCents) return null;
+  if (quick && options.priceCents !== (wall?.unitCents ?? configuredPrintPrice(item.offer, item.offer.costCents, item.markupBps).priceCents)) return null;
   const sample = gallery ? undefined : localPrintImageUrl(item.art.mediaAssetId);
   const image = gallery ? {
     url: new URL(await galleryPrintImagePath(gallery.source, true), process.env.NEXT_PUBLIC_APP_URL).href,

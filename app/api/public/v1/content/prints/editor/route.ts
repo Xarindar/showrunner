@@ -26,9 +26,12 @@ export async function POST(request: NextRequest) {
     const quantityParam = params.get("quantity") ?? "1";
     const quantity = quick && /^[1-9][0-9]*$/.test(quantityParam) ? printQuantity.safeParse(Number(quantityParam)).data : undefined;
     if (quick && quantity === undefined) throw new EmbedRequestError("Invalid print quantity.", 400);
+    const wallSize = params.get("wallSize");
+    const unitCents = Number(params.get("unitCents"));
+    if (wallSize !== null && (!quick || !Number.isSafeInteger(unitCents) || unitCents <= 0)) throw new EmbedRequestError("Invalid wall print.", 400);
     const url = design !== null
       ? await reopenPrintEditor(context.siteId, design, context.origin)
-      : await openPrintEditor(context.siteId, artwork, params.get("offer") || "", context.origin, params.get("returnPath") || "", choices, request.headers.get(galleryPrintHeader) ?? undefined, quantity);
+      : await openPrintEditor(context.siteId, artwork, params.get("offer") || "", context.origin, params.get("returnPath") || "", choices, request.headers.get(galleryPrintHeader) ?? undefined, quantity, wallSize === null ? undefined : { size: wallSize, unitCents });
     if (!url) throw new EmbedRequestError("This print cannot be opened in the editor.", 404);
     const response = embedJson(quick ? { design: url } : { url }, context);
     response.headers.set("Cache-Control", "no-store");

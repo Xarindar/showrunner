@@ -38,9 +38,10 @@ export async function GET(request: NextRequest) {
       return response;
     }
     const collection = await publicPrintCollection(context.siteId);
+    const editorEnabled = environment === "test" || (environment === "live" && collection.checkoutEnabled);
     return embedJson({
       ...collection, checkoutPreviewEnabled: environment === "test",
-      editorEnabled: environment === "test" || (environment === "live" && collection.checkoutEnabled),
+      editorEnabled, quickAddEnabled: editorEnabled,
     }, context);
   } catch (error) { return embedError(error, { origin: context?.origin ?? null }); }
 }
